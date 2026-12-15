@@ -1,0 +1,62 @@
+# Confronto funzioni: VirtualBox → Bisarca VM (QEMU)
+
+Come Bisarca VM ottiene con QEMU ogni funzione di VirtualBox, e se è disponibile
+quando il programma gira su Linux o su Windows.
+
+**Legenda:** ✅ si fa · ⚠️ si fa con limiti o va verificato · ❌ non si fa
+
+| Funzione di VirtualBox | Come la ottiene Bisarca VM con QEMU | Linux | Windows |
+|---|---|---|---|
+| **Motore e sistema** | | | |
+| Virtualizzazione accelerata | KVM su Linux, WHPX (Hyper-V) su Windows, emulazione TCG come riserva | ✅ | ⚠️ WHPX più lento |
+| VT-x/AMD-V nidificata | KVM nested | ✅ | ⚠️ |
+| Paravirtualizzazione (KVM / Hyper-V) | kvmclock, estensioni `hv-*` | ✅ | ✅ |
+| Chipset PIIX3 / ICH9 | macchine `pc` (i440fx) / `q35` | ✅ | ✅ |
+| UEFI e Secure Boot | firmware OVMF | ✅ | ✅ |
+| TPM 2.0 (Windows 11) | swtpm | ✅ | ⚠️ swtpm assente su Windows |
+| **Dischi e supporti** | | | |
+| Dischi VDI / VMDK / VHD | `qemu-img` li legge e li scrive (anche i VDI originali) | ✅ | ✅ |
+| Gestore supporti (crea, ridimensiona, converte, compatta) | `qemu-img` | ✅ | ✅ |
+| Controller IDE / SATA / SCSI / NVMe / VirtIO / floppy | dispositivi QEMU equivalenti | ✅ | ✅ |
+| Cifratura del disco | LUKS dentro i file QCOW2 | ✅ | ✅ |
+| Istantanee, anche con la VM accesa | snapshot interni QCOW2 (`savevm`) | ✅ | ✅ |
+| Salva lo stato della macchina | `savevm` / migrazione su file tramite QMP | ✅ | ✅ |
+| Clone completo / collegato | `qemu-img convert` / file di base (backing file) | ✅ | ✅ |
+| **Rete** | | | |
+| NAT + inoltro delle porte | `-netdev user,hostfwd=` | ✅ | ✅ |
+| Scheda con bridge | tap + bridge (`qemu-bridge-helper`) | ⚠️ servono permessi | ⚠️ TAP-Windows |
+| Scheda solo host | tap senza uscita verso l'esterno | ⚠️ permessi | ⚠️ TAP-Windows |
+| Rete interna | socket multicast fra le VM | ✅ | ✅ |
+| Rete NAT (condivisa fra VM) | da costruire: bridge + dnsmasq | ⚠️ | ⚠️ |
+| Modelli di scheda (PRO/1000, PCnet, virtio…) | `e1000`, `pcnet`, `e1000e`, `rtl8139`, `virtio-net` | ✅ | ✅ |
+| **Periferiche** | | | |
+| Audio | PulseAudio/PipeWire/ALSA su Linux, WASAPI/DirectSound su Windows | ✅ | ✅ |
+| Porte seriali (pipe, socket, file, porta reale) | `chardev` di QEMU | ✅ | ✅ |
+| USB dal computer alla VM e filtri | `usb-host` (libusb) / usbredir | ✅ permessi | ⚠️ driver WinUSB |
+| Cartelle condivise | virtiofs / 9p / SMB | ✅ | ⚠️ solo condivisione di rete Windows |
+| **Schermo e integrazione** | | | |
+| Schede grafiche (VMSVGA, VGA, VirtIO…) | `vmware-svga`, `std`, `virtio-gpu`, `qxl`, `cirrus` | ✅ | ✅ |
+| Accelerazione 3D | virgl (solo con VirtIO GPU) | ✅ | ❌ |
+| Appunti, trascinamento, ridimensionamento automatico | SPICE + spice-vdagent | ✅ | ⚠️ da verificare |
+| Guest Additions | virtio-win, qemu-guest-agent, spice-guest-tools | ✅ | ✅ |
+| Schermo remoto (VRDP) | server VNC di QEMU | ✅ | ✅ |
+| Registrazione video della VM | da costruire, catturando lo schermo con ffmpeg | ⚠️ | ⚠️ |
+| Avvio senza interfaccia / sganciabile | `-display none` e ricollegamento via VNC/SPICE | ✅ | ✅ |
+| Gestore file del sistema ospite | qemu-guest-agent (comandi `guest-file-*`) | ⚠️ parziale | ⚠️ parziale |
+| Installazione non presidiata | ISO generata con cloud-init / autounattend.xml | ✅ | ✅ |
+| **Import / export e strumenti** | | | |
+| Importa/esporta OVA-OVF | lettore OVF nostro + `qemu-img` | ✅ | ✅ |
+| **Importa le VM VirtualBox (.vbox)** | lettura dell'XML + dischi VDI | ✅ | ✅ |
+| VBoxManage (riga di comando) | comando nostro equivalente (tappa 4) | ✅ | ✅ |
+| **Non riproducibili** | | | |
+| Modalità seamless, teletrasporto, Cloud Oracle (OCI) | nessun equivalente | ❌ | ❌ |
+
+## Punti da verificare su Windows
+
+- **SPICE (appunti, trascinamento):** le build di QEMU per Windows potrebbero non includerlo.
+- **Cartelle condivise:** né virtiofs né l'opzione SMB integrata di QEMU funzionano con Windows
+  come sistema del computer; resta una normale condivisione di rete di Windows.
+- **TPM 2.0:** swtpm non esiste come programma per Windows; per Windows 11 come ospite
+  serve una soluzione alternativa.
+
+_Ultimo aggiornamento: 15/12/2026 (Bisarca VM 0.2.0)._

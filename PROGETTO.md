@@ -25,21 +25,7 @@ Deve funzionare su **Linux e Windows**. Rilascio open source (GPLv3).
 | Icone | **nostre**, nello stesso stile | logo e marchi Oracle non utilizzabili |
 
 ## Mappa funzioni VirtualBox → QEMU
-| VirtualBox | QEMU | Linux | Windows |
-|---|---|---|---|
-| Dischi VDI/VMDK/VHD | qemu-img (legge i VDI originali) | ✅ | ✅ |
-| Istantanee, cloni collegati | qcow2 interne / backing file | ✅ | ✅ |
-| NAT + port forwarding | `-netdev user,hostfwd=` | ✅ | ✅ |
-| Scheda con bridge / solo host | tap + bridge | ✅ (permessi) | ⚠️ TAP-Windows |
-| Rete interna | socket mcast fra VM | ✅ | ✅ |
-| Cartelle condivise | virtiofs / 9p / SMB | ✅ | ⚠️ SMB |
-| Appunti, trascinamento, ridimensionamento | SPICE + spice-vdagent | ✅ | ✅ |
-| USB host | passthrough / usbredir | ✅ | ⚠️ |
-| Accelerazione 3D | virgl | ✅ | ❌ |
-| Guest Additions | virtio-win, qemu-guest-agent, spice-guest-tools | ✅ | ✅ |
-| Import/export OVA/OVF | parser OVF + qemu-img | ✅ | ✅ |
-| **Import VM VirtualBox (.vbox)** | lettura XML + dischi | ✅ | ✅ |
-| Seamless, VRDE, teleport | — | ❌ | ❌ |
+Tabella completa, con disponibilità su Linux e Windows: [CONFRONTO-QEMU-VIRTUALBOX.md](CONFRONTO-QEMU-VIRTUALBOX.md).
 
 ## Struttura dell'interfaccia 7.2 (dai riferimenti)
 Materiale in `riferimenti/vbox72/` (escluso da git: schermate di un prodotto Oracle, solo uso interno).

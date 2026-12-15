@@ -39,6 +39,8 @@ Le impostazioni sono le stesse, ma alcune voci corrispondono a funzioni di QEMU:
 | Sistema → Accelerazione | in più la scelta del motore: automatico, KVM, WHPX, emulazione TCG |
 | Cifratura del disco | LUKS sui dischi QCOW2 |
 
+Confronto completo funzione per funzione: [CONFRONTO-QEMU-VIRTUALBOX.md](CONFRONTO-QEMU-VIRTUALBOX.md).
+
 ## Compilare e avviare
 
 Servono Rust (1.80 o successivo) e le librerie di sviluppo di GTK 4.6 o successivo.
