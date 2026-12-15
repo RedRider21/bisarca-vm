@@ -290,6 +290,60 @@ def icone():
         '<circle cx="18" cy="21.3" r="1.5"/><circle cx="25.3" cy="21.3" r="1.5"/></g>'
         '<g fill="#bbb"><circle cx="8" cy="21.3" r=".5"/><circle cx="12" cy="21.3" r=".5"/>'
         '<circle cx="18" cy="21.3" r=".5"/><circle cx="25.3" cy="21.3" r=".5"/></g>', size=256)
+    # --- finestra Impostazioni ---
+    I["ok"] = forma("M3 17 L8 12 L13 17 L25 5 L30 10 L13 27 Z", "verde")
+    I["annulla"] = I["elimina"]
+    I["aiuto"] = svg(
+        '<circle cx="16" cy="16" r="13" fill="#fff" stroke="#8f1a0e" stroke-width="1"/>'
+        '<circle cx="16" cy="16" r="13" fill="none" stroke="#e0402b" stroke-width="6" stroke-dasharray="10.2 10.2"/>'
+        '<circle cx="16" cy="16" r="7" fill="#fff" stroke="#8f1a0e" stroke-width="1"/>')
+    I["su"] = freccia("blu", "su")
+    I["giu"] = freccia("blu", "giu")
+    I["rigenera"] = svg(
+        '<path d="M26 12 A10 10 0 1 0 26 20" fill="none" stroke="#14508f" stroke-width="5" stroke-linecap="round"/>'
+        '<path d="M26 12 A10 10 0 1 0 26 20" fill="none" stroke="url(#g)" stroke-width="3" stroke-linecap="round"/>'
+        '<path d="M30 4 L30 14 L20 13 Z" fill="#2b8ae0" stroke="#14508f"/>', grad("g", "blu"))
+    I["cartella"] = I["tab-file"]
+    I["cd"] = cd()
+    I["floppy"] = svg(
+        '<path d="M4 4 H24 L28 8 V28 H4 Z" fill="url(#g)" stroke="#14508f" stroke-linejoin="round"/>'
+        '<rect x="9" y="4" width="12" height="8" fill="#e8e8e8" stroke="#14508f" stroke-width=".7"/>'
+        '<rect x="8" y="17" width="16" height="11" fill="#fff" stroke="#14508f" stroke-width=".7"/>', grad("g", "blu"))
+    I["disco"] = disco("blu")
+    I["controller"] = svg(
+        '<rect x="3" y="8" width="26" height="16" rx="2" fill="url(#g)" stroke="#14508f"/>'
+        '<path d="M8 24 v4 M13 24 v4 M18 24 v4 M23 24 v4" stroke="#14508f" stroke-width="2"/>'
+        '<rect x="7" y="12" width="9" height="8" fill="#1e3550"/>', grad("g", "blu"))
+    I["aggiungi-controller"] = svg(
+        '<rect x="3" y="8" width="22" height="14" rx="2" fill="url(#g)" stroke="#14508f"/>'
+        '<path d="M8 22 v4 M13 22 v4 M18 22 v4" stroke="#14508f" stroke-width="2"/>'
+        '<circle cx="24" cy="23" r="7" fill="#4fbf1f" stroke="#2a6e0c"/><path d="M24 19 V27 M20 23 H28" stroke="#fff" stroke-width="2.4"/>',
+        grad("g", "blu"))
+    I["rimuovi-controller"] = svg(
+        '<rect x="3" y="8" width="22" height="14" rx="2" fill="url(#g)" stroke="#14508f"/>'
+        '<path d="M8 22 v4 M13 22 v4 M18 22 v4" stroke="#14508f" stroke-width="2"/>'
+        '<circle cx="24" cy="23" r="7" fill="#e0402b" stroke="#8f1a0e"/><path d="M20 23 H28" stroke="#fff" stroke-width="2.4"/>',
+        grad("g", "blu"))
+    I["aggiungi-collegamento"] = svg(
+        '<rect x="3" y="4" width="20" height="18" rx="3" fill="url(#g)" stroke="#14508f"/>'
+        '<circle cx="13" cy="13" r="4.5" fill="#fff" stroke="#14508f"/>'
+        '<circle cx="24" cy="23" r="7" fill="#4fbf1f" stroke="#2a6e0c"/><path d="M24 19 V27 M20 23 H28" stroke="#fff" stroke-width="2.4"/>',
+        grad("g", "blu"))
+    I["rimuovi-collegamento"] = svg(
+        '<rect x="3" y="4" width="20" height="18" rx="3" fill="url(#g)" stroke="#14508f"/>'
+        '<circle cx="13" cy="13" r="4.5" fill="#fff" stroke="#14508f"/>'
+        '<circle cx="24" cy="23" r="7" fill="#e0402b" stroke="#8f1a0e"/><path d="M20 23 H28" stroke="#fff" stroke-width="2.4"/>',
+        grad("g", "blu"))
+    I["modifica"] = svg(
+        '<path d="M6 26 L8 19 L22 5 L27 10 L13 24 Z" fill="url(#g)" stroke="#9a5208" stroke-linejoin="round"/>'
+        '<path d="M6 26 L8 19 L13 24 Z" fill="#555"/>', grad("g", "arancio"))
+    I["avviso"] = svg(
+        '<path d="M16 3 L30 28 H2 Z" fill="url(#g)" stroke="#8f7208" stroke-linejoin="round"/>'
+        '<path d="M16 11 V20" stroke="#222" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="24.5" r="1.8" fill="#222"/>',
+        grad("g", "giallo"))
+    I["cerca"] = svg(
+        '<circle cx="13" cy="13" r="8" fill="#e8f4ff" stroke="#14508f" stroke-width="2.5"/>'
+        '<path d="M19 19 L28 28" stroke="#14508f" stroke-width="4" stroke-linecap="round"/>')
     # --- applicazione ---
     I["bisarca"] = svg(
         '<rect x="1" y="1" width="30" height="30" rx="6" fill="url(#g)" stroke="#14508f"/>'

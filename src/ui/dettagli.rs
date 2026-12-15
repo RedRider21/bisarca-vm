@@ -134,8 +134,8 @@ pub fn costruisci(vm: &Vm, glob: &Globale) -> gtk::Widget {
     if vm.sistema.paginazione_nidificata {
         acc.push(tr("Paginazione nidificata"));
     }
-    if !vm.sistema.paravirtualizzazione.is_empty() && vm.sistema.paravirtualizzazione != "Nessuna" {
-        acc.push(format!("{} {}", tr("Paravirtualizzazione"), vm.sistema.paravirtualizzazione));
+    if let Some(pv) = vm.paravirtualizzazione_effettiva() {
+        acc.push(format!("{} {pv}", tr("Paravirtualizzazione")));
     }
     let mut righe_sistema = vec![
         r("Memoria di base", format!("{} MB", vm.sistema.memoria_mb)),

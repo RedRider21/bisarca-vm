@@ -13,17 +13,31 @@ VirtualBox è un marchio registrato di Oracle.
 
 ## Stato
 
-Versione **0.1.0**, in sviluppo (tappa 1 di 4).
+Versione **0.2.0**, in sviluppo (tappa 1 di 4).
 
 | Funzione | Stato |
 |---|---|
 | Finestra principale: strumenti, elenco macchine, scheda Dettagli, menu | ✅ |
 | Pagina Home | ✅ |
 | Configurazione su disco (`Bisarca.json` + un file `.bvm` per VM) | ✅ |
-| Finestra Impostazioni | in corso |
+| Finestra Impostazioni: tutte le 10 sezioni, modalità Base/Esperto, ricerca, avvisi, rinomina della VM | ✅ |
 | Procedura "Nuova macchina virtuale" | in corso |
 | Avvio delle VM con QEMU | in corso |
-| Istantanee, supporti, reti, finestra della VM, importazione da VirtualBox | tappe 2–3 |
+| Istantanee, supporti, reti, finestra della VM | tappa 2 |
+| Importazione/esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |
+
+## Differenze rispetto a VirtualBox
+
+Le impostazioni sono le stesse, ma alcune voci corrispondono a funzioni di QEMU:
+
+| Impostazione | In Bisarca VM |
+|---|---|
+| Schede di rete | i modelli emulati da QEMU (Intel PRO/1000 MT Desktop = `e1000`, PCnet-PCI II, e1000e, RTL8139, virtio-net) |
+| Scheda grafica | VGA standard, VMSVGA, VirtIO GPU, QXL, Cirrus |
+| Accelerazione 3D | solo con VirtIO GPU su Linux (virgl) |
+| Schermo remoto | server VNC di QEMU (al posto di VRDP) |
+| Sistema → Accelerazione | in più la scelta del motore: automatico, KVM, WHPX, emulazione TCG |
+| Cifratura del disco | LUKS sui dischi QCOW2 |
 
 ## Compilare e avviare
 

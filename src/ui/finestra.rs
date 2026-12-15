@@ -182,6 +182,28 @@ impl Gestore {
         }
     }
 
+    /// Apre la finestra Impostazioni della VM selezionata (ricaricata dal disco).
+    fn apri_impostazioni(self: &Rc<Self>, sezione: Option<&str>) {
+        let Some(i) = self.selezionata() else { return };
+        let Some((percorso, _)) = self.vm.borrow().get(i).cloned() else { return };
+        let vm = match crate::config::carica_vm(&percorso) {
+            Ok(vm) => vm,
+            Err(e) => {
+                super::util::non_disponibile(Some(&self.finestra()), &format!("{} ({e})", percorso.display()));
+                return;
+            }
+        };
+        let g = self.clone();
+        super::impostazioni::apri(
+            &self.finestra(),
+            percorso,
+            vm,
+            Globale::carica(),
+            sezione,
+            Rc::new(move || g.ricarica()),
+        );
+    }
+
     fn mostra_cartella_vm(&self) {
         let Some(i) = self.selezionata() else { return };
         let vms = self.vm.borrow();
@@ -576,10 +598,13 @@ fn installa_azioni(g: &Rc<Gestore>) {
         let g = g.clone();
         semplice("mostra-cartella", Box::new(move || g.mostra_cartella_vm()));
     }
+    {
+        let g2 = g.clone();
+        semplice("impostazioni", Box::new(move || g2.apri_impostazioni(None)));
+    }
     for (nome, testo) in [
         ("nuova", "Nuova macchina virtuale"),
         ("apri", "Apri macchina virtuale"),
-        ("impostazioni", "Impostazioni"),
         ("clona", "Clona"),
         ("sposta", "Sposta"),
         ("rimuovi", "Rimuovi"),

@@ -1,0 +1,485 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 RedRider21
+//! Sezioni "USB", "Cartelle condivise" e "Interfaccia utente".
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gtk::prelude::*;
+use gtk::{gio, glib};
+
+use super::campi::*;
+use crate::host;
+use crate::ui::icone;
+use crate::ui::util::tr;
+use crate::vm::{CartellaCondivisa, ControllerUsb, FiltroUsb};
+
+fn pulsante_icona(icona: &str, suggerimento: &str) -> gtk::Button {
+    let b = gtk::Button::new();
+    b.set_child(Some(&icone::immagine(icona, 16)));
+    b.set_tooltip_text(Some(&tr(suggerimento)));
+    b.add_css_class("flat");
+    b
+}
+
+pub fn usb(m: &Modello) -> Sezione {
+    let u = m.borrow().usb.clone();
+    let corpo = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    corpo.set_margin_start(10);
+    corpo.set_margin_end(10);
+    corpo.set_margin_bottom(8);
+    let abil = casella("Abilita controller _USB", u.abilitato);
+    corpo.append(&abil);
+    let radio = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    radio.set_margin_start(20);
+    let r1 = casella("Controller USB _1.1 (OHCI)", u.controller == ControllerUsb::Ohci);
+    let r2 = casella("Controller USB _2.0 (OHCI + EHCI)", u.controller == ControllerUsb::Ehci);
+    let r3 = casella("Controller USB _3.0 (xHCI)", u.controller == ControllerUsb::Xhci);
+    r2.set_group(Some(&r1));
+    r3.set_group(Some(&r1));
+    for (r, c) in [(&r1, ControllerUsb::Ohci), (&r2, ControllerUsb::Ehci), (&r3, ControllerUsb::Xhci)] {
+        radio.append(r);
+        let m = m.clone();
+        r.connect_toggled(move |b| {
+            if b.is_active() {
+                m.borrow_mut().usb.controller = c;
+            }
+        });
+    }
+    corpo.append(&radio);
+    let lf = gtk::Label::with_mnemonic(&tr("_Filtri dispositivi USB"));
+    lf.set_xalign(0.0);
+    corpo.append(&lf);
+
+    let h = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let lista = gtk::ListBox::new();
+    let scorri = gtk::ScrolledWindow::new();
+    scorri.set_child(Some(&lista));
+    scorri.set_min_content_height(120);
+    scorri.set_hexpand(true);
+    scorri.add_css_class("riquadro");
+    h.append(&scorri);
+    let colonna = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let nuovo = pulsante_icona("apri", "Aggiunge un nuovo filtro USB con tutti i campi vuoti");
+    let da_disp = gtk::MenuButton::new();
+    da_disp.set_child(Some(&icone::immagine("sez-usb", 16)));
+    da_disp.set_tooltip_text(Some(&tr("Aggiunge un nuovo filtro USB per uno dei dispositivi collegati al computer")));
+    da_disp.add_css_class("flat");
+    let rimuovi = pulsante_icona("elimina", "Rimuove il filtro USB selezionato");
+    let su = pulsante_icona("su", "Sposta in su il filtro USB selezionato");
+    let giu = pulsante_icona("giu", "Sposta in giù il filtro USB selezionato");
+    colonna.append(&nuovo);
+    colonna.append(&da_disp);
+    colonna.append(&rimuovi);
+    colonna.append(&su);
+    colonna.append(&giu);
+    h.append(&colonna);
+    corpo.append(&h);
+
+    let riempi: Rc<dyn Fn(Option<usize>)> = {
+        let (m, lista) = (m.clone(), lista.clone());
+        Rc::new(move |sel| {
+            while let Some(r) = lista.row_at_index(0) {
+                lista.remove(&r);
+            }
+            let filtri = m.borrow().usb.filtri.clone();
+            for (i, f) in filtri.iter().enumerate() {
+                let r = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                let c = gtk::CheckButton::new();
+                c.set_active(f.attivo);
+                let e = campo_testo(&f.nome);
+                e.set_hexpand(true);
+                e.add_css_class("flat");
+                let id = gtk::Label::new(Some(&format!("{}:{}", f.id_produttore, f.id_prodotto)));
+                id.add_css_class("nota");
+                r.append(&c);
+                r.append(&e);
+                r.append(&id);
+                {
+                    let m = m.clone();
+                    c.connect_toggled(move |c| m.borrow_mut().usb.filtri[i].attivo = c.is_active());
+                }
+                {
+                    let m = m.clone();
+                    e.connect_changed(move |e| m.borrow_mut().usb.filtri[i].nome = e.text().to_string());
+                }
+                lista.append(&r);
+            }
+            if let Some(i) = sel {
+                lista.select_row(lista.row_at_index(i as i32).as_ref());
+            }
+        })
+    };
+    riempi(None);
+    {
+        let (m, rf) = (m.clone(), riempi.clone());
+        nuovo.connect_clicked(move |_| {
+            let n = m.borrow().usb.filtri.len() + 1;
+            m.borrow_mut().usb.filtri.push(FiltroUsb { nome: format!("{} {n}", tr("Nuovo filtro")), attivo: true, id_produttore: String::new(), id_prodotto: String::new() });
+            rf(Some(n - 1));
+        });
+    }
+    // Il menu dei dispositivi si riempie al momento dell'apertura.
+    let azioni = gio::SimpleActionGroup::new();
+    let a = gio::SimpleAction::new("aggiungi", Some(glib::VariantTy::STRING));
+    {
+        let (m, rf) = (m.clone(), riempi.clone());
+        a.connect_activate(move |_, p| {
+            let Some(chiave) = p.and_then(|v| v.get::<String>()) else { return };
+            if let Some(d) = host::dispositivi_usb().into_iter().find(|d| format!("{}:{}", d.id_produttore, d.id_prodotto) == chiave) {
+                let n = m.borrow().usb.filtri.len();
+                m.borrow_mut().usb.filtri.push(FiltroUsb { nome: d.descrizione(), attivo: true, id_produttore: d.id_produttore, id_prodotto: d.id_prodotto });
+                rf(Some(n));
+            }
+        });
+    }
+    azioni.add_action(&a);
+    da_disp.insert_action_group("usb", Some(&azioni));
+    let aggiorna_menu = {
+        let da_disp = da_disp.clone();
+        move || {
+            let menu = gio::Menu::new();
+            let disp = host::dispositivi_usb();
+            if disp.is_empty() {
+                menu.append(Some(&tr("<nessun dispositivo disponibile>")), None);
+            }
+            for d in disp {
+                menu.append(Some(&d.descrizione()), Some(&format!("usb.aggiungi::{}:{}", d.id_produttore, d.id_prodotto)));
+            }
+            da_disp.set_menu_model(Some(&menu));
+        }
+    };
+    aggiorna_menu();
+    {
+        let (m, lista, rf) = (m.clone(), lista.clone(), riempi.clone());
+        rimuovi.connect_clicked(move |_| {
+            if let Some(r) = lista.selected_row() {
+                m.borrow_mut().usb.filtri.remove(r.index() as usize);
+                rf(None);
+            }
+        });
+    }
+    for (b, delta) in [(&su, -1i32), (&giu, 1)] {
+        let (m, lista, rf) = (m.clone(), lista.clone(), riempi.clone());
+        b.connect_clicked(move |_| {
+            let Some(r) = lista.selected_row() else { return };
+            let i = r.index();
+            let j = i + delta;
+            let n = m.borrow().usb.filtri.len() as i32;
+            if j >= 0 && j < n {
+                m.borrow_mut().usb.filtri.swap(i as usize, j as usize);
+                rf(Some(j as usize));
+            }
+        });
+    }
+
+    let dip: Vec<gtk::Widget> = vec![radio.upcast(), lf.upcast(), h.upcast()];
+    let attiva = move |on: bool| dip.iter().for_each(|w| w.set_sensitive(on));
+    attiva(u.abilitato);
+    {
+        let m = m.clone();
+        abil.connect_toggled(move |c| {
+            m.borrow_mut().usb.abilitato = c.is_active();
+            attiva(c.is_active());
+        });
+    }
+    Sezione { id: "usb", titolo: "USB", icona: "sez-usb", corpo: gruppo("USB", &corpo).upcast(), esperto: vec![], solo_esperto: false }
+}
+
+/// Finestra "Aggiungi/Modifica condivisione".
+fn finestra_cartella(padre: Option<&gtk::Window>, iniziale: Option<CartellaCondivisa>, fatto: impl Fn(CartellaCondivisa) + 'static) {
+    let modifica = iniziale.is_some();
+    let c = iniziale.unwrap_or(CartellaCondivisa {
+        nome: String::new(),
+        percorso: String::new(),
+        sola_lettura: false,
+        montaggio_automatico: false,
+        punto_di_montaggio: String::new(),
+    });
+    let d = gtk::Window::builder()
+        .title(tr(if modifica { "Modifica condivisione" } else { "Aggiungi condivisione" }))
+        .modal(true)
+        .default_width(460)
+        .build();
+    d.add_css_class("bisarca");
+    if let Some(p) = padre {
+        d.set_transient_for(Some(p));
+    }
+    let g = griglia();
+    let percorso = campo_testo(&c.percorso);
+    let sfoglia = gtk::Button::new();
+    sfoglia.set_child(Some(&icone::immagine("cartella", 16)));
+    sfoglia.add_css_class("flat");
+    let h = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    percorso.set_hexpand(true);
+    h.append(&percorso);
+    h.append(&sfoglia);
+    riga(&g, 0, "_Percorso cartella:", &h);
+    let nome = campo_testo(&c.nome);
+    riga(&g, 1, "_Nome cartella:", &nome);
+    let sola = casella("_Sola lettura", c.sola_lettura);
+    g.attach(&sola, 1, 2, 1, 1);
+    let auto = casella("_Montaggio automatico", c.montaggio_automatico);
+    g.attach(&auto, 1, 3, 1, 1);
+    let punto = campo_testo(&c.punto_di_montaggio);
+    riga(&g, 4, "Punto di m_ontaggio:", &punto);
+    {
+        let (percorso, nome, d) = (percorso.clone(), nome.clone(), d.clone());
+        sfoglia.connect_clicked(move |_| {
+            let fc = gtk::FileChooserNative::new(Some(&tr("Cartella da condividere")), Some(&d), gtk::FileChooserAction::SelectFolder, Some(&tr("_Scegli")), Some(&tr("_Annulla")));
+            let (percorso, nome) = (percorso.clone(), nome.clone());
+            let tieni = Rc::new(RefCell::new(None::<gtk::FileChooserNative>));
+            let t2 = tieni.clone();
+            fc.connect_response(move |fc, r| {
+                if r == gtk::ResponseType::Accept {
+                    if let Some(p) = fc.file().and_then(|f| f.path()) {
+                        percorso.set_text(&p.to_string_lossy());
+                        if nome.text().is_empty() {
+                            if let Some(n) = p.file_name() {
+                                nome.set_text(&n.to_string_lossy());
+                            }
+                        }
+                    }
+                }
+                t2.borrow_mut().take();
+            });
+            fc.show();
+            *tieni.borrow_mut() = Some(fc);
+        });
+    }
+    let radice = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    radice.append(&g);
+    let fondo = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    fondo.set_halign(gtk::Align::End);
+    fondo.set_margin_end(10);
+    fondo.set_margin_bottom(10);
+    let annulla = gtk::Button::with_mnemonic(&tr("_Annulla"));
+    let ok = gtk::Button::with_mnemonic(&tr("_OK"));
+    fondo.append(&annulla);
+    fondo.append(&ok);
+    radice.append(&fondo);
+    d.set_child(Some(&radice));
+    {
+        let d = d.clone();
+        annulla.connect_clicked(move |_| d.close());
+    }
+    {
+        let d2 = d.clone();
+        ok.connect_clicked(move |_| {
+            let p = percorso.text().trim().to_string();
+            let n = nome.text().trim().to_string();
+            if p.is_empty() || n.is_empty() {
+                return;
+            }
+            fatto(CartellaCondivisa {
+                nome: n,
+                percorso: p,
+                sola_lettura: sola.is_active(),
+                montaggio_automatico: auto.is_active(),
+                punto_di_montaggio: punto.text().trim().to_string(),
+            });
+            d2.close();
+        });
+    }
+    d.present();
+}
+
+pub fn cartelle(m: &Modello, finestra: Rc<RefCell<Option<gtk::Window>>>) -> Sezione {
+    let h = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    h.set_margin_start(10);
+    h.set_margin_end(10);
+    h.set_margin_bottom(8);
+    let tabella = gtk::Grid::new();
+    tabella.set_column_spacing(14);
+    tabella.set_row_spacing(3);
+    let lista = gtk::ListBox::new();
+    let v = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    v.append(&tabella);
+    v.append(&lista);
+    let scorri = gtk::ScrolledWindow::new();
+    scorri.set_child(Some(&v));
+    scorri.set_min_content_height(120);
+    scorri.set_hexpand(true);
+    scorri.add_css_class("riquadro");
+    h.append(&scorri);
+    let colonna = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let aggiungi = pulsante_icona("apri", "Aggiunge una nuova cartella condivisa");
+    let modifica = pulsante_icona("modifica", "Modifica la cartella condivisa selezionata");
+    let rimuovi = pulsante_icona("elimina", "Rimuove la cartella condivisa selezionata");
+    colonna.append(&aggiungi);
+    colonna.append(&modifica);
+    colonna.append(&rimuovi);
+    h.append(&colonna);
+
+    for (c, t) in ["Nome", "Percorso", "Accesso", "Montaggio automatico", "Su"].iter().enumerate() {
+        let l = gtk::Label::new(Some(&tr(t)));
+        l.add_css_class("intestazione-colonna");
+        l.set_xalign(0.0);
+        if c == 1 {
+            l.set_hexpand(true);
+        }
+        tabella.attach(&l, c as i32, 0, 1, 1);
+    }
+
+    let riempi: Rc<dyn Fn()> = {
+        let (m, lista) = (m.clone(), lista.clone());
+        Rc::new(move || {
+            while let Some(r) = lista.row_at_index(0) {
+                lista.remove(&r);
+            }
+            let intest = gtk::Label::new(Some(&tr("Cartelle della macchina")));
+            intest.set_xalign(0.0);
+            intest.set_margin_start(16);
+            let r0 = gtk::ListBoxRow::new();
+            r0.set_child(Some(&intest));
+            r0.set_selectable(false);
+            r0.set_activatable(false);
+            lista.append(&r0);
+            for c in m.borrow().cartelle_condivise.iter() {
+                let g = gtk::Grid::new();
+                g.set_column_spacing(14);
+                g.set_margin_start(30);
+                let campi = [
+                    c.nome.clone(),
+                    c.percorso.clone(),
+                    tr(if c.sola_lettura { "Sola lettura" } else { "Completo" }),
+                    tr(if c.montaggio_automatico { "Sì" } else { "" }),
+                    c.punto_di_montaggio.clone(),
+                ];
+                for (i, t) in campi.iter().enumerate() {
+                    let l = gtk::Label::new(Some(t));
+                    l.set_xalign(0.0);
+                    if i == 1 {
+                        l.set_hexpand(true);
+                        l.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                    }
+                    g.attach(&l, i as i32, 0, 1, 1);
+                }
+                lista.append(&g);
+            }
+        })
+    };
+    riempi();
+    let indice = {
+        let lista = lista.clone();
+        move || lista.selected_row().map(|r| r.index() as usize).filter(|i| *i >= 1).map(|i| i - 1)
+    };
+    {
+        let (m, rf, f) = (m.clone(), riempi.clone(), finestra.clone());
+        aggiungi.connect_clicked(move |_| {
+            let (m, rf) = (m.clone(), rf.clone());
+            finestra_cartella(f.borrow().as_ref(), None, move |c| {
+                m.borrow_mut().cartelle_condivise.push(c);
+                rf();
+            });
+        });
+    }
+    {
+        let (m, rf, f, ind) = (m.clone(), riempi.clone(), finestra.clone(), indice.clone());
+        modifica.connect_clicked(move |_| {
+            let Some(i) = ind() else { return };
+            let attuale = m.borrow().cartelle_condivise.get(i).cloned();
+            let (m, rf) = (m.clone(), rf.clone());
+            finestra_cartella(f.borrow().as_ref(), attuale, move |c| {
+                m.borrow_mut().cartelle_condivise[i] = c;
+                rf();
+            });
+        });
+    }
+    {
+        let (m, rf) = (m.clone(), riempi.clone());
+        rimuovi.connect_clicked(move |_| {
+            if let Some(i) = indice() {
+                m.borrow_mut().cartelle_condivise.remove(i);
+                rf();
+            }
+        });
+    }
+    Sezione { id: "cartelle", titolo: "Cartelle condivise", icona: "sez-cartelle", corpo: gruppo("Cartelle condivise", &h).upcast(), esperto: vec![], solo_esperto: false }
+}
+
+const ASPETTO: [&str; 3] = ["Normale (finestra)", "Schermo intero", "Scalata"];
+
+pub fn interfaccia(m: &Modello) -> Sezione {
+    let i = m.borrow().interfaccia.clone();
+    let corpo = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    corpo.set_margin_start(10);
+    corpo.set_margin_end(10);
+    corpo.set_margin_bottom(8);
+
+    // Barra dei menu della finestra della VM: un pulsante per menu.
+    let barra_menu = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    barra_menu.add_css_class("editor-barra");
+    for (k, (nome, on)) in i.menu.iter().enumerate() {
+        let b = gtk::ToggleButton::with_label(&tr(nome));
+        b.set_active(*on);
+        let m = m.clone();
+        b.connect_toggled(move |b| m.borrow_mut().interfaccia.menu[k].1 = b.is_active());
+        barra_menu.append(&b);
+    }
+    let spazio = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spazio.set_hexpand(true);
+    barra_menu.append(&spazio);
+    let mostra_menu = gtk::CheckButton::new();
+    mostra_menu.set_active(i.barra_menu);
+    mostra_menu.set_tooltip_text(Some(&tr("Mostra la barra dei menu")));
+    {
+        let m = m.clone();
+        mostra_menu.connect_toggled(move |c| m.borrow_mut().interfaccia.barra_menu = c.is_active());
+    }
+    barra_menu.append(&mostra_menu);
+    corpo.append(&barra_menu);
+
+    let g = griglia();
+    let aspetto = tendina_valore(&ASPETTO, &i.aspetto);
+    riga(&g, 0, "_Aspetto", &aspetto);
+    {
+        let m = m.clone();
+        aspetto.connect_selected_notify(move |d| m.borrow_mut().interfaccia.aspetto = valore_tendina(&ASPETTO, d));
+    }
+    riga_titolo(&g, 1, "Barra degli strumenti piccola");
+    let mb1 = casella("Mostra a schermo _intero/trasparente", i.mini_barra_schermo_intero);
+    g.attach(&mb1, 1, 1, 1, 1);
+    let mb2 = casella("Mostra nella parte _alta dello schermo", i.mini_barra_in_alto);
+    g.attach(&mb2, 1, 2, 1, 1);
+    {
+        let m = m.clone();
+        mb1.connect_toggled(move |c| m.borrow_mut().interfaccia.mini_barra_schermo_intero = c.is_active());
+    }
+    {
+        let m = m.clone();
+        mb2.connect_toggled(move |c| m.borrow_mut().interfaccia.mini_barra_in_alto = c.is_active());
+    }
+    corpo.append(&g);
+
+    // Barra di stato: indicatori attivabili.
+    let barra_stato = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    barra_stato.add_css_class("editor-barra");
+    let mostra_stato = gtk::CheckButton::new();
+    mostra_stato.set_active(i.barra_stato);
+    mostra_stato.set_tooltip_text(Some(&tr("Mostra la barra di stato")));
+    {
+        let m = m.clone();
+        mostra_stato.connect_toggled(move |c| m.borrow_mut().interfaccia.barra_stato = c.is_active());
+    }
+    barra_stato.append(&mostra_stato);
+    let spazio = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spazio.set_hexpand(true);
+    barra_stato.append(&spazio);
+    let icone_ind = [
+        "disco", "cd", "floppy", "sez-audio", "sez-rete", "sez-usb", "sez-cartelle", "sez-schermo", "tab-risorse", "sez-sistema",
+        "tab-dettagli", "sez-interfaccia",
+    ];
+    for (k, (nome, on)) in i.indicatori.iter().enumerate() {
+        let b = gtk::ToggleButton::new();
+        b.set_child(Some(&icone::immagine(icone_ind.get(k).copied().unwrap_or("sez-generale"), 16)));
+        b.set_tooltip_text(Some(&tr(nome)));
+        b.set_active(*on);
+        b.add_css_class("flat");
+        let m = m.clone();
+        b.connect_toggled(move |b| m.borrow_mut().interfaccia.indicatori[k].1 = b.is_active());
+        barra_stato.append(&b);
+    }
+    corpo.append(&barra_stato);
+    Sezione { id: "interfaccia", titolo: "Interfaccia utente", icona: "sez-interfaccia", corpo: gruppo("Interfaccia utente", &corpo).upcast(), esperto: vec![], solo_esperto: true }
+}

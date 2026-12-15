@@ -138,6 +138,54 @@ fn scrivi_atomico(percorso: &Path, contenuto: &str) -> io::Result<()> {
     fs::rename(&tmp, percorso)
 }
 
+/// Dopo un cambio di nome rinomina, come VirtualBox, la cartella della VM
+/// (se porta il vecchio nome) e il file .bvm, e aggiorna i percorsi dei dischi
+/// che stavano dentro la cartella. Restituisce il nuovo percorso del file.
+pub fn rinomina_vm(glob: &mut Globale, percorso: &Path, vm: &mut Vm, vecchio_nome: &str) -> io::Result<PathBuf> {
+    if vm.nome == vecchio_nome {
+        return Ok(percorso.to_path_buf());
+    }
+    let Some(dir) = percorso.parent() else { return Ok(percorso.to_path_buf()) };
+    let mut nuova_dir = dir.to_path_buf();
+    if dir.file_name().map(|n| n == vecchio_nome).unwrap_or(false) {
+        if let Some(sopra) = dir.parent() {
+            let candidata = sopra.join(&vm.nome);
+            if candidata.exists() {
+                return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("La cartella {} esiste già", candidata.display())));
+            }
+            fs::rename(dir, &candidata)?;
+            nuova_dir = candidata;
+        }
+    }
+    let mut nuovo = nuova_dir.join(percorso.file_name().unwrap_or_default());
+    if percorso.file_stem().map(|n| n == vecchio_nome).unwrap_or(false) {
+        let rinominato = nuova_dir.join(format!("{}.{ESTENSIONE_VM}", vm.nome));
+        fs::rename(&nuovo, &rinominato)?;
+        nuovo = rinominato;
+    }
+    if nuova_dir != dir {
+        let sposta = |p: &Path| -> Option<PathBuf> { p.strip_prefix(dir).ok().map(|r| nuova_dir.join(r)) };
+        for c in &mut vm.archiviazione {
+            for d in &mut c.dispositivi {
+                if let Some(s) = d.supporto.as_ref().and_then(|s| sposta(Path::new(s))) {
+                    d.supporto = Some(s.to_string_lossy().into_owned());
+                }
+            }
+        }
+        for s in &mut glob.supporti {
+            if let Some(n) = sposta(&s.percorso) {
+                s.percorso = n;
+            }
+        }
+    }
+    for m in &mut glob.macchine {
+        if m.percorso == percorso {
+            m.percorso = nuovo.clone();
+        }
+    }
+    Ok(nuovo)
+}
+
 /// Percorso predefinito del file di una nuova VM.
 pub fn percorso_nuova_vm(cartella_macchine: &Path, nome: &str) -> PathBuf {
     cartella_macchine.join(nome).join(format!("{nome}.{ESTENSIONE_VM}"))
@@ -161,6 +209,44 @@ mod test {
         g.registra(&vm, &p);
         assert_eq!(g.macchine.len(), 1);
         assert_eq!(g.carica_macchine().len(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn rinomina_cartella_file_e_dischi() {
+        let dir = std::env::temp_dir().join(format!("bisarca-rin-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut vm = Vm { uuid: "u2".into(), nome: "Vecchia".into(), ..Default::default() };
+        let p = percorso_nuova_vm(&dir, "Vecchia");
+        let disco = dir.join("Vecchia").join("disco.qcow2");
+        vm.archiviazione.push(crate::vm::Controller {
+            nome: "SATA".into(),
+            bus: crate::vm::TipoBus::Sata,
+            modello: "AHCI".into(),
+            porte: 1,
+            cache_host: false,
+            dispositivi: vec![crate::vm::Collegamento {
+                porta: 0,
+                dispositivo: 0,
+                tipo: crate::vm::TipoDispositivo::DiscoFisso,
+                supporto: Some(disco.to_string_lossy().into_owned()),
+                ssd: false,
+                collegabile_a_caldo: false,
+                live_cd: false,
+            }],
+        });
+        salva_vm(&vm, &p).unwrap();
+        fs::write(&disco, b"x").unwrap();
+        let mut g = Globale { cartella_macchine: dir.clone(), ..Default::default() };
+        g.registra(&vm, &p);
+        vm.nome = "Nuova".into();
+        let nuovo = rinomina_vm(&mut g, &p, &mut vm, "Vecchia").unwrap();
+        assert_eq!(nuovo, dir.join("Nuova").join("Nuova.bvm"));
+        assert!(nuovo.exists());
+        assert!(dir.join("Nuova").join("disco.qcow2").exists());
+        assert_eq!(g.macchine[0].percorso, nuovo);
+        let d = vm.archiviazione[0].dispositivi[0].supporto.clone().unwrap();
+        assert!(d.contains("Nuova"));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

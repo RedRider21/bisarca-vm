@@ -204,3 +204,157 @@ window.bisarca popover.menu modelbutton:hover {
 window.bisarca popover.menu separator {
   margin: 3px 0;
 }
+
+/* ---------- finestra Impostazioni ---------- */
+window.finestra-impostazioni {
+  background-color: #faf9f8;
+}
+.barra-alta-impostazioni {
+  padding: 8px 10px 4px 10px;
+}
+.selettore-modalita button {
+  border-radius: 0;
+  padding: 3px 26px;
+  border: 1px solid #b8b8b8;
+  background: #ffffff;
+  box-shadow: none;
+  min-height: 0;
+}
+.selettore-modalita button:checked {
+  background-color: #3a87e5;
+  border-color: #2a6fc4;
+  color: #ffffff;
+}
+.navigazione-impostazioni {
+  background-color: #faf9f8;
+  padding: 2px 0 0 8px;
+}
+.navigazione-impostazioni row {
+  padding: 7px 10px;
+  margin: 1px 0;
+}
+.navigazione-impostazioni row:selected {
+  background-image: linear-gradient(to right, #3a87e5 85%, transparent 85%);
+  background-color: transparent;
+  color: #ffffff;
+}
+.navigazione-impostazioni row:selected label {
+  color: #ffffff;
+}
+.pagina-impostazioni {
+  background-color: #faf9f8;
+}
+.gruppo-impostazioni {
+  background-color: #efeeed;
+  border: 1px solid #d8d7d6;
+  border-radius: 3px;
+  padding: 6px 8px 8px 8px;
+}
+.gruppo-impostazioni .titolo-gruppo {
+  font-weight: bold;
+  margin: 2px 0 2px 0;
+}
+.gruppo-impostazioni notebook > header {
+  background: transparent;
+  border: none;
+}
+.gruppo-impostazioni notebook > header tab {
+  padding: 3px 11px;
+  min-height: 0;
+  border: 1px solid #c8c7c6;
+  border-bottom: none;
+  background-color: #e6e5e4;
+  margin-right: -1px;
+}
+.gruppo-impostazioni notebook > header tab:checked {
+  background-color: #faf9f8;
+}
+.gruppo-impostazioni notebook > stack {
+  background-color: #faf9f8;
+  border: 1px solid #c8c7c6;
+}
+.pagina-scheda {
+  background-color: #faf9f8;
+}
+.etichetta-limite {
+  font-size: 9pt;
+}
+.nota {
+  color: #6a6a6a;
+  font-size: 9pt;
+}
+.riquadro {
+  border: 1px solid #b8b8b8;
+  background-color: #ffffff;
+}
+.riquadro list,
+.riquadro textview text {
+  background-color: #ffffff;
+}
+.titolo-riquadro {
+  margin-top: 4px;
+}
+.intestazione-colonna {
+  font-weight: bold;
+  padding: 2px 4px;
+  border-bottom: 1px solid #d0d0d0;
+}
+.lista-avvio {
+  border: 1px solid #b8b8b8;
+  background-color: #ffffff;
+}
+.lista-avvio row:selected {
+  background-color: #3484e4;
+  color: #ffffff;
+}
+.albero-archiviazione row {
+  padding: 2px 4px;
+}
+.albero-archiviazione row:selected {
+  background-color: #3484e4;
+  color: #ffffff;
+}
+.albero-archiviazione row:selected label {
+  color: #ffffff;
+}
+.editor-barra {
+  border: 1px solid #b8b8b8;
+  background-color: #ffffff;
+  padding: 3px;
+}
+.barra-bassa-impostazioni {
+  padding: 6px 10px 8px 10px;
+}
+
+/* ---------- controlli compatti come quelli di Qt ---------- */
+window.bisarca entry,
+window.bisarca spinbutton,
+window.bisarca dropdown > button,
+window.bisarca combobox button,
+window.bisarca .barra-bassa-impostazioni button,
+window.bisarca .gruppo-impostazioni button:not(.flat) {
+  min-height: 22px;
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+window.bisarca spinbutton > button {
+  padding: 0 3px;
+  min-width: 14px;
+  border-radius: 0;
+}
+window.bisarca spinbutton > text {
+  min-width: 0;
+}
+window.bisarca checkbutton {
+  min-height: 18px;
+  padding: 1px 0;
+}
+window.bisarca button.flat {
+  padding: 2px;
+  min-height: 0;
+  min-width: 0;
+}
+window.bisarca dropdown > button,
+window.bisarca entry {
+  border-radius: 2px;
+}

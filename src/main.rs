@@ -6,7 +6,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod config;
+mod host;
 mod so;
+mod supporti;
 mod ui;
 mod vm;
 

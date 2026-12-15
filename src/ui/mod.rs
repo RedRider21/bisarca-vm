@@ -5,6 +5,7 @@
 pub mod dettagli;
 pub mod finestra;
 pub mod icone;
+pub mod impostazioni;
 pub mod menu;
 pub mod util;
 

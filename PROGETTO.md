@@ -79,6 +79,23 @@ comprese le schede nascoste.
 - Le azioni (gio::SimpleAction) comandano sia pulsanti sia menu: abilitare/disabilitare l'azione, non il widget.
 - Attenzione GTK4: `vexpand` su un figlio si propaga ai contenitori (bug dell'anteprima risolto così).
 
+## Finestra Impostazioni (0.2.0)
+- `src/ui/impostazioni/`: `mod.rs` (finestra, Base/Esperto ricordata nella sessione, ricerca sui testi
+  di ogni sezione, navigazione ↔ scorrimento, avvisi aggiornati ogni 0,5 s, OK con rinomina+salvataggio),
+  `campi.rs` (gruppi, righe, tendine, cursore con barra verde/arancio/rossa), `generale.rs` (Generale,
+  Sistema), `periferiche.rs` (Schermo, Audio, Rete + inoltro porte, Porte seriali), `archiviazione.rs`,
+  `altre.rs` (USB con filtri dai dispositivi reali, Cartelle condivise, Interfaccia utente).
+- Si modifica una copia della VM (`Rc<RefCell<Vm>>`); solo OK scrive su disco.
+- `config::rinomina_vm`: come VirtualBox rinomina cartella e file .bvm e aggiorna i percorsi dei dischi.
+- `host.rs` (RAM/CPU/interfacce/USB dell'host, anche Windows per la RAM), `supporti.rs` (`qemu-img info`).
+- Modalità Base nasconde: Cifratura, Chipset, Puntamento, I/O APIC, Cap CPU, Accelerazione, Monitor,
+  Schermo remoto, Registrazione, e le sezioni Porte seriali e Interfaccia utente.
+
+## Importazione / esportazione (tappa 3, confermata con l'utente il 15/12/2026)
+- Importa .ova/.ovf (VirtualBox, VMware...) con la stessa procedura guidata di VirtualBox.
+- Importazione diretta delle VM VirtualBox esistenti: lettura .vbox + dischi VDI (usati così o convertiti in qcow2).
+- Esporta .ova/.ovf standard, reimportabili in VirtualBox/VMware.
+
 ## Ambiente di sviluppo
 - Rust 1.98.1, GTK 4.6.9 (`libgtk-4-dev`), QEMU 7.0, quickemu/quickget in /usr/local/bin.
 - VirtualBox 7.2.24 installato come riferimento (copia di sicurezza della 6.1: `~/VirtualBox-backup-6.1-2026-12-15`).

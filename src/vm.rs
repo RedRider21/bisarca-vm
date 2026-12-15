@@ -117,7 +117,7 @@ impl Default for Sistema {
             orologio_utc: true,
             pae_nx: true,
             vt_nidificata: false,
-            paravirtualizzazione: "KVM".into(),
+            paravirtualizzazione: "Predefinita".into(),
             paginazione_nidificata: true,
             acceleratore: Acceleratore::Automatico,
         }
@@ -167,7 +167,16 @@ pub struct Schermo {
     pub accelerazione_3d: bool,
     pub desktop_remoto: bool,
     pub porta_remota: String,
+    pub autenticazione_remota: String,
+    pub timeout_autenticazione: String,
+    pub connessioni_multiple: bool,
     pub registrazione: bool,
+    pub modalita_registrazione: String,
+    pub percorso_registrazione: String,
+    pub dimensioni_fotogramma: (u32, u32),
+    pub fotogrammi_al_secondo: u32,
+    pub qualita_video_kbps: u32,
+    pub qualita_audio: u32,
 }
 
 impl Default for Schermo {
@@ -180,7 +189,16 @@ impl Default for Schermo {
             accelerazione_3d: false,
             desktop_remoto: false,
             porta_remota: "5900".into(),
+            autenticazione_remota: "Nessuna".into(),
+            timeout_autenticazione: "5000".into(),
+            connessioni_multiple: false,
             registrazione: false,
+            modalita_registrazione: "Solo video".into(),
+            percorso_registrazione: String::new(),
+            dimensioni_fotogramma: (1024, 768),
+            fotogrammi_al_secondo: 25,
+            qualita_video_kbps: 512,
+            qualita_audio: 2,
         }
     }
 }
@@ -282,18 +300,19 @@ pub enum Connessione {
 }
 
 impl Connessione {
+    /// Stesso ordine della casella "Connessa a" di VirtualBox.
     pub const TUTTE: [Connessione; 7] = [
-        Connessione::NonConnessa,
         Connessione::Nat,
-        Connessione::ReteNat,
         Connessione::Bridge,
         Connessione::ReteInterna,
         Connessione::SoloHost,
         Connessione::Generico,
+        Connessione::ReteNat,
+        Connessione::NonConnessa,
     ];
     pub fn etichetta(self) -> &'static str {
         match self {
-            Connessione::NonConnessa => "Non connessa",
+            Connessione::NonConnessa => "Non connesso",
             Connessione::Nat => "NAT",
             Connessione::ReteNat => "Rete con NAT",
             Connessione::Bridge => "Scheda con bridge",
@@ -493,14 +512,75 @@ pub struct CartellaCondivisa {
 #[serde(default)]
 pub struct PortaSeriale {
     pub abilitata: bool,
+    /// "COM1".."COM4" o "Definita dall'utente"
     pub numero: String,
+    pub irq: String,
+    pub porta_io: String,
+    /// "Non connessa", "Pipe host", "Dispositivo host", "File raw", "TCP"
     pub modalita: String,
+    pub connetti_esistente: bool,
     pub percorso: String,
 }
 
 impl Default for PortaSeriale {
     fn default() -> Self {
-        PortaSeriale { abilitata: false, numero: "COM1".into(), modalita: "Disconnessa".into(), percorso: String::new() }
+        PortaSeriale::com(1)
+    }
+}
+
+impl PortaSeriale {
+    /// Porta COMn con IRQ e indirizzo standard del PC.
+    pub fn com(n: u32) -> PortaSeriale {
+        let (irq, io) = match n {
+            2 => ("3", "0x2F8"),
+            3 => ("4", "0x3E8"),
+            4 => ("3", "0x2E8"),
+            _ => ("4", "0x3F8"),
+        };
+        PortaSeriale {
+            abilitata: false,
+            numero: format!("COM{n}"),
+            irq: irq.into(),
+            porta_io: io.into(),
+            modalita: "Non connessa".into(),
+            connetti_esistente: true,
+            percorso: String::new(),
+        }
+    }
+}
+
+/// Impostazioni "Interfaccia utente" della finestra della VM.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Interfaccia {
+    /// Menu visibili nella finestra della VM.
+    pub menu: Vec<(String, bool)>,
+    pub barra_menu: bool,
+    /// "Normale (finestra)", "Schermo intero", "Scalata"
+    pub aspetto: String,
+    pub mini_barra_schermo_intero: bool,
+    pub mini_barra_in_alto: bool,
+    pub barra_stato: bool,
+    /// Indicatori della barra di stato.
+    pub indicatori: Vec<(String, bool)>,
+}
+
+impl Default for Interfaccia {
+    fn default() -> Self {
+        let menu = ["File", "Macchina", "Visualizza", "Inserimento", "Dispositivi", "Aiuto"];
+        let indicatori = [
+            "Dischi fissi", "Dischi ottici", "Dischi floppy", "Audio", "Rete", "USB", "Cartelle condivise",
+            "Schermo", "Registrazione", "Funzionalità", "Mouse", "Tastiera",
+        ];
+        Interfaccia {
+            menu: menu.iter().map(|m| (m.to_string(), true)).collect(),
+            barra_menu: true,
+            aspetto: "Normale (finestra)".into(),
+            mini_barra_schermo_intero: true,
+            mini_barra_in_alto: false,
+            barra_stato: true,
+            indicatori: indicatori.iter().map(|m| (m.to_string(), true)).collect(),
+        }
     }
 }
 
@@ -549,6 +629,9 @@ pub struct Vm {
     pub istantanee: Option<Istantanea>,
     pub istantanea_corrente: Option<String>,
     pub stato: StatoVm,
+    pub cifra_dischi: bool,
+    pub cifrario: String,
+    pub interfaccia: Interfaccia,
 }
 
 impl Default for Vm {
@@ -556,20 +639,23 @@ impl Default for Vm {
         let mut rete = vec![SchedaRete::default(); 4];
         rete[0].abilitata = true;
         Vm {
+            cifra_dischi: false,
+            cifrario: "AES-XTS256-PLAIN64".into(),
+            interfaccia: Interfaccia::default(),
             uuid: String::new(),
             nome: String::new(),
             tipo_so: "Other_64".into(),
             gruppo: "/".into(),
             descrizione: String::new(),
             cartella_istantanee: "Snapshots".into(),
-            appunti_condivisi: "Disabilitati".into(),
+            appunti_condivisi: "Disabilitato".into(),
             trascinamento: "Disabilitato".into(),
             sistema: Sistema::default(),
             schermo: Schermo::default(),
             archiviazione: Vec::new(),
             audio: Audio::default(),
             rete,
-            porte_seriali: vec![PortaSeriale::default(); 4],
+            porte_seriali: (1..=4).map(PortaSeriale::com).collect(),
             usb: Usb::default(),
             cartelle_condivise: Vec::new(),
             istantanee: None,
@@ -582,6 +668,17 @@ impl Default for Vm {
 impl Vm {
     pub fn tipo(&self) -> &'static crate::so::TipoSo {
         crate::so::cerca(&self.tipo_so)
+    }
+
+    /// Interfaccia di paravirtualizzazione effettiva: "Predefinita" diventa
+    /// Hyper-V per Windows e KVM per gli altri sistemi, come in VirtualBox.
+    pub fn paravirtualizzazione_effettiva(&self) -> Option<String> {
+        match self.sistema.paravirtualizzazione.as_str() {
+            "" | "Nessuna" => None,
+            "Predefinita" if self.tipo().famiglia == "Microsoft Windows" => Some("Hyper-V".into()),
+            "Predefinita" => Some("KVM".into()),
+            altra => Some(altra.to_string()),
+        }
     }
 
     /// Nome dell'istantanea corrente, mostrato tra parentesi nell'elenco delle VM.
