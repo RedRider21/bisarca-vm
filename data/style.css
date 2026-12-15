@@ -1,0 +1,206 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 RedRider21
+ * Stile di Bisarca VM: riproduce l'aspetto del gestore di VirtualBox 7.x
+ * (colori campionati dalle schermate di riferimento). */
+
+window.bisarca,
+window.bisarca popover.menu contents {
+  font-family: "DejaVu Sans", "Segoe UI", sans-serif;
+  font-size: 10pt;
+}
+
+window.bisarca {
+  background-color: #faf9f8;
+  color: #000000;
+}
+
+/* ---------- barra dei menu ---------- */
+window.bisarca .barra-menu {
+  background-color: #faf9f8;
+  border-bottom: 1px solid #e2e1e0;
+  padding: 0;
+  min-height: 0;
+}
+window.bisarca .barra-menu > item {
+  padding: 2px 7px;
+  min-height: 0;
+}
+
+/* ---------- striscia degli strumenti (sinistra) ---------- */
+.striscia-strumenti {
+  background-color: #eae9e8;
+  border-right: 1px solid #c0c0bf;
+}
+.striscia-strumenti list {
+  background-color: transparent;
+}
+.striscia-strumenti row {
+  min-height: 36px;
+  min-width: 46px;
+  padding: 0;
+  border-left: 3px solid transparent;
+}
+.striscia-strumenti row:selected {
+  background-color: #d6dbe2;
+  border-left-color: #2a74d2;
+  color: #000;
+}
+.striscia-strumenti row:hover:not(:selected) {
+  background-color: #e0dfde;
+}
+.striscia-strumenti button.mostra-testo {
+  min-height: 36px;
+  border-radius: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ---------- barra pulsanti grandi ---------- */
+.barra-pulsanti {
+  background-color: #faf9f8;
+  padding: 1px 4px 0 4px;
+}
+.barra-pulsanti button.pulsante-grande {
+  padding: 2px 5px 1px 5px;
+  border-radius: 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  min-height: 0;
+  min-width: 0;
+}
+.barra-pulsanti button.pulsante-grande:hover {
+  border-color: #c4c4c4;
+  background-color: #f0efee;
+}
+.barra-pulsanti button.pulsante-grande:active {
+  background-color: #e2e1e0;
+}
+.barra-pulsanti button.pulsante-grande:disabled label {
+  color: #a0a0a0;
+}
+.barra-pulsanti button.pulsante-grande:disabled image {
+  opacity: 0.55;
+}
+.barra-pulsanti menubutton.freccia > button {
+  padding: 0;
+  min-width: 12px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+.barra-pulsanti separator {
+  margin: 6px 4px;
+  background-color: #d4d3d2;
+  min-width: 1px;
+}
+
+/* ---------- elenco delle macchine ---------- */
+.elenco-macchine {
+  background-color: #ffffff;
+}
+.elenco-macchine row {
+  padding: 9px 10px 9px 14px;
+  border-bottom: 1px solid #a9a8a7;
+  background-color: #ffffff;
+}
+.elenco-macchine row:selected {
+  background-color: #3484e4;
+  color: #ffffff;
+}
+.elenco-macchine row:selected label {
+  color: #ffffff;
+}
+.contenitore-elenco {
+  background-color: #faf9f8;
+  border-top: 1px solid #a9a8a7;
+}
+
+/* ---------- schede della macchina (Dettagli, Istantanee, ...) ---------- */
+.schede-vm {
+  background-color: #faf9f8;
+  border-bottom: 1px solid #c8c7c6;
+}
+.schede-vm button {
+  border-radius: 0;
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  padding: 6px 13px 4px 13px;
+  min-height: 0;
+}
+.schede-vm button:checked {
+  background-color: #e8e7e6;
+  border-bottom-color: #3a7fd8;
+}
+.schede-vm button:checked label {
+  font-weight: bold;
+}
+
+/* ---------- pannello dettagli ---------- */
+.dettagli {
+  background-color: #f2f1f0;
+}
+.dettagli .sezione {
+  padding: 4px 8px 8px 8px;
+  border-bottom: 1px solid #cfcecd;
+}
+.dettagli .sezione-sinistra {
+  border-right: 1px solid #cfcecd;
+}
+.dettagli .titolo-sezione {
+  font-weight: bold;
+}
+.dettagli .anteprima-cornice {
+  background-image: linear-gradient(#ececec, #d8d8d8);
+  border: 1px solid #a8a8a8;
+  border-radius: 5px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  padding: 9px;
+}
+.dettagli .anteprima-schermo {
+  background-image: linear-gradient(170deg, #3a3a3a 0%, #0b0b0b 45%, #000000 100%);
+}
+.dettagli label.anteprima-schermo {
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 13pt;
+}
+
+/* ---------- pagina Home ---------- */
+.pagina-home {
+  background-color: #faf9f8;
+}
+.pagina-home .titolo-home {
+  font-weight: bold;
+  font-size: 12.5pt;
+}
+.pagina-home label link {
+  color: #0000ee;
+}
+
+.segnaposto {
+  color: #707070;
+}
+
+/* ---------- menu a tendina: squadrati come quelli di Qt ---------- */
+window.bisarca popover.menu > contents {
+  border-radius: 2px;
+  padding: 3px 0;
+  background-color: #fbfbfb;
+  border: 1px solid #a8a8a8;
+}
+window.bisarca popover.menu modelbutton {
+  border-radius: 0;
+  padding: 3px 18px 3px 22px;
+  min-height: 0;
+}
+window.bisarca popover.menu modelbutton:hover {
+  background-color: #3484e4;
+  color: #ffffff;
+}
+window.bisarca popover.menu separator {
+  margin: 3px 0;
+}

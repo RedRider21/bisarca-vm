@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 RedRider21
+//! Interfaccia grafica GTK4 di Bisarca VM.
+
+pub mod dettagli;
+pub mod finestra;
+pub mod icone;
+pub mod menu;
+pub mod util;
+
+use gtk::gdk;
+
+/// Carica il foglio di stile che riproduce l'aspetto di VirtualBox.
+pub fn carica_stile() {
+    let css = gtk::CssProvider::new();
+    css.load_from_data(include_str!("../../data/style.css"));
+    if let Some(display) = gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
+}

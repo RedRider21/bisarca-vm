@@ -1,6 +1,9 @@
-# Progetto: gestore di macchine virtuali con interfaccia identica a VirtualBox 7.2, motore QEMU
+# Bisarca VM: gestore di macchine virtuali con interfaccia identica a VirtualBox 7.2, motore QEMU
 
-> Nome definitivo del progetto: **da decidere** (non può contenere "VirtualBox" né usare il logo Oracle: marchi registrati).
+> Nome scelto il 15/12/2026: **Bisarca VM** (eseguibile `bisarca`, pacchetto `bisarca-vm`).
+> Verificato libero su crates.io, GitHub e web (scartati: OpenBox VM = window manager Openbox,
+> Arca VM = ArcaOS/ArcVM/ArcBox, Nido = VM per agenti IA, Hangar = app VM di Baseguard, Capsula ≈ Cappsule).
+> Da fare prima del rilascio: verifica sulle banche dati marchi EUIPO/WIPO.
 
 ## Obiettivo
 Chi è abituato a VirtualBox deve ritrovarsi a casa: stessa finestra principale, stessi menu,
@@ -65,6 +68,16 @@ comprese le schede nascoste.
 2. Finestra della VM (schermo, menu, barra di stato), istantanee, gestore supporti, rete.
 3. Import da VirtualBox (.vbox/VDI) e OVA; porting Windows con installer che include QEMU.
 4. CLI stile `VBoxManage`, traduzioni, documentazione.
+
+## Architettura del codice (tappa 1)
+- `src/vm.rs` modello di una VM (stesse impostazioni di VirtualBox, nomi dei dispositivi QEMU)
+- `src/so.rs` catalogo SO ospiti con gli **stessi id OSType di VirtualBox** (import .vbox diretto)
+- `src/config.rs` `Bisarca.json` (VM registrate, supporti, cartella macchine) + file `.bvm` JSON per VM;
+  `BISARCA_USER_HOME` per una configurazione isolata; scrittura atomica
+- `src/ui/` finestra principale (`finestra.rs`), barra menu dinamica per strumento (`menu.rs`),
+  scheda Dettagli (`dettagli.rs`), icone incorporate (`icone.rs`, generate da `build.rs`), `data/style.css`
+- Le azioni (gio::SimpleAction) comandano sia pulsanti sia menu: abilitare/disabilitare l'azione, non il widget.
+- Attenzione GTK4: `vexpand` su un figlio si propaga ai contenitori (bug dell'anteprima risolto così).
 
 ## Ambiente di sviluppo
 - Rust 1.98.1, GTK 4.6.9 (`libgtk-4-dev`), QEMU 7.0, quickemu/quickget in /usr/local/bin.

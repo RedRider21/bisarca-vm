@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 RedRider21
+"""Genera le icone SVG di Bisarca VM in data/icons/.
+
+Stile: icone "lucide" a colori pieni con sfumatura e contorno scuro, nello spirito
+dei gestori di VM desktop classici, ma disegnate da zero (nessun file Oracle).
+Uso: python3 strumenti/genera-icone.py
+"""
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parent.parent / "data" / "icons"
+
+PALETTE = {
+    "blu": ("#8fd0ff", "#2b8ae0", "#14508f"),
+    "verde": ("#b6f27a", "#4fbf1f", "#2a6e0c"),
+    "arancio": ("#ffd27a", "#f39a1e", "#9a5208"),
+    "grigio": ("#f2f2f2", "#c4c4c4", "#8a8a8a"),
+    "rosso": ("#ff9a8a", "#e0402b", "#8f1a0e"),
+    "viola": ("#d6b8ff", "#8a55e0", "#4a2390"),
+    "ciano": ("#a8f0ff", "#2bbbe0", "#106c85"),
+    "giallo": ("#fff3a0", "#f2cc2b", "#8f7208"),
+}
+
+
+def grad(gid, col):
+    chiaro, medio, _ = PALETTE[col]
+    return (f'<linearGradient id="{gid}" x1="0" y1="0" x2="0" y2="1">'
+            f'<stop offset="0" stop-color="{chiaro}"/><stop offset="1" stop-color="{medio}"/>'
+            f'</linearGradient>')
+
+
+def svg(corpo, defs="", size=64):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 32 32">'
+            f'<defs>{defs}</defs>{corpo}</svg>\n')
+
+
+def forma(d, col, gid="g"):
+    scuro = PALETTE[col][2]
+    return svg(f'<path d="{d}" fill="url(#{gid})" stroke="{scuro}" stroke-width="1" stroke-linejoin="round"/>',
+               grad(gid, col))
+
+
+def stella(col, punte=16, r1=14.5, r2=11):
+    import math
+    pts = []
+    for i in range(punte * 2):
+        r = r1 if i % 2 == 0 else r2
+        a = math.pi * i / punte
+        pts.append(f"{16 + r * math.sin(a):.2f},{16 - r * math.cos(a):.2f}")
+    return forma("M" + " L".join(pts) + " Z", col)
+
+
+def ingranaggio(col):
+    import math
+    pts = []
+    denti = 8
+    for i in range(denti * 4):
+        a = 2 * math.pi * i / (denti * 4)
+        r = 14 if (i % 4) in (0, 1) else 10.5
+        pts.append(f"{16 + r * math.sin(a):.2f},{16 - r * math.cos(a):.2f}")
+    d = "M" + " L".join(pts) + " Z M16,11 A5,5 0 1,0 16.01,11 Z"
+    scuro = PALETTE[col][2]
+    return svg(f'<path d="{d}" fill="url(#g)" fill-rule="evenodd" stroke="{scuro}" stroke-width="1"/>',
+               grad("g", col))
+
+
+def monitor(col, extra=""):
+    scuro = PALETTE[col][2]
+    corpo = (f'<rect x="3" y="5" width="26" height="18" rx="2" fill="#f4f4f4" stroke="#6b6b6b"/>'
+             f'<rect x="5" y="7" width="22" height="14" fill="url(#g)" stroke="{scuro}" stroke-width=".6"/>'
+             f'<path d="M11 27h10M16 23v4" stroke="#6b6b6b" stroke-width="2"/>{extra}')
+    return svg(corpo, grad("g", col))
+
+
+def scatola(col, extra=""):
+    """Scatola in prospettiva: il simbolo di una macchina virtuale."""
+    scuro = PALETTE[col][2]
+    corpo = (f'<path d="M4 10 L16 4 L28 10 L28 23 L16 29 L4 23 Z" fill="url(#g)" stroke="{scuro}" stroke-linejoin="round"/>'
+             f'<path d="M4 10 L16 16 L28 10 M16 16 V29" fill="none" stroke="{scuro}" stroke-width=".8"/>'
+             f'<path d="M4 10 L16 4 L28 10 L16 16 Z" fill="#ffffff" opacity=".35"/>{extra}')
+    return svg(corpo, grad("g", col))
+
+
+def disco(col):
+    scuro = PALETTE[col][2]
+    corpo = (f'<rect x="4" y="6" width="24" height="20" rx="3" fill="url(#g)" stroke="{scuro}"/>'
+             f'<circle cx="16" cy="15" r="6" fill="#ffffff" opacity=".85" stroke="{scuro}" stroke-width=".7"/>'
+             f'<circle cx="16" cy="15" r="1.6" fill="{scuro}"/>'
+             f'<rect x="7" y="22" width="8" height="2" rx="1" fill="#ffffff" opacity=".8"/>')
+    return svg(corpo, grad("g", col))
+
+
+def cd():
+    corpo = ('<circle cx="16" cy="16" r="13" fill="url(#g)" stroke="#5a6b80"/>'
+             '<circle cx="16" cy="16" r="4" fill="#ffffff" stroke="#5a6b80"/>'
+             '<path d="M8 9 A10 10 0 0 1 14 6.3" stroke="#fff" stroke-width="1.5" fill="none" opacity=".8"/>')
+    return svg(corpo, grad("g", "ciano"))
+
+
+def freccia(col, direzione):
+    # freccia spessa, puntata verso destra; ruotata per le altre direzioni
+    d = "M4 12 H17 V5 L29 16 L17 27 V20 H4 Z"
+    rot = {"destra": 0, "giu": 90, "sinistra": 180, "su": 270}[direzione]
+    scuro = PALETTE[col][2]
+    return svg(f'<g transform="rotate({rot} 16 16)"><path d="{d}" fill="url(#g)" stroke="{scuro}" stroke-linejoin="round"/></g>',
+               grad("g", col))
+
+
+def piu(col):
+    return forma("M12 3 H20 V12 H29 V20 H20 V29 H12 V20 H3 V12 H12 Z", col)
+
+
+def icone():
+    I = {}
+    # --- barra degli strumenti ---
+    I["nuova"] = stella("blu")
+    I["apri"] = piu("verde")
+    I["impostazioni"] = ingranaggio("arancio")
+    I["scarta"] = freccia("grigio", "giu")
+    I["avvia"] = freccia("verde", "destra")
+    I["preferenze"] = svg(
+        '<path d="M6 8h20M6 16h20M6 24h20" stroke="#7a5a1e" stroke-width="2.5" stroke-linecap="round"/>'
+        '<circle cx="11" cy="8" r="3.5" fill="url(#g)" stroke="#9a5208"/>'
+        '<circle cx="21" cy="16" r="3.5" fill="url(#g)" stroke="#9a5208"/>'
+        '<circle cx="14" cy="24" r="3.5" fill="url(#g)" stroke="#9a5208"/>', grad("g", "arancio"))
+    I["importa"] = svg(
+        '<path d="M4 20 V27 H28 V20" fill="none" stroke="#9a5208" stroke-width="2.5" stroke-linejoin="round"/>'
+        '<path d="M12 3 H20 V12 H25 L16 22 L7 12 H12 Z" fill="url(#g)" stroke="#9a5208" stroke-linejoin="round"/>',
+        grad("g", "arancio"))
+    I["esporta"] = svg(
+        '<path d="M4 20 V27 H28 V20" fill="none" stroke="#14508f" stroke-width="2.5" stroke-linejoin="round"/>'
+        '<path d="M12 22 H20 V13 H25 L16 3 L7 13 H12 Z" fill="url(#g)" stroke="#14508f" stroke-linejoin="round"/>',
+        grad("g", "blu"))
+    I["mostra"] = scatola("blu", '<circle cx="24" cy="24" r="6" fill="#fff" stroke="#14508f"/><circle cx="24" cy="24" r="2.5" fill="#14508f"/>')
+    I["istantanea"] = svg(
+        '<rect x="3" y="9" width="26" height="18" rx="3" fill="url(#g)" stroke="#14508f"/>'
+        '<rect x="11" y="5" width="10" height="5" rx="1.5" fill="url(#g)" stroke="#14508f"/>'
+        '<circle cx="16" cy="18" r="6" fill="#fff" stroke="#14508f"/><circle cx="16" cy="18" r="3" fill="#2b8ae0"/>',
+        grad("g", "blu"))
+    I["clona"] = svg(
+        '<rect x="3" y="3" width="17" height="17" rx="2" fill="url(#g)" stroke="#106c85"/>'
+        '<rect x="12" y="12" width="17" height="17" rx="2" fill="url(#g)" stroke="#106c85"/>', grad("g", "ciano"))
+    I["elimina"] = forma("M6 9 L9 6 L16 13 L23 6 L26 9 L19 16 L26 23 L23 26 L16 19 L9 26 L6 23 L13 16 Z", "rosso")
+    I["ripristina"] = svg(
+        '<path d="M8 12 A10 10 0 1 1 8 22" fill="none" stroke="#2a6e0c" stroke-width="5" stroke-linecap="round"/>'
+        '<path d="M8 12 A10 10 0 1 1 8 22" fill="none" stroke="url(#g)" stroke-width="3" stroke-linecap="round"/>'
+        '<path d="M2 9 L10 6 L10 15 Z" fill="#4fbf1f" stroke="#2a6e0c"/>', grad("g", "verde"))
+    I["proprieta"] = svg(
+        '<rect x="5" y="3" width="22" height="26" rx="2" fill="#fff" stroke="#6b6b6b"/>'
+        '<path d="M9 10h14M9 15h14M9 20h10" stroke="#2b8ae0" stroke-width="2"/>')
+    # --- striscia strumenti a sinistra ---
+    I["tool-home"] = svg(
+        '<path d="M4 15 L16 5 L28 15 V28 H4 Z" fill="url(#g)" stroke="#14508f" stroke-linejoin="round"/>'
+        '<rect x="13" y="19" width="6" height="9" fill="#fff" stroke="#14508f"/>', grad("g", "blu"))
+    I["tool-macchine"] = scatola("blu")
+    I["tool-estensioni"] = svg(
+        '<path d="M5 11 H12 A3 3 0 1 1 18 11 H25 V18 A3 3 0 1 1 25 24 V28 H5 Z" fill="url(#g)" stroke="#14508f" stroke-linejoin="round"/>',
+        grad("g", "blu"))
+    I["tool-supporti"] = disco("blu")
+    I["tool-rete"] = svg(
+        '<rect x="12" y="3" width="8" height="7" rx="1" fill="url(#g)" stroke="#14508f"/>'
+        '<rect x="3" y="21" width="8" height="7" rx="1" fill="url(#g)" stroke="#14508f"/>'
+        '<rect x="21" y="21" width="8" height="7" rx="1" fill="url(#g)" stroke="#14508f"/>'
+        '<path d="M16 10 V16 M7 21 V16 H25 V21" fill="none" stroke="#14508f" stroke-width="1.6"/>', grad("g", "blu"))
+    I["tool-cloud"] = svg(
+        '<path d="M9 25 A6 6 0 0 1 8 13 A8 8 0 0 1 23 11 A6 6 0 0 1 24 25 Z" fill="url(#g)" stroke="#14508f"/>',
+        grad("g", "blu"))
+    I["tool-risorse"] = svg(
+        '<rect x="3" y="4" width="26" height="24" rx="2" fill="#fff" stroke="#14508f"/>'
+        '<path d="M5 22 L11 15 L16 19 L22 9 L27 14" fill="none" stroke="#2b8ae0" stroke-width="2.2" stroke-linejoin="round"/>'
+        '<path d="M5 22 L11 15 L16 19 L22 9 L27 14 V26 H5 Z" fill="url(#g)" opacity=".6"/>', grad("g", "blu"))
+    I["tool-testo"] = svg(
+        '<path d="M10 8h18M10 16h18M10 24h18" stroke="#14508f" stroke-width="2.5" stroke-linecap="round"/>'
+        '<rect x="3" y="6" width="4" height="4" fill="#2b8ae0"/><rect x="3" y="14" width="4" height="4" fill="#2b8ae0"/>'
+        '<rect x="3" y="22" width="4" height="4" fill="#2b8ae0"/>')
+    # --- schede della VM ---
+    I["tab-dettagli"] = monitor("blu")
+    I["tab-istantanee"] = I["istantanea"]
+    I["tab-registri"] = svg(
+        '<rect x="6" y="3" width="20" height="26" rx="2" fill="#fff" stroke="#14508f"/>'
+        '<path d="M10 9h12M10 14h12M10 19h12M10 24h7" stroke="#2b8ae0" stroke-width="1.8"/>')
+    I["tab-risorse"] = I["tool-risorse"]
+    I["tab-file"] = svg(
+        '<path d="M3 8 H12 L14 11 H29 V27 H3 Z" fill="url(#g)" stroke="#8f7208" stroke-linejoin="round"/>'
+        '<path d="M3 13 H29" stroke="#8f7208" stroke-width=".8"/>', grad("g", "giallo"))
+    # --- sezioni dei dettagli (16px) ---
+    I["sez-generale"] = monitor("blu")
+    I["sez-sistema"] = svg(
+        '<rect x="5" y="5" width="22" height="22" rx="2" fill="url(#g)" stroke="#14508f"/>'
+        '<rect x="10" y="10" width="12" height="12" fill="#1e3550"/>'
+        '<path d="M8 2v3M13 2v3M19 2v3M24 2v3M8 27v3M13 27v3M19 27v3M24 27v3M2 8h3M2 13h3M2 19h3M2 24h3M27 8h3M27 13h3M27 19h3M27 24h3" stroke="#14508f" stroke-width="1.5"/>',
+        grad("g", "blu"))
+    I["sez-schermo"] = monitor("blu")
+    I["sez-anteprima"] = monitor("blu")
+    I["sez-archiviazione"] = disco("blu")
+    I["sez-audio"] = svg(
+        '<path d="M4 12 H10 L18 5 V27 L10 20 H4 Z" fill="url(#g)" stroke="#14508f" stroke-linejoin="round"/>'
+        '<path d="M22 11 A7 7 0 0 1 22 21 M25 7 A12 12 0 0 1 25 25" fill="none" stroke="#14508f" stroke-width="2" stroke-linecap="round"/>',
+        grad("g", "blu"))
+    I["sez-rete"] = svg(
+        '<rect x="10" y="3" width="19" height="14" rx="1.5" fill="url(#g)" stroke="#14508f"/>'
+        '<rect x="3" y="13" width="19" height="14" rx="1.5" fill="url(#g)" stroke="#14508f"/>', grad("g", "blu"))
+    I["sez-usb"] = svg(
+        '<path d="M16 3 V25 M16 10 L9 15 V18 M16 13 L23 17 V20" fill="none" stroke="#14508f" stroke-width="2.2" stroke-linecap="round"/>'
+        '<path d="M12 6 L16 1 L20 6 Z" fill="#2b8ae0"/><circle cx="16" cy="27" r="3.5" fill="url(#g)" stroke="#14508f"/>'
+        '<rect x="7" y="18" width="4" height="4" fill="#2b8ae0"/><circle cx="23" cy="21" r="2.4" fill="#2b8ae0"/>',
+        grad("g", "blu"))
+    I["sez-cartelle"] = svg(
+        '<path d="M3 8 H12 L14 11 H29 V27 H3 Z" fill="url(#g)" stroke="#14508f" stroke-linejoin="round"/>'
+        '<path d="M3 13 H29" stroke="#14508f" stroke-width=".8"/>', grad("g", "blu"))
+    I["sez-descrizione"] = svg(
+        '<path d="M5 5 H27 V22 H14 L8 28 V22 H5 Z" fill="url(#g)" stroke="#14508f" stroke-linejoin="round"/>'
+        '<path d="M9 11h14M9 16h10" stroke="#fff" stroke-width="2"/>', grad("g", "blu"))
+    I["sez-seriali"] = svg(
+        '<path d="M4 8 H28 L25 24 H7 Z" fill="url(#g)" stroke="#14508f" stroke-linejoin="round"/>'
+        '<circle cx="10" cy="13" r="1.6" fill="#14508f"/><circle cx="16" cy="13" r="1.6" fill="#14508f"/>'
+        '<circle cx="22" cy="13" r="1.6" fill="#14508f"/><circle cx="13" cy="19" r="1.6" fill="#14508f"/>'
+        '<circle cx="19" cy="19" r="1.6" fill="#14508f"/>', grad("g", "blu"))
+    I["sez-interfaccia"] = svg(
+        '<rect x="3" y="4" width="26" height="24" rx="2" fill="#fff" stroke="#14508f"/>'
+        '<rect x="3" y="4" width="26" height="6" fill="url(#g)" stroke="#14508f"/>'
+        '<rect x="6" y="13" width="9" height="12" fill="#cfe6fb" stroke="#2b8ae0"/>', grad("g", "blu"))
+    # --- stati della VM (16px) ---
+    I["stato-spenta"] = svg(
+        '<circle cx="16" cy="16" r="13" fill="url(#g)" stroke="#14508f"/>'
+        '<path d="M11 10 A8 8 0 1 0 21 10" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>'
+        '<path d="M16 6 V16" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>', grad("g", "blu"))
+    I["stato-in-esecuzione"] = svg(
+        '<circle cx="16" cy="16" r="13" fill="url(#g)" stroke="#2a6e0c"/><path d="M12 9 L23 16 L12 23 Z" fill="#fff"/>',
+        grad("g", "verde"))
+    I["stato-in-pausa"] = svg(
+        '<circle cx="16" cy="16" r="13" fill="url(#g)" stroke="#9a5208"/>'
+        '<rect x="10.5" y="9" width="4" height="14" fill="#fff"/><rect x="17.5" y="9" width="4" height="14" fill="#fff"/>',
+        grad("g", "arancio"))
+    I["stato-salvata"] = svg(
+        '<circle cx="16" cy="16" r="13" fill="url(#g)" stroke="#4a2390"/>'
+        '<path d="M10 9 H20 L23 12 V23 H10 Z" fill="#fff"/><rect x="13" y="9" width="6" height="4" fill="#8a55e0"/>',
+        grad("g", "viola"))
+    I["stato-interrotta"] = svg(
+        '<circle cx="16" cy="16" r="13" fill="url(#g)" stroke="#8f1a0e"/><path d="M16 8 V18" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="23" r="1.8" fill="#fff"/>',
+        grad("g", "rosso"))
+    # --- sistemi operativi (generiche, niente loghi registrati) ---
+    def so(col, sigla, badge="64"):
+        scuro = PALETTE[col][2]
+        corpo = (f'<rect x="1" y="1" width="30" height="30" rx="2" fill="url(#g)" stroke="{scuro}"/>'
+                 f'<text x="16" y="22" font-family="DejaVu Sans, sans-serif" font-size="{13 if len(sigla) < 3 else 10}" '
+                 f'font-weight="bold" fill="#fff" text-anchor="middle">{sigla}</text>')
+        if badge:
+            corpo += ('<rect x="1" y="1" width="13" height="8" fill="#222" opacity=".85"/>'
+                      f'<text x="7.5" y="7.6" font-family="DejaVu Sans, sans-serif" font-size="6.5" font-weight="bold" '
+                      f'fill="#fff" text-anchor="middle">{badge}</text>')
+        return svg(corpo, grad("g", col))
+    I["os-linux"] = so("grigio", "L")
+    I["os-ubuntu"] = so("arancio", "U")
+    I["os-debian"] = so("rosso", "D")
+    I["os-fedora"] = so("blu", "F")
+    I["os-arch"] = so("ciano", "A")
+    I["os-mint"] = so("verde", "M")
+    I["os-opensuse"] = so("verde", "S")
+    I["os-alpine"] = so("blu", "Al")
+    I["os-kali"] = so("blu", "K")
+    I["os-windows"] = so("blu", "W")
+    I["os-windows11"] = so("blu", "11")
+    I["os-windows10"] = so("blu", "10")
+    I["os-bsd"] = so("rosso", "BSD")
+    I["os-altro"] = so("grigio", "?")
+    I["os-altro32"] = so("grigio", "?", "32")
+    # --- illustrazione della pagina Home: una bisarca che trasporta macchine virtuali ---
+    I["home-illustrazione"] = svg(
+        '<circle cx="16" cy="16" r="15.3" fill="#cfe2f3" stroke="#2c3e66" stroke-width="1.2"/>'
+        '<circle cx="16" cy="16" r="13.8" fill="none" stroke="#e8c45a" stroke-width=".6"/>'
+        '<circle cx="23" cy="8" r="3.2" fill="#f5a623" opacity=".9"/>'
+        '<path d="M2 22 H30" stroke="#6b8e4e" stroke-width="5" opacity=".55"/>'
+        # pianale inferiore e superiore
+        '<rect x="5" y="19.2" width="16" height="1.2" fill="#3a4a66"/>'
+        '<path d="M5 14.2 L21 13.2" stroke="#3a4a66" stroke-width="1.1"/>'
+        '<path d="M6 14.2 V19.2 M20 13.3 V19.2" stroke="#3a4a66" stroke-width=".7"/>'
+        # cabina
+        '<path d="M21 13.5 H25 L27.5 16.5 V20.4 H21 Z" fill="#d9534f" stroke="#7a2320" stroke-width=".5"/>'
+        '<path d="M22 14.4 H24.6 L26.4 16.5 H22 Z" fill="#dff1ff"/>'
+        # scatole (VM) caricate
+        '<g stroke="#14508f" stroke-width=".4">'
+        '<path d="M7 17.2 L9.5 16 L12 17.2 V19.2 H7 Z" fill="#5aa9ee"/>'
+        '<path d="M13 17.2 L15.5 16 L18 17.2 V19.2 H13 Z" fill="#7cc35a"/>'
+        '<path d="M8 12.2 L10.5 11 L13 12.2 V14 H8 Z" fill="#f39a1e"/>'
+        '<path d="M14 11.8 L16.5 10.6 L19 11.8 V13.5 H14 Z" fill="#8a55e0"/></g>'
+        # ruote
+        '<g fill="#2b2b2b"><circle cx="8" cy="21.3" r="1.5"/><circle cx="12" cy="21.3" r="1.5"/>'
+        '<circle cx="18" cy="21.3" r="1.5"/><circle cx="25.3" cy="21.3" r="1.5"/></g>'
+        '<g fill="#bbb"><circle cx="8" cy="21.3" r=".5"/><circle cx="12" cy="21.3" r=".5"/>'
+        '<circle cx="18" cy="21.3" r=".5"/><circle cx="25.3" cy="21.3" r=".5"/></g>', size=256)
+    # --- applicazione ---
+    I["bisarca"] = svg(
+        '<rect x="1" y="1" width="30" height="30" rx="6" fill="url(#g)" stroke="#14508f"/>'
+        '<rect x="4" y="18" width="17" height="1.4" fill="#fff"/><path d="M4 12.5 L21 11.5" stroke="#fff" stroke-width="1.3"/>'
+        '<path d="M21 12 H25 L28 15.5 V20 H21 Z" fill="#fff"/>'
+        '<path d="M6 16 L8.5 14.6 L11 16 V18 H6 Z M12.5 16 L15 14.6 L17.5 16 V18 H12.5 Z M8 10.6 L10.5 9.2 L13 10.6 V12.2 H8 Z" fill="#ffd27a"/>'
+        '<g fill="#fff"><circle cx="8" cy="22" r="2"/><circle cx="17" cy="22" r="2"/><circle cx="25" cy="22" r="2"/></g>',
+        grad("g", "blu"), size=128)
+    return I
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    for nome, contenuto in icone().items():
+        (OUT / f"{nome}.svg").write_text(contenuto, encoding="utf-8")
+    print(f"{len(icone())} icone scritte in {OUT}")
+
+
+if __name__ == "__main__":
+    main()
