@@ -325,7 +325,13 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
             vm.nome = vm.nome.trim().to_string();
             let mut g = glob.borrow_mut();
             let risultato = config::rinomina_vm(&mut g, &percorso, &mut vm, &vecchio_nome)
-                .and_then(|nuovo| config::salva_vm(&vm, &nuovo))
+                .and_then(|nuovo| {
+                    if vm.sistema.ripristina_chiavi {
+                        // ricreato all'avvio dalle variabili OVMF con le chiavi Microsoft
+                        let _ = std::fs::remove_file(crate::esecuzione::file_nvram(&nuovo));
+                    }
+                    config::salva_vm(&vm, &nuovo)
+                })
                 .and_then(|_| g.salva());
             drop(g);
             match risultato {

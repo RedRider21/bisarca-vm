@@ -87,6 +87,10 @@ pub struct Sistema {
     pub puntamento: String,
     pub firmware: Firmware,
     pub secure_boot: bool,
+    /// Chiesto con «Ripristina chiavi Secure Boot»: non si salva, viene
+    /// eseguito alla conferma delle Impostazioni.
+    #[serde(skip)]
+    pub ripristina_chiavi: bool,
     pub io_apic: bool,
     pub orologio_utc: bool,
     pub pae_nx: bool,
@@ -113,6 +117,7 @@ impl Default for Sistema {
             puntamento: "Tavoletta USB".into(),
             firmware: Firmware::Bios,
             secure_boot: false,
+            ripristina_chiavi: false,
             io_apic: true,
             orologio_utc: true,
             pae_nx: true,
@@ -339,25 +344,38 @@ impl Connessione {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ModelloScheda {
     PcnetPci,
+    PcnetFast,
     #[default]
     E1000,
+    E1000T,
+    E1000Server,
     E1000e,
     Rtl8139,
     Virtio,
+    Usb,
 }
 
 impl ModelloScheda {
-    pub const TUTTI: [ModelloScheda; 5] = [
+    /// Nell'ordine di VirtualBox; e1000e e RTL8139 sono in più (QEMU).
+    pub const TUTTI: [ModelloScheda; 9] = [
         ModelloScheda::PcnetPci,
+        ModelloScheda::PcnetFast,
         ModelloScheda::E1000,
+        ModelloScheda::E1000T,
+        ModelloScheda::E1000Server,
+        ModelloScheda::Virtio,
+        ModelloScheda::Usb,
         ModelloScheda::E1000e,
         ModelloScheda::Rtl8139,
-        ModelloScheda::Virtio,
     ];
     pub fn etichetta(self) -> &'static str {
         match self {
             ModelloScheda::PcnetPci => "PCnet-PCI II (Am79C970A)",
+            ModelloScheda::PcnetFast => "PCnet-FAST III (Am79C973)",
             ModelloScheda::E1000 => "Intel PRO/1000 MT Desktop (82540EM)",
+            ModelloScheda::E1000T => "Intel PRO/1000 T Server (82543GC)",
+            ModelloScheda::E1000Server => "Intel PRO/1000 MT Server (82545EM)",
+            ModelloScheda::Usb => "Ethernet tramite USB (usbnet)",
             ModelloScheda::E1000e => "Intel 82574L Gigabit (e1000e)",
             ModelloScheda::Rtl8139 => "Realtek RTL8139",
             ModelloScheda::Virtio => "Rete paravirtualizzata (virtio-net)",
@@ -367,7 +385,11 @@ impl ModelloScheda {
     pub fn breve(self) -> &'static str {
         match self {
             ModelloScheda::PcnetPci => "PCnet-PCI II",
+            ModelloScheda::PcnetFast => "PCnet-FAST III",
             ModelloScheda::E1000 => "Intel PRO/1000 MT Desktop",
+            ModelloScheda::E1000T => "Intel PRO/1000 T Server",
+            ModelloScheda::E1000Server => "Intel PRO/1000 MT Server",
+            ModelloScheda::Usb => "Ethernet USB",
             ModelloScheda::E1000e => "Intel 82574L",
             ModelloScheda::Rtl8139 => "Realtek RTL8139",
             ModelloScheda::Virtio => "virtio-net",
@@ -375,8 +397,13 @@ impl ModelloScheda {
     }
     pub fn dispositivo_qemu(self) -> &'static str {
         match self {
-            ModelloScheda::PcnetPci => "pcnet",
+            // QEMU emula un solo PCnet (Am79C970A), che i driver del FAST III riconoscono
+            ModelloScheda::PcnetPci | ModelloScheda::PcnetFast => "pcnet",
             ModelloScheda::E1000 => "e1000",
+            // 82543GC non c'è in QEMU: la 82544GC è la sorella più vicina (stesso driver)
+            ModelloScheda::E1000T => "e1000-82544gc",
+            ModelloScheda::E1000Server => "e1000-82545em",
+            ModelloScheda::Usb => "usb-net",
             ModelloScheda::E1000e => "e1000e",
             ModelloScheda::Rtl8139 => "rtl8139",
             ModelloScheda::Virtio => "virtio-net-pci",

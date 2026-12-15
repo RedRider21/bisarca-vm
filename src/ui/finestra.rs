@@ -5,7 +5,8 @@
 //! schede (Dettagli, Istantanee, Registri, Utilizzo delle risorse, Gestore file).
 
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -13,7 +14,9 @@ use gtk::{gio, glib};
 
 use super::util::{etichetta, etichetta_markup, svuota, tr};
 use super::{dettagli, icone, menu};
-use crate::config::Globale;
+use crate::config::{self, Globale};
+use crate::esecuzione::{self, Sessione};
+use crate::qemu::Schermata;
 use crate::vm::{StatoVm, Vm};
 
 /// Strumenti globali: (id, etichetta, icona).
@@ -55,6 +58,8 @@ pub struct Gestore {
     strumento: RefCell<String>,
     w: std::cell::OnceCell<Widget>,
     aggiornando: Cell<bool>,
+    /// VM in esecuzione, per uuid.
+    sessioni: RefCell<HashMap<String, Sessione>>,
 }
 
 impl Gestore {
@@ -197,7 +202,14 @@ impl Gestore {
     /// Apre la finestra Impostazioni della VM selezionata (ricaricata dal disco).
     fn apri_impostazioni(self: &Rc<Self>, sezione: Option<&str>) {
         let Some(i) = self.selezionata() else { return };
-        let Some((percorso, _)) = self.vm.borrow().get(i).cloned() else { return };
+        let Some((percorso, attuale)) = self.vm.borrow().get(i).cloned() else { return };
+        if !matches!(attuale.stato, StatoVm::Spenta | StatoVm::Interrotta) {
+            self.messaggio(
+                gtk::MessageType::Info,
+                "Le impostazioni si possono modificare solo con la macchina spenta.\n\nSpegni la macchina oppure, se ha uno stato salvato, scartalo.",
+            );
+            return;
+        }
         let vm = match crate::config::carica_vm(&percorso) {
             Ok(vm) => vm,
             Err(e) => {
@@ -376,6 +388,7 @@ pub fn costruisci(app: &gtk::Application) {
     let g = Rc::new(Gestore {
         glob: RefCell::new(Globale::carica()),
         vm: RefCell::new(Vec::new()),
+        sessioni: RefCell::new(HashMap::new()),
         strumento: RefCell::new("home".into()),
         w: std::cell::OnceCell::new(),
         aggiornando: Cell::new(false),
@@ -554,7 +567,8 @@ pub fn costruisci(app: &gtk::Application) {
         elenco.connect_row_selected(move |_, _| g.selezione_cambiata());
     }
     {
-        // doppio clic su una VM = Avvia, come in VirtualBox
+        // doppio clic su una VM = Avvia, come in VirtualBox (GTK attiva al clic singolo se non lo si toglie)
+        elenco.set_activate_on_single_click(false);
         let g2 = g.clone();
         elenco.connect_row_activated(move |_, _| {
             let _ = WidgetExt::activate_action(&g2.w().finestra, "win.avvia-normale", None);
@@ -563,6 +577,18 @@ pub fn costruisci(app: &gtk::Application) {
 
     installa_azioni(&g);
     g.ricarica();
+    g.ricollega_sessioni();
+    {
+        // Ogni secondo: VM uscite, in pausa, riprese (anche dalla finestra di QEMU).
+        let debole = Rc::downgrade(&g);
+        glib::timeout_add_local(std::time::Duration::from_millis(1000), move || match debole.upgrade() {
+            Some(g) => {
+                g.controlla_sessioni();
+                glib::ControlFlow::Continue
+            }
+            None => glib::ControlFlow::Break,
+        });
+    }
     // All'avvio VirtualBox mostra "Macchine" se ci sono VM, altrimenti "Home".
     let iniziale = if g.vm.borrow().is_empty() { "home" } else { "macchine" };
     g.mostra_strumento(iniziale);
@@ -630,13 +656,6 @@ fn installa_azioni(g: &Rc<Gestore>) {
         ("sposta", "Sposta"),
         ("rimuovi", "Rimuovi"),
         ("nuovo-gruppo", "Sposta nel gruppo"),
-        ("avvia-normale", "Avvia"),
-        ("pausa", "Pausa"),
-        ("reset", "Reset"),
-        ("salva-stato", "Salva lo stato"),
-        ("spegnimento-acpi", "Spegnimento ACPI"),
-        ("spegni", "Spegni"),
-        ("scarta", "Scarta lo stato salvato"),
         ("scorciatoia", "Crea scorciatoia sul desktop"),
         ("ordina", "Ordina"),
         ("cerca", "Cerca"),
@@ -648,9 +667,42 @@ fn installa_azioni(g: &Rc<Gestore>) {
     let avvia = gio::SimpleAction::new("avvia", Some(glib::VariantTy::STRING));
     {
         let g = g.clone();
-        avvia.connect_activate(move |_, _| super::util::non_disponibile(Some(&g.finestra()), &tr("Avvia")));
+        avvia.connect_activate(move |_, p| {
+            let modo = p.and_then(|v| v.get::<String>()).unwrap_or_default();
+            // "sganciabile" funziona come "senza interfaccia" finché non c'è la finestra della VM (tappa 2)
+            let schermata = if modo == "normale" { Schermata::Finestra } else { Schermata::Nessuna };
+            g.avvia_selezionata(schermata);
+        });
     }
     win.add_action(&avvia);
+    {
+        let g = g.clone();
+        semplice("avvia-normale", Box::new(move || g.avvia_selezionata(Schermata::Finestra)));
+    }
+    {
+        let g = g.clone();
+        semplice("pausa", Box::new(move || g.pausa()));
+    }
+    {
+        let g = g.clone();
+        semplice("reset", Box::new(move || g.chiedi("Vuoi davvero reimpostare la macchina virtuale?\n\nLe applicazioni aperte e i dati non salvati della macchina andranno persi.", "Reset", "system_reset")));
+    }
+    {
+        let g = g.clone();
+        semplice("spegnimento-acpi", Box::new(move || g.qmp_selezionata("system_powerdown")));
+    }
+    {
+        let g = g.clone();
+        semplice("spegni", Box::new(move || g.chiedi("Vuoi davvero spegnere la macchina virtuale?\n\nÈ come staccare la spina: i dati non salvati della macchina andranno persi.", "Spegni", "quit")));
+    }
+    {
+        let g = g.clone();
+        semplice("salva-stato", Box::new(move || g.salva_stato()));
+    }
+    {
+        let g = g.clone();
+        semplice("scarta", Box::new(move || g.scarta_stato()));
+    }
 
     let nd = gio::SimpleAction::new("non-disponibile", Some(glib::VariantTy::STRING));
     {
@@ -735,4 +787,246 @@ pub fn installa_azioni_app(app: &gtk::Application) {
     ] {
         app.set_accels_for_action(azione, tasti);
     }
+}
+
+// ------------------------------------------------------------------ esecuzione
+
+impl Gestore {
+    fn messaggio(&self, tipo: gtk::MessageType, testo: &str) {
+        let d = gtk::MessageDialog::new(Some(&self.finestra()), gtk::DialogFlags::MODAL, tipo, gtk::ButtonsType::Ok, &tr(testo));
+        d.connect_response(|d, _| d.close());
+        d.present();
+    }
+
+    fn selezionata_vm(&self) -> Option<(PathBuf, Vm)> {
+        let i = self.selezionata()?;
+        self.vm.borrow().get(i).cloned()
+    }
+
+    /// Scrive il nuovo stato nel file della VM e aggiorna elenco e dettagli.
+    fn imposta_stato(&self, percorso: &Path, stato: StatoVm) {
+        if let Ok(mut vm) = config::carica_vm(percorso) {
+            if vm.stato != stato {
+                vm.stato = stato;
+                let _ = config::salva_vm(&vm, percorso);
+                self.ricarica();
+            }
+        }
+    }
+
+    /// All'apertura: VM lasciate accese → ricollegate; VM "accese" il cui QEMU non c'è più → Interrotta.
+    fn ricollega_sessioni(&self) {
+        let vms = self.vm.borrow().clone();
+        for (percorso, vm) in vms {
+            if matches!(vm.stato, StatoVm::InEsecuzione | StatoVm::InPausa) {
+                match esecuzione::ricollega(&vm, &percorso) {
+                    Some(s) => {
+                        self.sessioni.borrow_mut().insert(vm.uuid.clone(), s);
+                    }
+                    None => self.imposta_stato(&percorso, StatoVm::Interrotta),
+                }
+            }
+        }
+    }
+
+    fn avvia_selezionata(self: &Rc<Self>, schermata: Schermata) {
+        let Some((percorso, _)) = self.selezionata_vm() else { return };
+        let vm = match config::carica_vm(&percorso) {
+            Ok(v) => v,
+            Err(e) => return self.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", percorso.display())),
+        };
+        if self.sessioni.borrow().contains_key(&vm.uuid) {
+            return;
+        }
+        let ripristino = vm.stato == StatoVm::Salvata && esecuzione::file_stato(&percorso).exists();
+        match esecuzione::avvia(&vm, &percorso, schermata) {
+            Err(e) => self.messaggio(gtk::MessageType::Error, &format!("{} «{}».\n\n{e}", tr("Impossibile avviare la macchina virtuale"), vm.nome)),
+            Ok((sessione, avvisi)) => {
+                let qmp = sessione.qmp.clone();
+                self.sessioni.borrow_mut().insert(vm.uuid.clone(), sessione);
+                self.imposta_stato(&percorso, StatoVm::InEsecuzione);
+                // collegamento QMP: cavi di rete scollegati, ripristino dello stato salvato
+                let (vm2, file_stato) = (vm.clone(), esecuzione::file_stato(&percorso));
+                let g = self.clone();
+                glib::spawn_future_local(async move {
+                    let esito = gio::spawn_blocking(move || {
+                        let inizio = std::time::Instant::now();
+                        while !qmp.exists() && inizio.elapsed() < std::time::Duration::from_secs(10) {
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                        }
+                        if ripristino {
+                            esecuzione::completa_ripristino(&qmp, &file_stato)?;
+                        }
+                        esecuzione::applica_cavi(&qmp, &vm2);
+                        Ok::<(), String>(())
+                    })
+                    .await
+                    .unwrap_or_else(|_| Err("errore interno".into()));
+                    if let Err(e) = esito {
+                        g.messaggio(gtk::MessageType::Error, &e);
+                    }
+                });
+                if !avvisi.is_empty() {
+                    let testo = format!("«{}»:\n\n• {}", vm.nome, avvisi.iter().map(|a| tr(a)).collect::<Vec<_>>().join("\n• "));
+                    self.messaggio(gtk::MessageType::Warning, &testo);
+                }
+            }
+        }
+    }
+
+    /// Ogni secondo: aggiorna lo stato delle VM in esecuzione.
+    fn controlla_sessioni(&self) {
+        let uuid: Vec<String> = self.sessioni.borrow().keys().cloned().collect();
+        for u in uuid {
+            let mut sessioni = self.sessioni.borrow_mut();
+            let Some(s) = sessioni.get_mut(&u) else { continue };
+            let percorso = s.percorso_vm.clone();
+            if s.viva() {
+                let qmp = s.qmp.clone();
+                drop(sessioni);
+                if s_stato_pronto(&qmp) {
+                    match esecuzione::stato(&qmp).as_deref() {
+                        Some("paused") => self.imposta_stato(&percorso, StatoVm::InPausa),
+                        Some("running") => self.imposta_stato(&percorso, StatoVm::InEsecuzione),
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            // QEMU è uscito
+            let codice = s.uscita();
+            let breve = s.avviata.elapsed() < std::time::Duration::from_secs(15);
+            let salvata = s.salvataggio && esecuzione::file_stato(&percorso).exists();
+            s.chiudi();
+            sessioni.remove(&u);
+            drop(sessioni);
+            let finale = if salvata {
+                StatoVm::Salvata
+            } else if codice.map(|c| c != 0).unwrap_or(false) {
+                StatoVm::Interrotta
+            } else {
+                StatoVm::Spenta
+            };
+            self.imposta_stato(&percorso, finale);
+            if finale == StatoVm::Interrotta && breve {
+                let coda = esecuzione::coda_registro(&percorso, 8);
+                self.messaggio(
+                    gtk::MessageType::Error,
+                    &format!("{}\n\n{coda}\n\n{} {}", tr("La macchina virtuale si è chiusa con un errore:"), tr("Registro completo:"), esecuzione::file_registro(&percorso).display()),
+                );
+            }
+        }
+    }
+
+    fn sessione_selezionata(&self) -> Option<(PathBuf, PathBuf)> {
+        let (percorso, vm) = self.selezionata_vm()?;
+        let qmp = self.sessioni.borrow().get(&vm.uuid)?.qmp.clone();
+        Some((percorso, qmp))
+    }
+
+    fn qmp_selezionata(&self, comando: &str) {
+        let Some((_, qmp)) = self.sessione_selezionata() else { return };
+        if let Err(e) = esecuzione::comando(&qmp, comando, serde_json::json!({})) {
+            self.messaggio(gtk::MessageType::Error, &e);
+        }
+    }
+
+    /// Se dopo «Spegni» QEMU è ancora vivo dopo 10 secondi (succede ad esempio
+    /// con TPM 1.2), lo termina: è comunque «staccare la spina».
+    fn termina_se_bloccata(self: &Rc<Self>) {
+        let Some((_, vm)) = self.selezionata_vm() else { return };
+        let debole = Rc::downgrade(self);
+        glib::timeout_add_local_once(std::time::Duration::from_secs(10), move || {
+            if let Some(g) = debole.upgrade() {
+                if let Some(s) = g.sessioni.borrow_mut().get_mut(&vm.uuid) {
+                    if s.viva() {
+                        s.termina();
+                    }
+                }
+            }
+        });
+    }
+
+    fn pausa(&self) {
+        let Some((percorso, qmp)) = self.sessione_selezionata() else { return };
+        let in_pausa = esecuzione::stato(&qmp).as_deref() == Some("paused");
+        let r = esecuzione::comando(&qmp, if in_pausa { "cont" } else { "stop" }, serde_json::json!({}));
+        match r {
+            Ok(_) => self.imposta_stato(&percorso, if in_pausa { StatoVm::InEsecuzione } else { StatoVm::InPausa }),
+            Err(e) => self.messaggio(gtk::MessageType::Error, &e),
+        }
+    }
+
+    /// Conferma (come VirtualBox) e poi comando QMP.
+    fn chiedi(self: &Rc<Self>, domanda: &str, pulsante: &str, comando: &'static str) {
+        if self.sessione_selezionata().is_none() {
+            return;
+        }
+        let d = gtk::MessageDialog::new(Some(&self.finestra()), gtk::DialogFlags::MODAL, gtk::MessageType::Question, gtk::ButtonsType::None, &tr(domanda));
+        d.add_button(&tr("Annulla"), gtk::ResponseType::Cancel);
+        d.add_button(&tr(pulsante), gtk::ResponseType::Accept);
+        let g = self.clone();
+        d.connect_response(move |d, r| {
+            d.close();
+            if r == gtk::ResponseType::Accept {
+                g.qmp_selezionata(comando);
+                if comando == "quit" {
+                    g.termina_se_bloccata();
+                }
+            }
+        });
+        d.present();
+    }
+
+    fn salva_stato(self: &Rc<Self>) {
+        let Some((percorso, vm)) = self.selezionata_vm() else { return };
+        let Some(qmp) = self.sessioni.borrow_mut().get_mut(&vm.uuid).map(|s| {
+            s.salvataggio = true;
+            s.qmp.clone()
+        }) else {
+            return;
+        };
+        let file = esecuzione::file_stato(&percorso);
+        let g = self.clone();
+        let uuid = vm.uuid.clone();
+        glib::spawn_future_local(async move {
+            let r = gio::spawn_blocking(move || esecuzione::salva_stato(&qmp, &file)).await.unwrap_or_else(|_| Err("errore interno".into()));
+            if let Err(e) = r {
+                if let Some(s) = g.sessioni.borrow_mut().get_mut(&uuid) {
+                    s.salvataggio = false;
+                }
+                g.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile salvare lo stato della macchina.")));
+            }
+        });
+    }
+
+    fn scarta_stato(self: &Rc<Self>) {
+        let Some((percorso, vm)) = self.selezionata_vm() else { return };
+        if vm.stato != StatoVm::Salvata {
+            return;
+        }
+        let d = gtk::MessageDialog::new(
+            Some(&self.finestra()),
+            gtk::DialogFlags::MODAL,
+            gtk::MessageType::Question,
+            gtk::ButtonsType::None,
+            &format!("{} «{}»?\n\n{}", tr("Vuoi davvero scartare lo stato salvato della macchina virtuale"), vm.nome, tr("È come spegnerla: le applicazioni aperte e i dati non salvati della macchina andranno persi.")),
+        );
+        d.add_button(&tr("Annulla"), gtk::ResponseType::Cancel);
+        d.add_button(&tr("Scarta"), gtk::ResponseType::Accept);
+        let g = self.clone();
+        d.connect_response(move |d, r| {
+            d.close();
+            if r == gtk::ResponseType::Accept {
+                let _ = std::fs::remove_file(esecuzione::file_stato(&percorso));
+                g.imposta_stato(&percorso, StatoVm::Spenta);
+            }
+        });
+        d.present();
+    }
+}
+
+/// Il socket QMP esiste (QEMU ha finito di avviarsi)?
+fn s_stato_pronto(qmp: &Path) -> bool {
+    qmp.exists()
 }

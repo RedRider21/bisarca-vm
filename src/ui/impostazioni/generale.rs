@@ -266,8 +266,17 @@ pub fn sistema(m: &Modello) -> Sezione {
     g.attach(&sb, 1, 8, 1, 1);
     let ripristina = gtk::Button::with_mnemonic(&tr("_Ripristina chiavi Secure Boot"));
     ripristina.set_halign(gtk::Align::Start);
-    ripristina.set_sensitive(false);
+    ripristina.set_sensitive(s.firmware == Firmware::Efi && s.secure_boot);
+    ripristina.set_tooltip_text(Some(&tr("Alla conferma con OK riporta le variabili UEFI della macchina alle chiavi predefinite (Microsoft), come al primo avvio.")));
     g.attach(&ripristina, 1, 9, 1, 1);
+    {
+        let m = m.clone();
+        ripristina.connect_clicked(move |b| {
+            m.borrow_mut().sistema.ripristina_chiavi = true;
+            b.set_label(&tr("Le chiavi verranno ripristinate con OK"));
+            b.set_sensitive(false);
+        });
+    }
     {
         let m = m.clone();
         ioapic.connect_toggled(move |c| m.borrow_mut().sistema.io_apic = c.is_active());
@@ -287,8 +296,13 @@ pub fn sistema(m: &Modello) -> Sezione {
         });
     }
     {
-        let m = m.clone();
-        sb.connect_toggled(move |c| m.borrow_mut().sistema.secure_boot = c.is_active());
+        let (m, r) = (m.clone(), ripristina.clone());
+        sb.connect_toggled(move |c| {
+            m.borrow_mut().sistema.secure_boot = c.is_active();
+            if !m.borrow().sistema.ripristina_chiavi {
+                r.set_sensitive(c.is_active());
+            }
+        });
     }
     let scheda_madre = pagina(&g);
 

@@ -1,0 +1,796 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 RedRider21
+//! Traduzione delle impostazioni di una VM nella riga di comando di QEMU.
+//!
+//! È una funzione pura (nessun processo avviato, nessun file toccato), così
+//! ogni impostazione si può verificare con i test. Le impostazioni che QEMU
+//! non sa riprodurre non vengono ignorate in silenzio: finiscono negli
+//! `avvisi`, che la finestra mostra all'avvio.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use crate::vm::{
+    Acceleratore, ControllerAudio, ControllerUsb, Connessione, DispositivoAvvio, Firmware, ModelloScheda, SchedaGrafica, TipoBus,
+    TipoDispositivo, Vm,
+};
+
+/// Cosa offre il computer su cui gira Bisarca VM.
+#[derive(Clone, Debug, Default)]
+pub struct Ambiente {
+    /// /dev/kvm utilizzabile.
+    pub kvm: bool,
+    /// Bisarca VM gira su Windows (WHPX, DirectSound).
+    pub windows: bool,
+    pub ovmf: Option<Ovmf>,
+}
+
+/// File del firmware UEFI (OVMF).
+#[derive(Clone, Debug)]
+pub struct Ovmf {
+    pub codice: PathBuf,
+    pub codice_secure_boot: PathBuf,
+    pub variabili: PathBuf,
+    /// Variabili con le chiavi Microsoft già registrate (per Secure Boot).
+    pub variabili_ms: PathBuf,
+}
+
+impl Ambiente {
+    /// Rileva l'ambiente del computer.
+    pub fn rileva() -> Ambiente {
+        let kvm = cfg!(target_os = "linux")
+            && std::fs::OpenOptions::new().read(true).write(true).open("/dev/kvm").is_ok();
+        Ambiente { kvm, windows: cfg!(windows), ovmf: Ovmf::cerca() }
+    }
+}
+
+impl Ovmf {
+    pub fn cerca() -> Option<Ovmf> {
+        let cartelle = ["/usr/share/OVMF", "/usr/share/edk2/ovmf", "/usr/share/qemu"];
+        for c in cartelle {
+            let c = Path::new(c);
+            let scegli = |nomi: &[&str]| nomi.iter().map(|n| c.join(n)).find(|p| p.is_file());
+            if let (Some(codice), Some(variabili)) =
+                (scegli(&["OVMF_CODE_4M.fd", "OVMF_CODE.fd"]), scegli(&["OVMF_VARS_4M.fd", "OVMF_VARS.fd"]))
+            {
+                let quattro = codice.to_string_lossy().contains("_4M");
+                let (sb, ms) = if quattro {
+                    (scegli(&["OVMF_CODE_4M.secboot.fd"]), scegli(&["OVMF_VARS_4M.ms.fd"]))
+                } else {
+                    (scegli(&["OVMF_CODE.secboot.fd"]), scegli(&["OVMF_VARS.ms.fd"]))
+                };
+                return Some(Ovmf {
+                    codice_secure_boot: sb.unwrap_or_else(|| codice.clone()),
+                    variabili_ms: ms.unwrap_or_else(|| variabili.clone()),
+                    codice,
+                    variabili,
+                });
+            }
+        }
+        None
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Schermata {
+    /// Finestra di QEMU (in attesa della finestra della VM di Bisarca, tappa 2).
+    Finestra,
+    /// Senza interfaccia (VM in background).
+    Nessuna,
+}
+
+/// File e socket di questa esecuzione.
+#[derive(Clone, Debug)]
+pub struct Avvio {
+    pub schermata: Schermata,
+    pub qmp: PathBuf,
+    /// Copia delle variabili UEFI della VM (obbligatoria con firmware EFI).
+    pub nvram: Option<PathBuf>,
+    /// Socket di swtpm (obbligatorio con TPM).
+    pub tpm: Option<PathBuf>,
+    /// Stato salvato da ripristinare.
+    pub stato_salvato: Option<PathBuf>,
+}
+
+#[derive(Debug, Default)]
+pub struct Comando {
+    pub argomenti: Vec<String>,
+    pub avvisi: Vec<String>,
+}
+
+/// UUID nel formato 8-4-4-4-12 (QEMU rifiuta gli altri).
+fn uuid_valido(u: &str) -> bool {
+    let parti: Vec<&str> = u.split('-').collect();
+    parti.len() == 5
+        && parti.iter().zip([8, 4, 4, 4, 12]).all(|(p, n)| p.len() == n && p.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// Le virgole nei valori delle opzioni di QEMU vanno raddoppiate.
+fn esc(s: &str) -> String {
+    s.replace(',', ",,")
+}
+
+/// Virgolette per la shell (usata da `-incoming exec:`).
+fn shell(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Formato di QEMU dedotto dall'estensione del file.
+pub fn formato(p: &str) -> &'static str {
+    match Path::new(p).extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
+        Some("qcow2") | Some("qcow") => "qcow2",
+        Some("vdi") => "vdi",
+        Some("vmdk") => "vmdk",
+        Some("vhd") => "vpc",
+        Some("vhdx") => "vhdx",
+        _ => "raw",
+    }
+}
+
+/// Dimensione della memoria video accettata dai dispositivi: potenza di 2.
+fn memoria_video(mb: u32, max: u32) -> u32 {
+    mb.clamp(1, max).next_power_of_two().min(max)
+}
+
+/// Porta multicast della rete interna: stessa rete → stessa porta.
+fn porta_rete_interna(nome: &str) -> u16 {
+    let h = nome.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
+    20000 + (h % 20000) as u16
+}
+
+fn mac(m: &str) -> String {
+    let m: String = m.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if m.len() != 12 {
+        return String::new();
+    }
+    (0..6).map(|i| &m[i * 2..i * 2 + 2]).collect::<Vec<_>>().join(":").to_lowercase()
+}
+
+pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String> {
+    let mut a: Vec<String> = Vec::new();
+    let mut avvisi: Vec<String> = Vec::new();
+    let s = &vm.sistema;
+    let mut arg = |x: &[&str]| a.extend(x.iter().map(|s| s.to_string()));
+
+    // ---------------- Generale ----------------
+    arg(&["-nodefaults", "-no-user-config"]);
+    arg(&["-name", &format!("{},process=bisarca-vm", esc(&vm.nome))]);
+    if uuid_valido(&vm.uuid) {
+        arg(&["-uuid", &vm.uuid]);
+    }
+
+    // ---------------- Sistema: acceleratore e processore ----------------
+    let acceleratore = match s.acceleratore {
+        Acceleratore::Automatico if amb.kvm => "kvm",
+        Acceleratore::Automatico if amb.windows => "whpx",
+        Acceleratore::Automatico => "tcg",
+        Acceleratore::Kvm if !amb.kvm => {
+            return Err("KVM non è disponibile su questo computer: controlla che la virtualizzazione sia attiva \
+                        nel BIOS e di avere accesso a /dev/kvm, oppure scegli «Automatico» in Sistema → Accelerazione."
+                .into())
+        }
+        Acceleratore::Kvm => "kvm",
+        Acceleratore::Whpx => "whpx",
+        Acceleratore::Tcg => "tcg",
+    };
+    if acceleratore == "tcg" && s.acceleratore == Acceleratore::Automatico {
+        avvisi.push("Virtualizzazione hardware non disponibile: la macchina viene emulata (TCG) e sarà molto più lenta.".into());
+    }
+    let mut secure_boot = s.secure_boot && s.firmware == Firmware::Efi;
+    let mut q35 = s.chipset == "ICH9";
+    if secure_boot && !q35 {
+        q35 = true;
+        avvisi.push("Secure Boot richiede il chipset ICH9: per questa esecuzione viene usato ICH9 (q35).".into());
+    }
+    let mut macchina = if q35 { "q35".to_string() } else { "pc".to_string() };
+    if secure_boot {
+        macchina.push_str(",smm=on");
+    }
+    arg(&["-machine", &macchina]);
+    arg(&["-accel", acceleratore]);
+    if acceleratore == "whpx" {
+        // ripiego automatico sull'emulazione se Hyper-V non è attivo
+        arg(&["-accel", "tcg"]);
+    }
+
+    let mut cpu = if acceleratore == "kvm" { "host".to_string() } else { "max".to_string() };
+    if acceleratore == "kvm" {
+        if !s.vt_nidificata {
+            cpu.push_str(",-vmx,-svm");
+        }
+        match vm.paravirtualizzazione_effettiva().as_deref() {
+            None => cpu.push_str(",kvm=off"),
+            Some("Hyper-V") => cpu.push_str(",hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time"),
+            _ => {}
+        }
+    } else if s.vt_nidificata {
+        avvisi.push("VT-x/AMD-V nidificata richiede KVM.".into());
+    }
+    if !s.pae_nx {
+        cpu.push_str(",-nx");
+    }
+    arg(&["-cpu", &cpu]);
+    arg(&["-m", &format!("{}M", s.memoria_mb.max(4))]);
+    arg(&["-smp", &s.cpu.max(1).to_string()]);
+    if s.cap_esecuzione < 100 {
+        avvisi.push(format!("Il limite di esecuzione del processore ({}%) non è supportato da QEMU: la CPU viene usata senza limite.", s.cap_esecuzione));
+    }
+    if !s.io_apic {
+        avvisi.push("In QEMU l'I/O APIC è sempre attivo.".into());
+    }
+    if !s.paginazione_nidificata && acceleratore == "kvm" {
+        avvisi.push("Con KVM la paginazione nidificata (EPT/RVI) è sempre usata quando il processore la offre.".into());
+    }
+    arg(&["-rtc", if s.orologio_utc { "base=utc" } else { "base=localtime" }]);
+
+    // ---------------- Firmware ----------------
+    if s.firmware == Firmware::Efi {
+        let ovmf = amb.ovmf.as_ref().ok_or(
+            "Il firmware UEFI (OVMF) non è installato. Su Debian/Ubuntu/Mint: sudo apt install ovmf".to_string(),
+        )?;
+        let nvram = avvio.nvram.as_ref().ok_or("manca il file delle variabili UEFI")?;
+        let codice = if secure_boot { &ovmf.codice_secure_boot } else { &ovmf.codice };
+        if secure_boot && ovmf.codice_secure_boot == ovmf.codice {
+            avvisi.push("Il firmware UEFI con Secure Boot non è installato: la macchina parte senza Secure Boot.".into());
+            secure_boot = false;
+        }
+        if secure_boot {
+            arg(&["-global", "driver=cfi.pflash01,property=secure,value=on"]);
+        }
+        arg(&["-drive", &format!("if=pflash,format=raw,unit=0,readonly=on,file={}", esc(&codice.to_string_lossy()))]);
+        arg(&["-drive", &format!("if=pflash,format=raw,unit=1,file={}", esc(&nvram.to_string_lossy()))]);
+    } else if s.secure_boot {
+        avvisi.push("Secure Boot funziona solo con UEFI: ignorato.".into());
+    }
+
+    // ---------------- TPM ----------------
+    if s.tpm != "Nessuno" && !s.tpm.is_empty() {
+        let sock = avvio.tpm.as_ref().ok_or("manca il socket del TPM (swtpm)")?;
+        arg(&["-chardev", &format!("socket,id=chrtpm,path={}", esc(&sock.to_string_lossy()))]);
+        arg(&["-tpmdev", "emulator,id=tpm0,chardev=chrtpm"]);
+        arg(&["-device", if q35 && s.tpm == "2.0" { "tpm-crb,tpmdev=tpm0" } else { "tpm-tis,tpmdev=tpm0" }]);
+    }
+
+    // ---------------- Ordine di avvio → bootindex ----------------
+    let mut rango: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for (pos, (d, attivo)) in s.ordine_avvio.iter().enumerate() {
+        if *attivo {
+            let chiave = match d {
+                DispositivoAvvio::Floppy => "floppy",
+                DispositivoAvvio::Ottico => "ottico",
+                DispositivoAvvio::DiscoFisso => "disco",
+                DispositivoAvvio::Rete => "rete",
+            };
+            rango.insert(chiave, pos);
+        }
+    }
+    let mut contatori: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut bootindex = |chiave: &'static str| -> String {
+        match rango.get(chiave) {
+            Some(r) => {
+                let n = contatori.entry(chiave).or_insert(0);
+                *n += 1;
+                format!(",bootindex={}", r * 10 + *n)
+            }
+            None => String::new(),
+        }
+    };
+
+    // ---------------- Schermo ----------------
+    let sc = &vm.schermo;
+    let tre_d = sc.accelerazione_3d && sc.scheda == SchedaGrafica::VirtioGpu && !amb.windows;
+    if sc.accelerazione_3d && !tre_d {
+        avvisi.push("L'accelerazione 3D è disponibile solo con la scheda VirtIO GPU su Linux.".into());
+    }
+    match avvio.schermata {
+        Schermata::Finestra => arg(&["-display", if tre_d { "gtk,gl=on" } else { "gtk" }]),
+        Schermata::Nessuna => arg(&["-display", "none"]),
+    }
+    let monitor = sc.monitor.max(1);
+    match sc.scheda {
+        SchedaGrafica::Nessuna => {}
+        SchedaGrafica::VgaStandard => arg(&["-device", &format!("VGA,vgamem_mb={}", memoria_video(sc.memoria_video_mb, 256))]),
+        SchedaGrafica::VmwareSvga => arg(&["-device", &format!("vmware-svga,vgamem_mb={}", memoria_video(sc.memoria_video_mb, 256))]),
+        SchedaGrafica::Cirrus => arg(&["-device", &format!("cirrus-vga,vgamem_mb={}", memoria_video(sc.memoria_video_mb, 16).max(4))]),
+        SchedaGrafica::VirtioGpu => {
+            let dev = if tre_d { "virtio-vga-gl" } else { "virtio-vga" };
+            arg(&["-device", &format!("{dev},max_outputs={monitor}")]);
+        }
+        SchedaGrafica::Qxl => {
+            arg(&["-device", &format!("qxl-vga,vgamem_mb={}", memoria_video(sc.memoria_video_mb, 256))]);
+            for _ in 1..monitor {
+                arg(&["-device", "qxl"]);
+            }
+        }
+    }
+    if monitor > 1 && !matches!(sc.scheda, SchedaGrafica::VirtioGpu | SchedaGrafica::Qxl) {
+        avvisi.push(format!("Più monitor richiedono la scheda VirtIO GPU o QXL: con {} ne viene usato uno.", sc.scheda.etichetta()));
+    }
+    if sc.desktop_remoto {
+        let porta: u32 = sc.porta_remota.trim().parse().unwrap_or(5900);
+        if porta < 5900 {
+            return Err(format!("Porta dello schermo remoto {porta} non valida: per VNC servono porte da 5900 in su."));
+        }
+        let condivisione = if sc.connessioni_multiple { "force-shared" } else { "allow-exclusive" };
+        arg(&["-vnc", &format!(":{},share={condivisione}", porta - 5900)]);
+        if sc.autenticazione_remota != "Nessuna" {
+            avvisi.push("L'autenticazione con password dello schermo remoto non è ancora disponibile: accesso senza password, solo da questo computer conviene.".into());
+        }
+    }
+    if sc.registrazione {
+        avvisi.push("La registrazione dello schermo non è ancora disponibile.".into());
+    }
+
+    // ---------------- USB (prima dei dischi USB, che ci si collegano) ----------------
+    let dischi_usb = vm.archiviazione.iter().any(|c| c.bus == TipoBus::Usb && !c.dispositivi.is_empty());
+    let tavoletta = s.puntamento != "Mouse PS/2";
+    let filtri: Vec<_> = vm.usb.filtri.iter().filter(|f| f.attivo && !f.id_produttore.is_empty() && !f.id_prodotto.is_empty()).collect();
+    let rete_usb = vm.rete.iter().any(|n| n.abilitata && n.modello == ModelloScheda::Usb);
+    let mut usb = vm.usb.abilitato;
+    if !usb && (tavoletta || dischi_usb || rete_usb) {
+        usb = true;
+        avvisi.push("Il dispositivo di puntamento, un disco USB o la scheda di rete USB richiedono un controller USB: ne viene aggiunto uno (xHCI).".into());
+    }
+    if usb {
+        let controller = if vm.usb.abilitato { vm.usb.controller } else { ControllerUsb::Xhci };
+        match controller {
+            ControllerUsb::Xhci => arg(&["-device", "qemu-xhci,id=usb"]),
+            ControllerUsb::Ohci => arg(&["-device", "pci-ohci,id=usb"]),
+            ControllerUsb::Ehci => {
+                arg(&["-device", "ich9-usb-ehci1,id=usb,addr=1d.7,multifunction=on"]);
+                arg(&["-device", "ich9-usb-uhci1,masterbus=usb.0,firstport=0,addr=1d.0,multifunction=on"]);
+                arg(&["-device", "ich9-usb-uhci2,masterbus=usb.0,firstport=2,addr=1d.1"]);
+                arg(&["-device", "ich9-usb-uhci3,masterbus=usb.0,firstport=4,addr=1d.2"]);
+            }
+        }
+        if tavoletta {
+            arg(&["-device", "usb-tablet,bus=usb.0"]);
+        }
+        if vm.usb.abilitato {
+            for f in &filtri {
+                arg(&["-device", &format!("usb-host,bus=usb.0,vendorid=0x{},productid=0x{}", f.id_produttore, f.id_prodotto)]);
+            }
+        }
+    } else if !filtri.is_empty() {
+        avvisi.push("I filtri USB sono ignorati perché il controller USB è disattivato.".into());
+    }
+
+
+    // ---------------- Archiviazione ----------------
+    let mut ha_fdc = false;
+    for (ci, c) in vm.archiviazione.iter().enumerate() {
+        let id = format!("ctl{ci}");
+        match c.bus {
+            TipoBus::Sata => arg(&["-device", &format!("ich9-ahci,id={id}")]),
+            TipoBus::Scsi => {
+                let dev = if c.modello.contains("MegaRAID") {
+                    "megasas"
+                } else if c.modello.contains("SAS") {
+                    "mptsas1068"
+                } else {
+                    "lsi53c895a"
+                };
+                arg(&["-device", &format!("{dev},id={id}")]);
+            }
+            TipoBus::VirtioScsi => arg(&["-device", &format!("virtio-scsi-pci,id={id}")]),
+            TipoBus::Floppy => {
+                if q35 && !ha_fdc {
+                    arg(&["-device", "isa-fdc,id=fdc0"]);
+                }
+                ha_fdc = true;
+            }
+            TipoBus::Usb => {}
+            TipoBus::Ide | TipoBus::Nvme => {}
+        }
+        let cache = if c.cache_host { "writeback" } else { "none" };
+        for (di, d) in c.dispositivi.iter().enumerate() {
+            let drive = format!("d{ci}_{di}");
+            let ottico = d.tipo == TipoDispositivo::LettoreOttico;
+            let mut spec = format!("if=none,id={drive}");
+            match &d.supporto {
+                Some(f) if !f.is_empty() => {
+                    if !Path::new(f).exists() {
+                        return Err(format!("Il file «{f}» collegato a {} ({}) non esiste.", c.nome, c.nome_posizione(d.porta, d.dispositivo)));
+                    }
+                    let fmt = if ottico { "raw" } else { formato(f) };
+                    spec.push_str(&format!(",file={},format={fmt}", esc(f)));
+                    if !ottico {
+                        spec.push_str(&format!(",cache={cache}"));
+                    }
+                }
+                _ if d.tipo == TipoDispositivo::DiscoFisso => continue,
+                _ => {}
+            }
+            if ottico {
+                spec.push_str(",media=cdrom,readonly=on");
+            }
+            arg(&["-drive", &spec]);
+            let ssd = if d.ssd { ",rotation_rate=1" } else { "" };
+            let bi = bootindex(match d.tipo {
+                TipoDispositivo::DiscoFisso => "disco",
+                TipoDispositivo::LettoreOttico => "ottico",
+                TipoDispositivo::LettoreFloppy => "floppy",
+            });
+            let ata = if ottico { "ide-cd".to_string() } else { format!("ide-hd{ssd}") };
+            let scsi = if ottico { "scsi-cd".to_string() } else { format!("scsi-hd{ssd}") };
+            let dev = match c.bus {
+                TipoBus::Ide if q35 => format!("{ata},drive={drive},bus=ide.{}", d.porta * 2 + d.dispositivo),
+                TipoBus::Ide => format!("{ata},drive={drive},bus=ide.{},unit={}", d.porta, d.dispositivo),
+                TipoBus::Sata => format!("{ata},drive={drive},bus={id}.{}", d.porta),
+                TipoBus::Scsi | TipoBus::VirtioScsi => format!("{scsi},drive={drive},bus={id}.0,scsi-id={}", d.porta),
+                TipoBus::Nvme if ottico => {
+                    avvisi.push("I lettori ottici non si possono collegare a un controller NVMe: ignorato.".into());
+                    continue;
+                }
+                TipoBus::Nvme => format!("nvme,drive={drive},serial=BISARCA{ci}{}", d.porta),
+                TipoBus::Floppy => format!("floppy,drive={drive},unit={}", d.porta.min(1)),
+                TipoBus::Usb if ottico => {
+                    avvisi.push("I lettori ottici USB non sono ancora disponibili: ignorato.".into());
+                    continue;
+                }
+                TipoBus::Usb => format!("usb-storage,drive={drive},bus=usb.0"),
+            };
+            if c.bus == TipoBus::Floppy {
+                // l'ordine di avvio del floppy sta sul controller
+                arg(&["-device", &dev]);
+                if let Some(n) = bi.strip_prefix(",bootindex=") {
+                    let lettera = if d.porta == 0 { "A" } else { "B" };
+                    arg(&["-global", &format!("isa-fdc.bootindex{lettera}={n}")]);
+                }
+            } else {
+                arg(&["-device", &format!("{dev}{bi}")]);
+            }
+            if d.collegabile_a_caldo && c.bus == TipoBus::Sata {
+                avvisi.push("Il collegamento a caldo dei dischi SATA non è supportato da QEMU.".into());
+            }
+        }
+    }
+
+    // ---------------- Audio ----------------
+    let au = &vm.audio;
+    if au.abilitato && (au.uscita || au.ingresso) {
+        let driver = match au.driver.as_str() {
+            "ALSA" => "alsa",
+            "OSS" => "oss",
+            "Audio Null" => "none",
+            "Windows DirectSound" => "dsound",
+            "Predefinito" if amb.windows => "dsound",
+            _ => "pa",
+        };
+        arg(&["-audiodev", &format!("{driver},id=snd0")]);
+        match au.controller {
+            ControllerAudio::IntelHda => {
+                arg(&["-device", "intel-hda,id=hda"]);
+                arg(&["-device", if au.ingresso { "hda-duplex,audiodev=snd0" } else { "hda-output,audiodev=snd0" }]);
+            }
+            ControllerAudio::Ac97 => arg(&["-device", "AC97,audiodev=snd0"]),
+            ControllerAudio::Sb16 => arg(&["-device", "sb16,audiodev=snd0"]),
+        }
+        if !au.uscita {
+            avvisi.push("Con QEMU l'uscita audio non si può escludere quando l'ingresso è attivo.".into());
+        }
+    }
+
+    // ---------------- Rete ----------------
+    for (i, n) in vm.rete.iter().enumerate().filter(|(_, n)| n.abilitata) {
+        let id = format!("net{i}");
+        let netdev = match n.connessione {
+            Connessione::NonConnessa => None,
+            Connessione::Nat | Connessione::ReteNat => {
+                let mut s = format!("user,id={id}");
+                for r in &n.inoltro_porte {
+                    let proto = if r.protocollo.eq_ignore_ascii_case("UDP") { "udp" } else { "tcp" };
+                    s.push_str(&format!(",hostfwd={proto}:{}:{}-{}:{}", r.ip_host.trim(), r.porta_host, r.ip_ospite.trim(), r.porta_ospite));
+                }
+                if n.connessione == Connessione::ReteNat {
+                    avvisi.push(format!("Scheda {}: la «Rete NAT» condivisa fra più macchine non è ancora disponibile; la scheda usa il NAT semplice.", i + 1));
+                }
+                Some(s)
+            }
+            Connessione::Bridge => {
+                if n.nome.trim().is_empty() {
+                    return Err(format!("Scheda {}: scegli l'interfaccia per la rete con bridge.", i + 1));
+                }
+                avvisi.push(format!(
+                    "Scheda {}: la rete con bridge richiede un bridge «{}» configurato e il permesso per qemu-bridge-helper (/etc/qemu/bridge.conf).",
+                    i + 1,
+                    n.nome
+                ));
+                Some(format!("bridge,id={id},br={}", esc(n.nome.trim())))
+            }
+            Connessione::SoloHost => Some(format!("tap,id={id},ifname={},script=no,downscript=no", esc(n.nome.trim()))),
+            Connessione::ReteInterna => {
+                let nome = if n.nome.trim().is_empty() { "intnet" } else { n.nome.trim() };
+                Some(format!("socket,id={id},mcast=230.0.0.1:{}", porta_rete_interna(nome)))
+            }
+            Connessione::Generico => {
+                let spec = n.nome.trim();
+                if spec.is_empty() || !spec.contains(',') {
+                    return Err(format!(
+                        "Scheda {}: per il driver generico scrivi nel campo Nome la configurazione QEMU della rete, ad esempio «vde,sock=/tmp/switch».",
+                        i + 1
+                    ));
+                }
+                Some(format!("{spec},id={id}"))
+            }
+        };
+        let mut dev = format!("{},id=nic{i}", n.modello.dispositivo_qemu());
+        if let Some(nd) = &netdev {
+            arg(&["-netdev", nd]);
+            dev.push_str(&format!(",netdev={id}"));
+        }
+        let m = mac(&n.mac);
+        if !m.is_empty() {
+            dev.push_str(&format!(",mac={m}"));
+        }
+        if n.modello == ModelloScheda::Usb {
+            dev.push_str(",bus=usb.0");
+        } else {
+            dev.push_str(&bootindex("rete"));
+        }
+        arg(&["-device", &dev]);
+    }
+
+    // ---------------- Porte seriali ----------------
+    let mut indirizzi: Vec<String> = Vec::new();
+    for (i, p) in vm.porte_seriali.iter().enumerate().filter(|(_, p)| p.abilitata) {
+        let id = format!("ser{i}");
+        let percorso = p.percorso.trim();
+        let server = if p.connetti_esistente { "server=off" } else { "server=on,wait=off" };
+        let chardev = match p.modalita.as_str() {
+            "Pipe host" => format!("socket,id={id},path={},{server}", esc(percorso)),
+            "Dispositivo host" => format!("serial,id={id},path={}", esc(percorso)),
+            "File raw" => format!("file,id={id},path={}", esc(percorso)),
+            "TCP" => {
+                let (host, porta) = match percorso.rsplit_once(':') {
+                    Some((h, po)) => (if h.is_empty() { "127.0.0.1" } else { h }, po),
+                    None => ("127.0.0.1", percorso),
+                };
+                format!("socket,id={id},host={host},port={porta},{server}")
+            }
+            _ => format!("null,id={id}"),
+        };
+        if p.modalita != "Non connessa" && percorso.is_empty() {
+            return Err(format!("Porta seriale {}: manca il percorso/indirizzo.", i + 1));
+        }
+        if indirizzi.contains(&p.porta_io.to_lowercase()) {
+            return Err(format!("Porta seriale {}: l'indirizzo {} è già usato da un'altra porta.", i + 1, p.porta_io));
+        }
+        indirizzi.push(p.porta_io.to_lowercase());
+        arg(&["-chardev", &chardev]);
+        arg(&["-device", &format!("isa-serial,chardev={id},iobase={},irq={}", p.porta_io.trim(), p.irq.trim())]);
+    }
+
+    // ---------------- Cartelle condivise (virtio-9p) ----------------
+    for (i, c) in vm.cartelle_condivise.iter().enumerate() {
+        if !Path::new(&c.percorso).is_dir() {
+            return Err(format!("La cartella condivisa «{}» non esiste: {}", c.nome, c.percorso));
+        }
+        let ro = if c.sola_lettura { ",readonly=on" } else { "" };
+        arg(&["-fsdev", &format!("local,id=fs{i},path={},security_model=none{ro}", esc(&c.percorso))]);
+        arg(&["-device", &format!("virtio-9p-pci,fsdev=fs{i},mount_tag={}", esc(&c.nome))]);
+    }
+
+    // ---------------- Appunti e trascinamento ----------------
+    if vm.appunti_condivisi != "Disabilitato" && !vm.appunti_condivisi.is_empty() {
+        arg(&["-device", "virtio-serial-pci,id=vser"]);
+        arg(&["-chardev", "qemu-vdagent,id=vdagent,name=vdagent,clipboard=on"]);
+        arg(&["-device", "virtserialport,bus=vser.0,chardev=vdagent,name=com.redhat.spice.0"]);
+        if vm.appunti_condivisi != "Bidirezionale" {
+            avvisi.push("QEMU condivide gli appunti nei due sensi: la direzione scelta non può essere limitata.".into());
+        }
+    }
+    if vm.trascinamento != "Disabilitato" && !vm.trascinamento.is_empty() {
+        avvisi.push("Il trascinamento di file fra computer e macchina virtuale non è ancora disponibile.".into());
+    }
+    if vm.cifra_dischi {
+        avvisi.push("La cifratura dei dischi non è ancora disponibile: i dischi restano in chiaro.".into());
+    }
+
+    // ---------------- Controllo e stato salvato ----------------
+    arg(&["-qmp", &format!("unix:{},server=on,wait=off", esc(&avvio.qmp.to_string_lossy()))]);
+    if let Some(f) = &avvio.stato_salvato {
+        arg(&["-incoming", &format!("exec:cat {}", shell(&f.to_string_lossy()))]);
+    }
+    Ok(Comando { argomenti: a, avvisi })
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::vm::*;
+
+    fn amb() -> Ambiente {
+        Ambiente {
+            kvm: true,
+            windows: false,
+            ovmf: Some(Ovmf {
+                codice: "/f/CODE.fd".into(),
+                codice_secure_boot: "/f/CODE.sb.fd".into(),
+                variabili: "/f/VARS.fd".into(),
+                variabili_ms: "/f/VARS.ms.fd".into(),
+            }),
+        }
+    }
+
+    fn avvio() -> Avvio {
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None }
+    }
+
+    fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
+        c.argomenti.windows(2).any(|w| w[0] == coppia.0 && w[1] == coppia.1)
+    }
+
+    fn contiene(c: &Comando, pezzo: &str) -> bool {
+        c.argomenti.iter().any(|a| a.contains(pezzo))
+    }
+
+    #[test]
+    fn sistema_di_base() {
+        let mut vm = Vm { nome: "Prova, una".into(), uuid: "u".into(), ..Default::default() };
+        vm.sistema.memoria_mb = 3000;
+        vm.sistema.cpu = 3;
+        let c = comando(&vm, &amb(), &avvio()).unwrap();
+        assert!(ha(&c, ("-name", "Prova,, una,process=bisarca-vm")));
+        assert!(ha(&c, ("-m", "3000M")));
+        assert!(ha(&c, ("-smp", "3")));
+        assert!(ha(&c, ("-machine", "pc")));
+        assert!(ha(&c, ("-accel", "kvm")));
+        assert!(ha(&c, ("-cpu", "host,-vmx,-svm")));
+        assert!(ha(&c, ("-rtc", "base=utc")));
+        assert!(ha(&c, ("-device", "usb-tablet,bus=usb.0")));
+    }
+
+    #[test]
+    fn windows_11_uefi_secure_boot_tpm() {
+        let vm = Vm::nuova("W", "Windows11_64", 4096, 2, true, None, None);
+        let c = comando(&vm, &amb(), &avvio()).unwrap();
+        assert!(ha(&c, ("-machine", "q35,smm=on")));
+        assert!(contiene(&c, "file=/f/CODE.sb.fd"));
+        assert!(contiene(&c, "unit=1,file=/v/n.fd"));
+        assert!(ha(&c, ("-device", "tpm-crb,tpmdev=tpm0")));
+        assert!(ha(&c, ("-rtc", "base=localtime")));
+        assert!(contiene(&c, "hv_relaxed"));
+        assert!(contiene(&c, "VGA,vgamem_mb=128"));
+    }
+
+    #[test]
+    fn senza_kvm_si_emula_e_si_avvisa() {
+        let vm = Vm::default();
+        let a = Ambiente { kvm: false, ..amb() };
+        let c = comando(&vm, &a, &avvio()).unwrap();
+        assert!(ha(&c, ("-accel", "tcg")));
+        assert!(ha(&c, ("-cpu", "max")));
+        assert!(!c.avvisi.is_empty());
+        let mut vm = Vm::default();
+        vm.sistema.acceleratore = Acceleratore::Kvm;
+        assert!(comando(&vm, &a, &avvio()).is_err());
+    }
+
+    #[test]
+    fn rete_inoltro_e_avvio_da_rete() {
+        let mut vm = Vm::default();
+        vm.rete[0].mac = "080027AABBCC".into();
+        vm.rete[0].inoltro_porte.push(InoltroPorta {
+            nome: "ssh".into(),
+            protocollo: "TCP".into(),
+            ip_host: "127.0.0.1".into(),
+            porta_host: 2222,
+            ip_ospite: String::new(),
+            porta_ospite: 22,
+        });
+        vm.rete[1].abilitata = true;
+        vm.rete[1].connessione = Connessione::ReteInterna;
+        vm.rete[1].modello = ModelloScheda::Virtio;
+        vm.sistema.ordine_avvio = vec![(DispositivoAvvio::Rete, true), (DispositivoAvvio::DiscoFisso, true)];
+        let c = comando(&vm, &amb(), &avvio()).unwrap();
+        assert!(ha(&c, ("-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22")));
+        assert!(ha(&c, ("-device", "e1000,id=nic0,netdev=net0,mac=08:00:27:aa:bb:cc,bootindex=1")));
+        assert!(contiene(&c, "socket,id=net1,mcast=230.0.0.1:"));
+        assert!(contiene(&c, "virtio-net-pci,id=nic1,netdev=net1"));
+    }
+
+    #[test]
+    fn archiviazione_tutti_i_bus() {
+        let dir = std::env::temp_dir().join(format!("bisarca-qemu-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let disco = dir.join("d,1.qcow2");
+        std::fs::write(&disco, b"").unwrap();
+        let d = disco.to_string_lossy().into_owned();
+        let coll = |porta, tipo, supporto: Option<String>| Collegamento {
+            porta,
+            dispositivo: 0,
+            tipo,
+            supporto,
+            ssd: true,
+            collegabile_a_caldo: false,
+            live_cd: false,
+        };
+        let mut vm = Vm::default();
+        for (bus, modello) in [
+            (TipoBus::Ide, "PIIX4"),
+            (TipoBus::Sata, "AHCI"),
+            (TipoBus::Scsi, "LsiLogic"),
+            (TipoBus::Nvme, "NVMe"),
+            (TipoBus::VirtioScsi, "VirtIO"),
+            (TipoBus::Floppy, "I82078"),
+            (TipoBus::Usb, "USB"),
+        ] {
+            let tipo = if bus == TipoBus::Floppy { TipoDispositivo::LettoreFloppy } else { TipoDispositivo::DiscoFisso };
+            vm.archiviazione.push(Controller {
+                nome: bus.etichetta().into(),
+                bus,
+                modello: modello.into(),
+                porte: 2,
+                cache_host: bus == TipoBus::Ide,
+                dispositivi: vec![coll(0, tipo, Some(d.clone()))],
+            });
+        }
+        vm.archiviazione[0].dispositivi.push(coll(1, TipoDispositivo::LettoreOttico, None));
+        let c = comando(&vm, &amb(), &avvio()).unwrap();
+        let esc_d = d.replace(',', ",,");
+        assert!(ha(&c, ("-drive", &format!("if=none,id=d0_0,file={esc_d},format=qcow2,cache=writeback"))));
+        assert!(contiene(&c, "ide-hd,rotation_rate=1,drive=d0_0,bus=ide.0,unit=0"));
+        assert!(ha(&c, ("-drive", "if=none,id=d0_1,media=cdrom,readonly=on")));
+        assert!(contiene(&c, "ide-cd,drive=d0_1,bus=ide.1,unit=0"));
+        assert!(ha(&c, ("-device", "ich9-ahci,id=ctl1")));
+        assert!(contiene(&c, "bus=ctl1.0"));
+        assert!(contiene(&c, "lsi53c895a,id=ctl2"));
+        assert!(contiene(&c, "nvme,drive=d3_0"));
+        assert!(contiene(&c, "virtio-scsi-pci,id=ctl4"));
+        assert!(contiene(&c, "floppy,drive=d5_0"));
+        assert!(contiene(&c, "usb-storage,drive=d6_0"));
+        // un file mancante blocca l'avvio con un messaggio chiaro
+        vm.archiviazione[1].dispositivi[0].supporto = Some("/non/esiste.vdi".into());
+        assert!(comando(&vm, &amb(), &avvio()).unwrap_err().contains("non esiste"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn seriali_audio_usb_cartelle_appunti() {
+        let mut vm = Vm::default();
+        vm.porte_seriali[0].abilitata = true;
+        vm.porte_seriali[0].modalita = "TCP".into();
+        vm.porte_seriali[0].connetti_esistente = false;
+        vm.porte_seriali[0].percorso = "4555".into();
+        vm.porte_seriali[1].abilitata = true;
+        vm.audio.ingresso = true;
+        vm.audio.controller = ControllerAudio::Ac97;
+        vm.usb.abilitato = true;
+        vm.usb.controller = ControllerUsb::Ehci;
+        vm.usb.filtri.push(FiltroUsb { nome: "x".into(), attivo: true, id_produttore: "046d".into(), id_prodotto: "c52b".into() });
+        vm.cartelle_condivise.push(CartellaCondivisa {
+            nome: "casa".into(),
+            percorso: std::env::temp_dir().to_string_lossy().into_owned(),
+            sola_lettura: true,
+            montaggio_automatico: true,
+            punto_di_montaggio: String::new(),
+        });
+        vm.appunti_condivisi = "Bidirezionale".into();
+        let c = comando(&vm, &amb(), &avvio()).unwrap();
+        assert!(ha(&c, ("-chardev", "socket,id=ser0,host=127.0.0.1,port=4555,server=on,wait=off")));
+        assert!(ha(&c, ("-device", "isa-serial,chardev=ser0,iobase=0x3F8,irq=4")));
+        assert!(ha(&c, ("-chardev", "null,id=ser1")));
+        assert!(ha(&c, ("-device", "AC97,audiodev=snd0")));
+        assert!(contiene(&c, "ich9-usb-ehci1,id=usb"));
+        assert!(contiene(&c, "usb-host,bus=usb.0,vendorid=0x046d,productid=0xc52b"));
+        assert!(contiene(&c, "security_model=none,readonly=on"));
+        assert!(contiene(&c, "mount_tag=casa"));
+        assert!(contiene(&c, "qemu-vdagent"));
+    }
+
+    #[test]
+    fn stato_salvato_e_schermo_remoto() {
+        let mut vm = Vm::default();
+        vm.schermo.desktop_remoto = true;
+        vm.schermo.porta_remota = "5901".into();
+        vm.schermo.scheda = SchedaGrafica::VirtioGpu;
+        vm.schermo.monitor = 2;
+        let mut av = avvio();
+        av.stato_salvato = Some("/v/it's.stato".into());
+        let c = comando(&vm, &amb(), &av).unwrap();
+        assert!(ha(&c, ("-vnc", ":1,share=allow-exclusive")));
+        assert!(ha(&c, ("-device", "virtio-vga,max_outputs=2")));
+        assert!(ha(&c, ("-incoming", "exec:cat '/v/it'\\''s.stato'")));
+    }
+}

@@ -89,6 +89,23 @@ comprese le schede nascoste.
 - Disco creato con `qemu-img create` in un thread (`gio::spawn_blocking`): QCOW2 predefinito, VDI,
   VHD, VMDK (anche a pezzi da 2 GB), RAW; pre-allocazione.
 
+## Esecuzione delle VM (0.3.0)
+- `src/qemu.rs`: traduzione pura impostazioni → riga di comando QEMU (`comando()`), con gli avvisi per
+  ciò che QEMU non permette. Nessun effetto collaterale: si prova con i test unitari.
+- `src/esecuzione.rs`: avvio (OVMF/NVRAM per macchina, swtpm, registro `Logs/Bisarca.log` con il
+  precedente in `.log.1`), sessioni con PID, client QMP (socket unix in `$XDG_RUNTIME_DIR/bisarca/<uuid>`),
+  salvataggio dello stato (`migrate` su file `<vm>.stato`, ripresa con `-incoming` + `cont`),
+  ricollegamento alle VM accese alla riapertura, chiusura forzata se QEMU non risponde (TPM 1.2).
+- Socket di swtpm in `/tmp/bisarca-<utente>/<uuid>` (0700): il profilo AppArmor di swtpm non permette
+  `/run/user`.
+- Ordine dei dispositivi: il controller USB va prima dei dischi USB; il floppy prende l'ordine di avvio
+  dal controller (`isa-fdc.bootindexA/B`).
+- Finestra principale: un controllo ogni secondo aggiorna lo stato (anche pausa dalla finestra di QEMU);
+  le Impostazioni si aprono solo a macchina spenta. «Avvio sganciabile» = senza interfaccia finché non
+  c'è la finestra della VM (tappa 2).
+- Prove con QEMU vero: `cargo test -- --ignored` (`avvio_reale`, `tutte_le_impostazioni` = 38 varianti).
+  Esito voce per voce in `VERIFICA-IMPOSTAZIONI.md`.
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con
@@ -97,6 +114,13 @@ comprese le schede nascoste.
   + AppImage. Modalità portatile: file `portable` accanto all'eseguibile → dati nella sua cartella con
   percorsi relativi (da fare in tappa 3). Limiti: Hyper-V/WHPX, driver TAP, /dev/kvm, USB e bridge
   richiedono permessi una tantum.
+- **QEMU nei pacchetti:** sì. Installatore e ZIP Windows contengono QEMU (stima 100–150 MB compressi,
+  da verificare); l'AppImage lo incorpora; il .deb lo richiede come dipendenza (qemu-system-x86,
+  qemu-utils, ovmf, swtpm). Con QEMU vanno distribuite le licenze GPL-2 e l'indicazione dei sorgenti
+  (tappa 3).
+- **Guida:** sì. Pulsanti «Aiuto» di ogni finestra e tasto F1 aprono la pagina del manuale relativa
+  (HTML offline, italiano e inglese, nel browser). Le pagine si scrivono man mano che le finestre sono
+  complete, a partire da quando l'avvio delle VM funziona (cioè da ora).
 
 ## Importazione / esportazione (tappa 3, confermata con l'utente il 15/12/2026)
 - Importa .ova/.ovf (VirtualBox, VMware...) con la stessa procedura guidata di VirtualBox.

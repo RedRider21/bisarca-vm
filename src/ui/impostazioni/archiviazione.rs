@@ -29,7 +29,7 @@ fn modelli(bus: TipoBus) -> &'static [&'static str] {
     match bus {
         TipoBus::Ide => &["PIIX3", "PIIX4", "ICH6"],
         TipoBus::Sata => &["AHCI"],
-        TipoBus::Scsi => &["LsiLogic", "MegaRAID SAS"],
+        TipoBus::Scsi => &["LsiLogic", "LsiLogic SAS", "MegaRAID SAS"],
         TipoBus::Nvme => &["NVMe"],
         TipoBus::VirtioScsi => &["VirtIO"],
         TipoBus::Floppy => &["I82078"],

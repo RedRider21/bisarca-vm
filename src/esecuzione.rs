@@ -1,0 +1,679 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 RedRider21
+//! Esecuzione delle VM: avvio di QEMU (ed eventualmente swtpm), comandi via
+//! QMP (pausa, reset, spegnimento, salvataggio dello stato), registro.
+//!
+//! Come in VirtualBox le macchine restano accese anche se si chiude il
+//! gestore: il PID e il socket QMP stanno in `$XDG_RUNTIME_DIR/bisarca/<uuid>/`
+//! e alla riapertura il gestore si ricollega.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::qemu::{self, Ambiente, Avvio, Schermata};
+use crate::vm::{Firmware, Vm};
+
+/// Eseguibile di QEMU.
+pub fn qemu_sistema() -> &'static str {
+    if cfg!(windows) {
+        "qemu-system-x86_64.exe"
+    } else {
+        "qemu-system-x86_64"
+    }
+}
+
+/// Cartella di runtime di una VM (socket e PID).
+pub fn cartella_run(uuid: &str) -> PathBuf {
+    gtk::glib::user_runtime_dir().join("bisarca").join(uuid)
+}
+
+/// Cartella del socket di swtpm: il profilo AppArmor di swtpm (Ubuntu, Mint,
+/// Debian) permette i socket in /tmp ma non in /run/user. Cartella privata
+/// (0700) dell'utente.
+fn cartella_tpm(uuid: &str) -> Result<PathBuf, String> {
+    let base = std::env::temp_dir().join(format!("bisarca-{}", gtk::glib::user_name().to_string_lossy()));
+    fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let mio = fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0);
+        let m = fs::symlink_metadata(&base).map_err(|e| e.to_string())?;
+        if m.uid() != mio || !m.is_dir() {
+            return Err(format!("{} non appartiene all'utente: rimuovila e riprova.", base.display()));
+        }
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    }
+    let c = base.join(uuid);
+    fs::create_dir_all(&c).map_err(|e| e.to_string())?;
+    Ok(c)
+}
+
+/// File dello stato salvato ("Salva lo stato della macchina").
+pub fn file_stato(percorso_vm: &Path) -> PathBuf {
+    percorso_vm.with_extension("stato")
+}
+
+/// File delle variabili UEFI della VM.
+pub fn file_nvram(percorso_vm: &Path) -> PathBuf {
+    percorso_vm.with_extension("nvram")
+}
+
+/// Registro dell'ultima esecuzione (come Logs/VBox.log).
+pub fn file_registro(percorso_vm: &Path) -> PathBuf {
+    percorso_vm.parent().unwrap_or(Path::new(".")).join("Logs").join("Bisarca.log")
+}
+
+/// Una VM in esecuzione.
+pub struct Sessione {
+    pub uuid: String,
+    pub pid: u32,
+    pub qmp: PathBuf,
+    pub percorso_vm: PathBuf,
+    figlio: Option<Child>,
+    tpm: Option<Child>,
+    pub avviata: Instant,
+    /// Lo spegnimento in corso è un "Salva lo stato": a processo finito la VM è "Salvata".
+    pub salvataggio: bool,
+}
+
+impl Sessione {
+    /// Il processo di QEMU è ancora vivo?
+    pub fn viva(&mut self) -> bool {
+        if let Some(f) = self.figlio.as_mut() {
+            return matches!(f.try_wait(), Ok(None));
+        }
+        processo_vivo(self.pid)
+    }
+
+    /// Codice di uscita, se la sessione è stata avviata da questo gestore.
+    pub fn uscita(&mut self) -> Option<i32> {
+        self.figlio.as_mut().and_then(|f| f.try_wait().ok().flatten()).and_then(|s| s.code())
+    }
+
+    /// Ultima risorsa se QEMU non risponde più: termina il processo.
+    pub fn termina(&mut self) {
+        if let Some(f) = self.figlio.as_mut() {
+            let _ = f.kill();
+            let _ = f.wait();
+        } else if processo_vivo(self.pid) {
+            let _ = Command::new("kill").arg("-9").arg(self.pid.to_string()).status();
+        }
+    }
+
+    /// Pulisce socket e PID dopo l'uscita.
+    pub fn chiudi(&mut self) {
+        if let Some(t) = self.tpm.as_mut() {
+            let _ = t.kill();
+            let _ = t.wait();
+        }
+        if let Ok(c) = cartella_tpm(&self.uuid) {
+            let _ = fs::remove_dir_all(c);
+        }
+        let _ = fs::remove_dir_all(cartella_run(&self.uuid));
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn processo_vivo(pid: u32) -> bool {
+    // Un processo "zombie" non conta come vivo.
+    match fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(s) => !s.rsplit_once(')').map(|(_, r)| r.trim_start().starts_with('Z')).unwrap_or(true),
+        Err(_) => false,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn processo_vivo(_pid: u32) -> bool {
+    false
+}
+
+/// Si ricollega a una VM lasciata accesa da un'apertura precedente del gestore.
+pub fn ricollega(vm: &Vm, percorso_vm: &Path) -> Option<Sessione> {
+    let run = cartella_run(&vm.uuid);
+    let pid: u32 = fs::read_to_string(run.join("pid")).ok()?.trim().parse().ok()?;
+    let cmd = fs::read_to_string(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    if !processo_vivo(pid) || !cmd.contains("bisarca-vm") {
+        return None;
+    }
+    Some(Sessione {
+        uuid: vm.uuid.clone(),
+        pid,
+        qmp: run.join("qmp.sock"),
+        percorso_vm: percorso_vm.to_path_buf(),
+        figlio: None,
+        tpm: None,
+        avviata: Instant::now() - Duration::from_secs(60),
+        salvataggio: false,
+    })
+}
+
+fn aspetta_file(p: &Path, max: Duration) -> bool {
+    let inizio = Instant::now();
+    while inizio.elapsed() < max {
+        if p.exists() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    false
+}
+
+/// Avvia la VM. Restituisce la sessione e gli avvisi da mostrare. Se l'avvio
+/// non riesce non lascia file temporanei.
+pub fn avvia(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(Sessione, Vec<String>), String> {
+    let r = avvia_interno(vm, percorso_vm, schermata);
+    if r.is_err() {
+        let _ = fs::remove_dir_all(cartella_run(&vm.uuid));
+        if let Ok(c) = cartella_tpm(&vm.uuid) {
+            let _ = fs::remove_dir_all(c);
+        }
+    }
+    r
+}
+
+fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(Sessione, Vec<String>), String> {
+    let amb = Ambiente::rileva();
+    let run = cartella_run(&vm.uuid);
+    let _ = fs::remove_dir_all(&run);
+    fs::create_dir_all(&run).map_err(|e| format!("{}: {e}", run.display()))?;
+    let qmp = run.join("qmp.sock");
+
+    // Firmware UEFI: ogni VM ha la sua copia delle variabili (come il file .nvram di VirtualBox).
+    let nvram = if vm.sistema.firmware == Firmware::Efi {
+        let f = file_nvram(percorso_vm);
+        if !f.exists() {
+            let ovmf = amb.ovmf.as_ref().ok_or("Il firmware UEFI (OVMF) non è installato. Su Debian/Ubuntu/Mint: sudo apt install ovmf")?;
+            let modello = if vm.sistema.secure_boot { &ovmf.variabili_ms } else { &ovmf.variabili };
+            fs::copy(modello, &f).map_err(|e| format!("Variabili UEFI: {e}"))?;
+        }
+        Some(f)
+    } else {
+        None
+    };
+
+    // TPM: swtpm con lo stato nella cartella della VM.
+    let mut tpm = None;
+    let mut sock_tpm = run.join("tpm.sock");
+    if vm.sistema.tpm != "Nessuno" && !vm.sistema.tpm.is_empty() {
+        sock_tpm = cartella_tpm(&vm.uuid)?.join("tpm.sock");
+        let _ = fs::remove_file(&sock_tpm);
+        let stato = percorso_vm.parent().unwrap_or(Path::new(".")).join("tpm");
+        fs::create_dir_all(&stato).map_err(|e| e.to_string())?;
+        let mut c = Command::new("swtpm");
+        c.arg("socket")
+            .arg("--tpmstate")
+            .arg(format!("dir={}", stato.display()))
+            .arg("--ctrl")
+            .arg(format!("type=unixio,path={}", sock_tpm.display()))
+            .arg("--terminate");
+        if vm.sistema.tpm == "2.0" {
+            c.arg("--tpm2");
+        }
+        let log_tpm = run.join("swtpm.log");
+        let uscita = fs::File::create(&log_tpm).map_err(|e| e.to_string())?;
+        let errori = uscita.try_clone().map_err(|e| e.to_string())?;
+        let figlio = c
+            .stdout(uscita)
+            .stderr(errori)
+            .spawn()
+            .map_err(|e| format!("Il TPM richiede swtpm (sudo apt install swtpm): {e}"))?;
+        tpm = Some(figlio);
+        if !aspetta_file(&sock_tpm, Duration::from_secs(3)) {
+            let mut t = tpm.take().unwrap();
+            let _ = t.kill();
+            let _ = t.wait();
+            return Err(format!("swtpm non si è avviato: {}", fs::read_to_string(&log_tpm).unwrap_or_default().trim()));
+        }
+    }
+
+    let stato = file_stato(percorso_vm);
+    let avvio = Avvio {
+        schermata,
+        qmp: qmp.clone(),
+        nvram,
+        tpm: tpm.as_ref().map(|_| sock_tpm.clone()),
+        stato_salvato: stato.exists().then_some(stato),
+    };
+    let cmd = match qemu::comando(vm, &amb, &avvio) {
+        Ok(c) => c,
+        Err(e) => {
+            if let Some(mut t) = tpm {
+                let _ = t.kill();
+            }
+            return Err(e);
+        }
+    };
+
+    // Registro: riga di comando + uscita di QEMU (si tiene la copia precedente).
+    let registro = file_registro(percorso_vm);
+    if let Some(d) = registro.parent() {
+        let _ = fs::create_dir_all(d);
+    }
+    if registro.exists() {
+        let _ = fs::rename(&registro, registro.with_extension("log.1"));
+    }
+    let mut log = fs::File::create(&registro).map_err(|e| format!("{}: {e}", registro.display()))?;
+    let _ = writeln!(log, "Bisarca VM {} — {}", env!("CARGO_PKG_VERSION"), vm.nome);
+    let _ = writeln!(log, "Avvisi: {:?}", cmd.avvisi);
+    let _ = writeln!(log, "{} {}", qemu_sistema(), cmd.argomenti.iter().map(|a| format!("'{a}'")).collect::<Vec<_>>().join(" "));
+    let _ = writeln!(log, "----");
+    let err = log.try_clone().map_err(|e| e.to_string())?;
+
+    let figlio = Command::new(qemu_sistema())
+        .args(&cmd.argomenti)
+        .stdin(Stdio::null())
+        .stdout(log)
+        .stderr(err)
+        .spawn()
+        .map_err(|e| {
+            if let Some(mut t) = tpm.take() {
+                let _ = t.kill();
+            }
+            format!("Impossibile avviare {}: {e}. Su Debian/Ubuntu/Mint: sudo apt install qemu-system-x86", qemu_sistema())
+        })?;
+    let pid = figlio.id();
+    let _ = fs::write(run.join("pid"), pid.to_string());
+    Ok((
+        Sessione {
+            uuid: vm.uuid.clone(),
+            pid,
+            qmp,
+            percorso_vm: percorso_vm.to_path_buf(),
+            figlio: Some(figlio),
+            tpm,
+            avviata: Instant::now(),
+            salvataggio: false,
+        },
+        cmd.avvisi,
+    ))
+}
+
+/// Ultime righe del registro, per i messaggi d'errore.
+pub fn coda_registro(percorso_vm: &Path, righe: usize) -> String {
+    let t = fs::read_to_string(file_registro(percorso_vm)).unwrap_or_default();
+    let dopo = t.split_once("\n----\n").map(|(_, d)| d).unwrap_or(&t);
+    let v: Vec<&str> = dopo.lines().filter(|l| !l.trim().is_empty()).collect();
+    v[v.len().saturating_sub(righe)..].join("\n")
+}
+
+// ------------------------------------------------------------------ QMP
+
+/// Connessione QMP: una per gruppo di comandi (il socket accetta un client alla volta).
+#[cfg(unix)]
+pub struct Qmp {
+    lettore: BufReader<std::os::unix::net::UnixStream>,
+    scrittore: std::os::unix::net::UnixStream,
+}
+
+#[cfg(unix)]
+impl Qmp {
+    pub fn connetti(sock: &Path) -> Result<Qmp, String> {
+        let s = std::os::unix::net::UnixStream::connect(sock).map_err(|e| format!("QMP: {e}"))?;
+        s.set_read_timeout(Some(Duration::from_secs(5))).ok();
+        let mut q = Qmp { scrittore: s.try_clone().map_err(|e| e.to_string())?, lettore: BufReader::new(s) };
+        q.leggi()?; // saluto
+        q.esegui("qmp_capabilities", json!({}))?;
+        Ok(q)
+    }
+
+    fn leggi(&mut self) -> Result<Value, String> {
+        let mut riga = String::new();
+        if self.lettore.read_line(&mut riga).map_err(|e| format!("QMP: {e}"))? == 0 {
+            return Err("QMP: connessione chiusa".into());
+        }
+        serde_json::from_str(&riga).map_err(|e| format!("QMP: {e}"))
+    }
+
+    /// Esegue un comando e restituisce "return" (gli eventi intermedi sono scartati).
+    pub fn esegui(&mut self, comando: &str, argomenti: Value) -> Result<Value, String> {
+        let mut msg = json!({ "execute": comando });
+        if argomenti.as_object().map(|o| !o.is_empty()).unwrap_or(false) {
+            msg["arguments"] = argomenti;
+        }
+        writeln!(self.scrittore, "{msg}").map_err(|e| format!("QMP: {e}"))?;
+        loop {
+            let r = self.leggi()?;
+            if let Some(v) = r.get("return") {
+                return Ok(v.clone());
+            }
+            if let Some(e) = r.get("error") {
+                return Err(e.get("desc").and_then(|d| d.as_str()).unwrap_or("errore QMP").to_string());
+            }
+        }
+    }
+}
+
+/// Esegue un solo comando QMP.
+#[cfg(unix)]
+pub fn comando(sock: &Path, nome: &str, argomenti: Value) -> Result<Value, String> {
+    Qmp::connetti(sock)?.esegui(nome, argomenti)
+}
+
+#[cfg(not(unix))]
+pub fn comando(_sock: &Path, _nome: &str, _argomenti: Value) -> Result<Value, String> {
+    Err("QMP su Windows non ancora disponibile".into())
+}
+
+/// "running", "paused", "inmigrate", "postmigrate", "shutdown", ...
+pub fn stato(sock: &Path) -> Option<String> {
+    comando(sock, "query-status", json!({})).ok()?.get("status")?.as_str().map(String::from)
+}
+
+/// Stacca il "cavo" delle schede che lo hanno scollegato nelle impostazioni.
+pub fn applica_cavi(sock: &Path, vm: &Vm) {
+    for (i, n) in vm.rete.iter().enumerate() {
+        if n.abilitata && !n.cavo_collegato {
+            let _ = comando(sock, "set_link", json!({ "name": format!("nic{i}"), "up": false }));
+        }
+    }
+}
+
+/// Salva lo stato della macchina in un file e chiude QEMU (bloccante: va
+/// chiamata fuori dal thread grafico).
+#[cfg(unix)]
+pub fn salva_stato(sock: &Path, file: &Path) -> Result<(), String> {
+    let mut q = Qmp::connetti(sock)?;
+    q.esegui("stop", json!({}))?;
+    let tmp = file.with_extension("stato.tmp");
+    let uri = format!("exec:cat > '{}'", tmp.to_string_lossy().replace('\'', "'\\''"));
+    q.esegui("migrate", json!({ "uri": uri }))?;
+    let inizio = Instant::now();
+    loop {
+        let r = q.esegui("query-migrate", json!({}))?;
+        match r.get("status").and_then(|s| s.as_str()) {
+            Some("completed") => break,
+            Some("failed") | Some("cancelled") => {
+                let _ = q.esegui("cont", json!({}));
+                let _ = fs::remove_file(&tmp);
+                return Err(r.get("error-desc").and_then(|d| d.as_str()).unwrap_or("salvataggio non riuscito").to_string());
+            }
+            _ if inizio.elapsed() > Duration::from_secs(600) => return Err("salvataggio troppo lungo".into()),
+            _ => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+    fs::rename(&tmp, file).map_err(|e| e.to_string())?;
+    let _ = q.esegui("quit", json!({}));
+    Ok(())
+}
+
+/// Dopo un avvio da stato salvato: aspetta il caricamento, rimette in moto la
+/// macchina e cancella il file dello stato (come VirtualBox). Bloccante.
+pub fn completa_ripristino(sock: &Path, file: &Path) -> Result<(), String> {
+    let inizio = Instant::now();
+    loop {
+        match stato(sock).as_deref() {
+            Some("inmigrate") | None if inizio.elapsed() < Duration::from_secs(300) => std::thread::sleep(Duration::from_millis(100)),
+            Some("paused") | Some("postmigrate") | Some("prelaunch") => {
+                comando(sock, "cont", json!({}))?;
+                break;
+            }
+            Some("running") => break,
+            altro => return Err(format!("ripristino dello stato non riuscito ({})", altro.unwrap_or("nessuna risposta"))),
+        }
+    }
+    let _ = fs::remove_file(file);
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn salva_stato(_sock: &Path, _file: &Path) -> Result<(), String> {
+    Err("non ancora disponibile su Windows".into())
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::vm::*;
+
+    /// Avvio reale di QEMU senza schermo con molte impostazioni insieme:
+    /// `cargo test -- --ignored avvio_reale` (serve qemu-system-x86_64).
+    #[test]
+    #[ignore]
+    fn avvio_reale() {
+        let dir = std::env::temp_dir().join(format!("bisarca-avvio-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let disco = dir.join("d.qcow2");
+        crate::supporti::crea_disco(&disco, "qcow2", 64 << 20, false, false).unwrap();
+        let mut vm = Vm::nuova("Prova avvio", "Ubuntu_64", 256, 1, false, None, Some(disco.to_string_lossy().into_owned()));
+        vm.audio.driver = "Audio Null".into();
+        let percorso = dir.join("Prova avvio.bvm");
+        let (mut s, _) = avvia(&vm, &percorso, Schermata::Nessuna).unwrap();
+        assert!(aspetta_file(&s.qmp, Duration::from_secs(5)), "{}", coda_registro(&percorso, 20));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(stato(&s.qmp).as_deref(), Some("running"), "{}", coda_registro(&percorso, 20));
+        comando(&s.qmp, "stop", json!({})).unwrap();
+        assert_eq!(stato(&s.qmp).as_deref(), Some("paused"));
+        comando(&s.qmp, "cont", json!({})).unwrap();
+        comando(&s.qmp, "system_reset", json!({})).unwrap();
+        salva_stato(&s.qmp, &file_stato(&percorso)).unwrap();
+        let inizio = Instant::now();
+        while s.viva() && inizio.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!s.viva());
+        s.chiudi();
+        assert!(file_stato(&percorso).exists());
+        // ripristino dello stato salvato
+        let (mut s, _) = avvia(&vm, &percorso, Schermata::Nessuna).unwrap();
+        assert!(aspetta_file(&s.qmp, Duration::from_secs(5)));
+        completa_ripristino(&s.qmp, &file_stato(&percorso)).unwrap();
+        assert_eq!(stato(&s.qmp).as_deref(), Some("running"), "{}", coda_registro(&percorso, 20));
+        assert!(!file_stato(&percorso).exists());
+        comando(&s.qmp, "quit", json!({})).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        s.chiudi();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Avvia davvero QEMU con ogni variante di ogni impostazione e controlla
+    /// che la macchina parta: `cargo test -- --ignored tutte_le_impostazioni`.
+    #[test]
+    #[ignore]
+    fn tutte_le_impostazioni() {
+        let dir = std::env::temp_dir().join(format!("bisarca-varianti-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let disco = dir.join("d.qcow2");
+        crate::supporti::crea_disco(&disco, "qcow2", 64 << 20, false, false).unwrap();
+        let d = disco.to_string_lossy().into_owned();
+        let floppy = dir.join("f.img");
+        crate::supporti::crea_disco(&floppy, "raw", 1474560, false, false).unwrap();
+        let condivisa = dir.join("condivisa");
+        fs::create_dir_all(&condivisa).unwrap();
+
+        let base = |nome: &str| {
+            let mut vm = Vm::nuova(nome, "Ubuntu_64", 256, 1, false, None, Some(d.clone()));
+            let n = nome.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64));
+            vm.uuid = format!("00000000-0000-4000-8000-{:012x}", n & 0xffff_ffff_ffff);
+            vm.audio.driver = "Audio Null".into();
+            vm
+        };
+        let coll = |porta, tipo, supporto: Option<String>| Collegamento {
+            porta,
+            dispositivo: 0,
+            tipo,
+            supporto,
+            ssd: true,
+            collegabile_a_caldo: false,
+            live_cd: false,
+        };
+        let mut varianti: Vec<Vm> = Vec::new();
+        for chipset in ["PIIX3", "ICH9"] {
+            let mut v = base(&format!("chipset {chipset}"));
+            v.sistema.chipset = chipset.into();
+            varianti.push(v);
+            // tutti i bus di archiviazione con questo chipset
+            let mut v = base(&format!("bus {chipset}"));
+            v.sistema.chipset = chipset.into();
+            for (bus, modello) in [
+                (TipoBus::Scsi, "LsiLogic"),
+                (TipoBus::Scsi, "MegaRAID SAS"),
+                (TipoBus::Scsi, "LsiLogic SAS"),
+                (TipoBus::Nvme, "NVMe"),
+                (TipoBus::VirtioScsi, "VirtIO"),
+                (TipoBus::Usb, "USB"),
+            ] {
+                let copia = dir.join(format!("{}-{}.qcow2", chipset, v.archiviazione.len()));
+                crate::supporti::crea_disco(&copia, "qcow2", 16 << 20, false, false).unwrap();
+                v.archiviazione.push(Controller {
+                    nome: format!("{modello}"),
+                    bus,
+                    modello: modello.into(),
+                    porte: 2,
+                    cache_host: true,
+                    dispositivi: vec![coll(0, TipoDispositivo::DiscoFisso, Some(copia.to_string_lossy().into_owned()))],
+                });
+            }
+            v.archiviazione.push(Controller {
+                nome: "Floppy".into(),
+                bus: TipoBus::Floppy,
+                modello: "I82078".into(),
+                porte: 1,
+                cache_host: true,
+                dispositivi: vec![coll(0, TipoDispositivo::LettoreFloppy, Some(floppy.to_string_lossy().into_owned()))],
+            });
+            varianti.push(v);
+        }
+        for (nome, sb, tpm) in [("uefi", false, "Nessuno"), ("uefi secure boot tpm2", true, "2.0"), ("uefi tpm12", false, "1.2")] {
+            let mut v = base(nome);
+            v.sistema.firmware = Firmware::Efi;
+            v.sistema.chipset = "ICH9".into();
+            v.sistema.secure_boot = sb;
+            v.sistema.tpm = tpm.into();
+            varianti.push(v);
+        }
+        for p in ["Nessuna", "Hyper-V", "KVM", "Minimale"] {
+            let mut v = base(&format!("paravirt {p}"));
+            v.sistema.paravirtualizzazione = p.into();
+            v.sistema.vt_nidificata = p == "KVM";
+            v.sistema.pae_nx = p != "Nessuna";
+            v.sistema.orologio_utc = p != "Hyper-V";
+            varianti.push(v);
+        }
+        {
+            let mut v = base("emulazione tcg");
+            v.sistema.acceleratore = Acceleratore::Tcg;
+            varianti.push(v);
+        }
+        for g in SchedaGrafica::TUTTE {
+            let mut v = base(&format!("grafica {}", g.etichetta()));
+            v.schermo.scheda = g;
+            v.schermo.monitor = if matches!(g, SchedaGrafica::VirtioGpu | SchedaGrafica::Qxl) { 2 } else { 1 };
+            varianti.push(v);
+        }
+        {
+            let mut v = base("schermo remoto");
+            v.schermo.desktop_remoto = true;
+            v.schermo.porta_remota = "5977".into();
+            varianti.push(v);
+        }
+        for m in ModelloScheda::TUTTI {
+            let mut v = base(&format!("scheda {}", m.breve()));
+            v.rete[0].modello = m;
+            v.rete[0].inoltro_porte.push(InoltroPorta {
+                nome: "ssh".into(),
+                protocollo: "TCP".into(),
+                ip_host: "127.0.0.1".into(),
+                porta_host: 22000 + varianti.len() as u16,
+                ip_ospite: String::new(),
+                porta_ospite: 22,
+            });
+            v.rete[0].cavo_collegato = false;
+            varianti.push(v);
+        }
+        {
+            let mut v = base("reti varie");
+            v.rete[1].abilitata = true;
+            v.rete[1].connessione = Connessione::ReteInterna;
+            v.rete[1].nome = "intnet".into();
+            v.rete[2].abilitata = true;
+            v.rete[2].connessione = Connessione::NonConnessa;
+            v.rete[3].abilitata = true;
+            v.rete[3].connessione = Connessione::Generico;
+            v.rete[3].nome = "socket,listen=127.0.0.1:23999".into();
+            v.sistema.ordine_avvio = vec![(DispositivoAvvio::Rete, true), (DispositivoAvvio::DiscoFisso, true)];
+            varianti.push(v);
+        }
+        for c in ControllerAudio::TUTTI {
+            let mut v = base(&format!("audio {}", c.etichetta()));
+            v.audio.controller = c;
+            v.audio.ingresso = true;
+            varianti.push(v);
+        }
+        {
+            let mut v = base("porte seriali");
+            let modi = [("Non connessa", String::new()), ("File raw", dir.join("com2.txt").to_string_lossy().into_owned()),
+                        ("TCP", "127.0.0.1:23998".to_string()), ("Pipe host", dir.join("com4.sock").to_string_lossy().into_owned())];
+            for (i, (modo, perc)) in modi.into_iter().enumerate() {
+                v.porte_seriali[i].abilitata = true;
+                v.porte_seriali[i].modalita = modo.into();
+                v.porte_seriali[i].percorso = perc;
+                v.porte_seriali[i].connetti_esistente = false;
+            }
+            varianti.push(v);
+        }
+        for (c, punt) in [(ControllerUsb::Ohci, "Mouse PS/2"), (ControllerUsb::Ehci, "Tavoletta USB"), (ControllerUsb::Xhci, "Tavoletta USB multitocco")] {
+            let mut v = base(&format!("usb {}", c.breve()));
+            v.usb.abilitato = true;
+            v.usb.controller = c;
+            v.sistema.puntamento = punt.into();
+            v.usb.filtri.push(FiltroUsb { nome: "assente".into(), attivo: true, id_produttore: "dead".into(), id_prodotto: "beef".into() });
+            varianti.push(v);
+        }
+        {
+            let mut v = base("cartelle e appunti");
+            v.cartelle_condivise.push(CartellaCondivisa {
+                nome: "condivisa".into(),
+                percorso: condivisa.to_string_lossy().into_owned(),
+                sola_lettura: true,
+                montaggio_automatico: true,
+                punto_di_montaggio: String::new(),
+            });
+            v.appunti_condivisi = "Bidirezionale".into();
+            varianti.push(v);
+        }
+        {
+            let mut v = base("windows 11 completa");
+            v = Vm { uuid: v.uuid.clone(), audio: v.audio.clone(), ..Vm::nuova("windows 11", "Windows11_64", 512, 2, true, None, Some(d.clone())) };
+            varianti.push(v);
+        }
+
+        let mut fallite: Vec<String> = Vec::new();
+        for vm in &varianti {
+            let percorso = dir.join(&vm.nome).join(format!("{}.bvm", vm.nome));
+            fs::create_dir_all(percorso.parent().unwrap()).unwrap();
+            match avvia(vm, &percorso, Schermata::Nessuna) {
+                Err(e) => fallite.push(format!("{}: {e}", vm.nome)),
+                Ok((mut s, _avvisi)) => {
+                    let pronto = aspetta_file(&s.qmp, Duration::from_secs(5));
+                    std::thread::sleep(Duration::from_millis(400));
+                    let st = if pronto { stato(&s.qmp) } else { None };
+                    if st.as_deref() != Some("running") {
+                        fallite.push(format!("{}: stato {:?}\n{}", vm.nome, st, coda_registro(&percorso, 6)));
+                    } else {
+                        applica_cavi(&s.qmp, vm);
+                    }
+                    let _ = comando(&s.qmp, "quit", json!({}));
+                    let inizio = Instant::now();
+                    while s.viva() && inizio.elapsed() < Duration::from_secs(10) {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    if s.viva() {
+                        fallite.push(format!("{}: non si chiude con quit", vm.nome));
+                        s.termina();
+                    }
+                    s.chiudi();
+                }
+            }
+        }
+        println!("varianti provate: {}", varianti.len());
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fallite.is_empty(), "varianti non avviate:\n{}", fallite.join("\n\n"));
+    }
+}

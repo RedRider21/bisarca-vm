@@ -6,7 +6,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod config;
+mod esecuzione;
 mod host;
+mod qemu;
 mod so;
 mod supporti;
 mod ui;

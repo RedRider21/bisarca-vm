@@ -28,7 +28,7 @@ quando il programma gira su Linux o su Windows.
 | Scheda solo host | tap senza uscita verso l'esterno | ⚠️ permessi | ⚠️ TAP-Windows |
 | Rete interna | socket multicast fra le VM | ✅ | ✅ |
 | Rete NAT (condivisa fra VM) | da costruire: bridge + dnsmasq | ⚠️ | ⚠️ |
-| Modelli di scheda (PRO/1000, PCnet, virtio…) | `e1000`, `pcnet`, `e1000e`, `rtl8139`, `virtio-net` | ✅ | ✅ |
+| Modelli di scheda (PRO/1000, PCnet, virtio…) | `e1000`, `e1000-82544gc`, `e1000-82545em`, `pcnet`, `virtio-net`, `usb-net`, in più `e1000e`, `rtl8139` (manca solo la 82583V sperimentale) | ✅ | ✅ |
 | **Periferiche** | | | |
 | Audio | PulseAudio/PipeWire/ALSA su Linux, WASAPI/DirectSound su Windows | ✅ | ✅ |
 | Porte seriali (pipe, socket, file, porta reale) | `chardev` di QEMU | ✅ | ✅ |
@@ -60,3 +60,5 @@ quando il programma gira su Linux o su Windows.
   serve una soluzione alternativa.
 
 _Ultimo aggiornamento: 15/12/2026 (Bisarca VM 0.2.0)._
+
+Verifica pratica di ogni impostazione con QEMU vero: [VERIFICA-IMPOSTAZIONI.md](VERIFICA-IMPOSTAZIONI.md).

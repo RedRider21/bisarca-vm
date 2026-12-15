@@ -1,0 +1,183 @@
+# Verifica delle impostazioni della macchina virtuale
+
+Bisarca VM 0.3.0 — controllo voce per voce della finestra **Impostazioni**
+di VirtualBox 7.2 contro quella di Bisarca VM e contro ciò che succede davvero
+in QEMU all'avvio.
+
+## Come è stata fatta la verifica
+
+1. **Presenza delle voci.** L'albero completo delle Impostazioni di
+   VirtualBox 7.2.24 (`riferimenti/vbox72/20-impostazioni-albero-completo.ax.txt`,
+   373 testi: etichette, caselle, voci delle tendine) è stato confrontato in
+   automatico con i sorgenti di Bisarca. Le differenze sono elencate in fondo.
+2. **Funzionamento con QEMU vero.** La prova `tutte_le_impostazioni`
+   (`cargo test -- --ignored`) avvia **38 macchine** con QEMU 7.0 e KVM, ognuna
+   con una combinazione diversa di impostazioni, e controlla via QMP che la
+   macchina sia davvero in esecuzione («running»). Poi la spegne. La prova
+   `avvio_reale` verifica avvio, pausa, ripresa, reset, salvataggio dello
+   stato e ripristino.
+3. **Prova a schermo.** Dalla finestra principale, in uno schermo separato
+   (Xephyr) con configurazione isolata: avvio di una ISO live, finestra di QEMU,
+   Pausa/Riprendi, «Salva lo stato» (file di 1,7 GB), riavvio con ripresa
+   esattamente dal punto salvato, spegnimento ACPI, chiusura e riapertura del
+   gestore con la macchina accesa (ricollegamento automatico).
+
+Legenda: ✅ provata con QEMU vero · ⚙️ applicata a QEMU (senza una prova
+dedicata) · ⚠️ presente nell'interfaccia, all'avvio Bisarca mostra un avviso
+perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
+
+## Generale
+
+| Voce di VirtualBox | Bisarca | In QEMU | Stato |
+|---|---|---|---|
+| Nome, cartella, tipo, sottotipo, versione | sì | `-name` (titolo della finestra) | ✅ rinomina di cartella, file e dischi provata |
+| Avanzate: appunti condivisi | sì | `qemu-vdagent` con appunti (serve spice-vdagent nell'ospite) | ✅ bidirezionale; ⚠️ una sola direzione non si può imporre |
+| Avanzate: trascinamento | sì | — | ⚠️ non ancora disponibile |
+| Descrizione | sì | solo nel file della VM | ✅ |
+| Cifratura dischi (cifrario, password) | sì | — | ⚠️ non ancora disponibile (prevista con LUKS di qemu-img) |
+
+## Sistema
+
+| Voce | Bisarca | In QEMU | Stato |
+|---|---|---|---|
+| Memoria di base | sì | `-m` | ✅ |
+| Ordine di avvio (floppy, ottico, disco, rete) | sì | `bootindex` sui dispositivi; per il floppy sul controller | ✅ (floppy corretto in questa versione) |
+| Chipset PIIX3 / ICH9 | sì | macchina `pc` / `q35` | ✅ entrambi |
+| TPM nessuno / 1.2 / 2.0 | sì | swtpm + `tpm-tis` / `tpm-crb` | ✅ (con 1.2 QEMU a volte non si chiude da solo: Bisarca lo termina dopo 10 s) |
+| Dispositivo di puntamento | sì | `usb-tablet` o mouse PS/2 | ✅ |
+| I/O APIC | sì | sempre attivo | ⚠️ non disattivabile |
+| Orologio in UTC | sì | `-rtc base=utc/localtime` | ✅ |
+| UEFI | sì | OVMF + NVRAM per macchina | ✅ |
+| Secure Boot | sì | OVMF secboot + chiavi Microsoft | ✅ |
+| Ripristina chiavi Secure Boot | sì (nuovo in 0.3.0) | ricrea la NVRAM con le chiavi predefinite | ⚙️ |
+| Processori | sì | `-smp` | ✅ |
+| Limite di esecuzione | sì | — | ⚠️ non supportato da QEMU |
+| PAE/NX | sì | `-cpu …,-nx` se disattivato | ⚙️ |
+| VT-x/AMD-V nidificata | sì | `-cpu host` con/senza `vmx`/`svm` | ✅ |
+| Paravirtualizzazione (Nessuna, Predefinita, Legacy, Minimale, Hyper-V, KVM) | sì | `kvm=off` / estensioni `hv_*` | ✅ tutte |
+| Paginazione nidificata | sì | sempre attiva con KVM | ⚠️ non disattivabile |
+| Accelerazione (KVM, WHPX, emulazione) | sì (voce in più) | `-accel` | ✅ KVM ed emulazione; WHPX da provare su Windows |
+
+## Schermo
+
+| Voce | Bisarca | In QEMU | Stato |
+|---|---|---|---|
+| Memoria video | sì | `vgamem_mb` | ✅ |
+| Numero di monitor | sì | VirtIO GPU `max_outputs` / QXL aggiuntive | ✅ ⚠️ con le altre schede uno solo |
+| Fattore di scala | sì | — | 🔜 finestra della VM (tappa 2) |
+| Scheda grafica: VBoxVGA, VMSVGA, VBoxSVGA | VGA standard, VMSVGA, VirtIO GPU, QXL, Cirrus, Nessuna | `VGA`, `vmware-svga`, `virtio-vga`, `qxl-vga`, `cirrus-vga` | ✅ tutte (VBoxVGA/VBoxSVGA sono schede proprietarie di Oracle: si usano le equivalenti) |
+| Accelerazione 3D | sì | `virtio-vga-gl` + `gl=on` | ✅ su Linux con VirtIO GPU; ⚠️ con le altre schede |
+| Schermo remoto: abilita, porta | sì | `-vnc` (VNC al posto di RDP) | ✅ |
+| Metodo di autenticazione, tempo limite | sì | — | ⚠️ password VNC non ancora disponibile |
+| Connessioni multiple | sì | `share=force-shared` | ✅ |
+| Metodo di sicurezza (RDP, TLS, NEGOTIATE), modalità diretta | no | — | non pertinenti: sono opzioni del protocollo RDP |
+| Registrazione (file, risoluzione, frequenza, qualità, schermi, audio) | in parte (abilita, modalità, cartella) | — | ⚠️ 🔜 non ancora disponibile; le tendine di dettaglio arrivano con la funzione |
+
+## Archiviazione
+
+| Voce | Bisarca | In QEMU | Stato |
+|---|---|---|---|
+| Controller IDE (PIIX3, PIIX4, ICH6) | sì | IDE della macchina | ✅ |
+| Controller SATA (AHCI) | sì | `ich9-ahci` | ✅ |
+| Controller SCSI LsiLogic | sì | `lsi53c895a` | ✅ |
+| Controller SCSI BusLogic | no | QEMU non lo emula | — |
+| LsiLogic SAS | sì (nuovo in 0.3.0) | `mptsas1068` | ✅ |
+| MegaRAID SAS | sì (in più) | `megasas` | ✅ |
+| NVMe | sì | `nvme` | ✅ |
+| virtio-scsi | sì | `virtio-scsi-pci` | ✅ |
+| Floppy (I82078) | sì | `isa-fdc` / `floppy` | ✅ |
+| USB | sì | `usb-storage` | ✅ dischi; ⚠️ lettori ottici USB non ancora |
+| Numero di porte, usa cache I/O dell'host | sì | `cache=writeback` / `none` | ✅ |
+| Disco a stato solido | sì | `rotation_rate=1` | ✅ |
+| Collegabile a caldo | sì | — | ⚠️ non supportato per SATA in QEMU |
+| Live CD/DVD | sì | — | salvata; in QEMU il disco nel lettore resta comunque inserito al riavvio dell'ospite |
+| Lettore ottico dell'host | sì | — | 🔜 |
+| Formati disco | VDI, VMDK, VHD, QCOW2, RAW | `qemu-img` | ✅ creazione provata |
+
+## Audio
+
+| Voce | Bisarca | In QEMU | Stato |
+|---|---|---|---|
+| Abilita audio | sì | `-audiodev` | ✅ |
+| Driver dell'host (Predefinito, PulseAudio, ALSA, OSS, Nullo) | sì | `pa`, `alsa`, `oss`, `none`; `dsound` su Windows | ✅ |
+| Controller (Intel HD Audio, ICH AC97, SoundBlaster 16) | sì | `intel-hda`, `AC97`, `sb16` | ✅ tutti |
+| Uscita / ingresso audio | sì | `hda-duplex` / `hda-output` | ✅ ⚠️ l'uscita non si esclude se l'ingresso è attivo |
+
+## Rete (4 schede)
+
+| Voce | Bisarca | In QEMU | Stato |
+|---|---|---|---|
+| Non connesso | sì | scheda senza rete | ✅ |
+| NAT + inoltro delle porte | sì | `user` + `hostfwd` | ✅ |
+| Rete con NAT | sì | NAT semplice | ⚠️ rete condivisa fra macchine non ancora |
+| Scheda con bridge | sì | `bridge` (serve `qemu-bridge-helper`) | ⚙️ richiede configurazione dell'host |
+| Rete interna | sì | `socket` multicast per nome | ✅ |
+| Scheda solo host | sì | `tap` | ⚙️ richiede configurazione dell'host |
+| Driver generico | sì | specifica QEMU scritta a mano | ✅ |
+| Rete cloud | no | — | non pertinente (servizio Oracle Cloud) |
+| PCnet-PCI II, PCnet-FAST III | sì (FAST III nuovo in 0.3.0) | `pcnet` | ✅ |
+| Intel PRO/1000 MT Desktop | sì | `e1000` | ✅ |
+| Intel PRO/1000 T Server | sì (nuovo) | `e1000-82544gc` (la 82543GC non c'è: stesso driver) | ✅ |
+| Intel PRO/1000 MT Server | sì (nuovo) | `e1000-82545em` | ✅ |
+| Intel 82583V | no | — | QEMU non la emula (in VirtualBox è sperimentale) |
+| Rete paravirtualizzata (virtio-net) | sì | `virtio-net-pci` | ✅ |
+| Ethernet tramite USB (usbnet) | sì (nuovo) | `usb-net` | ✅ |
+| Intel 82574L, Realtek RTL8139 | sì (in più) | `e1000e`, `rtl8139` | ✅ |
+| Indirizzo MAC, cavo collegato | sì | `mac=`, `set_link` via QMP | ✅ |
+| Modalità promiscua | sì | — | salvata ma non applicata: con bridge e tap la decide l'interfaccia dell'host |
+
+## Porte seriali (4)
+
+| Voce | Bisarca | In QEMU | Stato |
+|---|---|---|---|
+| Numero porta (COM1–COM4), IRQ, porta I/O | sì | `isa-serial iobase,irq` | ✅ (porte uguali → errore chiaro) |
+| Non connessa, Pipe host, Dispositivo host, File raw, TCP | sì | `null`, `socket path`, `serial`, `file`, `socket tcp` | ✅ tutte e quattro |
+| Connetti alla pipe/socket esistente | sì | `server=on/off` | ✅ |
+
+## USB
+
+| Voce | Bisarca | In QEMU | Stato |
+|---|---|---|---|
+| Controller 1.1 (OHCI), 2.0 (OHCI+EHCI), 3.0 (xHCI) | sì | `pci-ohci`, `ich9-usb-ehci1` + UHCI, `qemu-xhci` | ✅ tutti |
+| Filtri dispositivi (aggiungi, modifica, rimuovi, sposta) | sì | `usb-host` per produttore/prodotto | ✅ (il collegamento dei dispositivi veri richiede i permessi sull'host) |
+
+## Cartelle condivise
+
+| Voce | Bisarca | In QEMU | Stato |
+|---|---|---|---|
+| Percorso, nome, sola lettura | sì | `virtio-9p` (`mount_tag` = nome) | ✅ |
+| Montaggio automatico, punto di montaggio | sì | — | ⚙️ l'ospite Linux monta con `mount -t 9p`; per Windows serve virtiofs (da fare) |
+
+## Interfaccia utente
+
+| Voce | Bisarca | In QEMU | Stato |
+|---|---|---|---|
+| Barra dei menu e barra di stato (mostra, voci attive) | sì | — | 🔜 finestra della VM (tappa 2): oggi si usa la finestra di QEMU |
+| Barra degli strumenti a schermo intero | sì | — | 🔜 tappa 2 |
+
+## Differenze di testo che restano (non funzioni)
+
+- **Versioni dei sistemi operativi.** VirtualBox elenca 228 tipi (fino a
+  Ubuntu 10.04, OS/2, Solaris, Mac OS X…). Bisarca ne ha 20, i più usati,
+  con le impostazioni consigliate. Gli altri si scelgono come «Altro Linux»,
+  «Altro» ecc. Le macchine funzionano lo stesso: il tipo serve solo per i
+  valori proposti. L'elenco completo arriva insieme all'import dei `.vbox`
+  (tappa 3).
+- **Suggerimenti dei pulsanti** («Aggiungi filtro vuoto», «Sposta filtro in
+  alto», «Commuta il menu …») sono scritti in modo leggermente diverso: da
+  allineare con le traduzioni (tappa 4).
+- **Valori di dettaglio della registrazione** (risoluzioni, frequenza):
+  arrivano con la funzione.
+
+## Cosa resta da fare
+
+Le voci ⚠️ hanno un avviso esplicito all'avvio: nessuna impostazione viene
+ignorata in silenzio. In ordine di utilità:
+
+1. password VNC, registrazione dello schermo;
+2. rete NAT condivisa, bridge e solo host senza configurazione manuale;
+3. cifratura dei dischi, virtiofs per Windows;
+4. lettore ottico dell'host e lettori ottici USB.
+
+Su **Windows** vanno ancora provati: WHPX, audio `dsound`, pipe con nome per
+le porte seriali, assenza di `virtio-9p` (si userà SMB integrato o virtiofs).

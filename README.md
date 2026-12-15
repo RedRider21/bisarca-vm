@@ -14,7 +14,7 @@ VirtualBox è un marchio registrato di Oracle.
 
 ## Stato
 
-Versione **0.2.1**, in sviluppo (tappa 1 di 4).
+Versione **0.3.0**, in sviluppo (tappa 1 di 4).
 
 | Funzione | Stato |
 |---|---|
@@ -23,7 +23,10 @@ Versione **0.2.1**, in sviluppo (tappa 1 di 4).
 | Configurazione su disco (`Bisarca.json` + un file `.bvm` per VM) | ✅ |
 | Finestra Impostazioni: tutte le 10 sezioni, modalità Base/Esperto, ricerca, avvisi, rinomina della VM | ✅ |
 | Procedura "Nuova macchina virtuale": sezioni richiudibili, riconoscimento del sistema dal nome e dalla ISO, installazione non presidiata (dati raccolti), creazione del disco con qemu-img (QCOW2, VDI, VHD, VMDK, RAW) | ✅ |
-| Avvio delle VM con QEMU | in corso |
+| Avvio delle VM con QEMU su Linux: Avvia (normale / senza interfaccia), Pausa, Reset, Spegnimento ACPI, Spegni, Salva lo stato e ripresa, Scarta lo stato; stato aggiornato nell'elenco, ricollegamento alle VM accese alla riapertura, avvisi per le impostazioni che QEMU non permette, errori con il registro `Logs/Bisarca.log` | ✅ |
+| Tutte le impostazioni provate con QEMU vero (38 configurazioni): [VERIFICA-IMPOSTAZIONI.md](VERIFICA-IMPOSTAZIONI.md) | ✅ |
+| Rimuovi / Aggiungi (Apri) una macchina esistente | prossimo passo |
+| Installazione non presidiata (esecuzione) | prossimo passo |
 | Istantanee, supporti, reti, finestra della VM | tappa 2 |
 | Importazione/esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |
 
@@ -33,12 +36,13 @@ Le impostazioni sono le stesse, ma alcune voci corrispondono a funzioni di QEMU:
 
 | Impostazione | In Bisarca VM |
 |---|---|
-| Schede di rete | i modelli emulati da QEMU (Intel PRO/1000 MT Desktop = `e1000`, PCnet-PCI II, e1000e, RTL8139, virtio-net) |
+| Schede di rete | i modelli di VirtualBox emulati da QEMU (PCnet-PCI II e FAST III, Intel PRO/1000 MT Desktop / T Server / MT Server, virtio-net, Ethernet USB) più e1000e e RTL8139 |
 | Scheda grafica | VGA standard, VMSVGA, VirtIO GPU, QXL, Cirrus |
 | Accelerazione 3D | solo con VirtIO GPU su Linux (virgl) |
 | Schermo remoto | server VNC di QEMU (al posto di VRDP) |
 | Sistema → Accelerazione | in più la scelta del motore: automatico, KVM, WHPX, emulazione TCG |
-| Cifratura del disco | LUKS sui dischi QCOW2 |
+| Cifratura del disco | LUKS sui dischi QCOW2 (non ancora attiva) |
+| Finestra della macchina | per ora è la finestra di QEMU; quella identica a VirtualBox arriva in tappa 2 |
 
 Confronto completo funzione per funzione: [CONFRONTO-QEMU-VIRTUALBOX.md](CONFRONTO-QEMU-VIRTUALBOX.md).
 
