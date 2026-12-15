@@ -80,6 +80,18 @@ impl Gestore {
         self.riempi_elenco();
     }
 
+    /// Dopo la creazione di una VM: la mostra selezionata nell'elenco (e passa
+    /// allo strumento Macchine se si era nella Home).
+    fn ricarica_e_seleziona(self: &Rc<Self>, uuid: &str) {
+        self.ricarica();
+        let i = self.vm.borrow().iter().position(|(_, v)| v.uuid == uuid);
+        if let Some(i) = i {
+            let w = self.w();
+            w.elenco.select_row(w.elenco.row_at_index(i as i32).as_ref());
+        }
+        let _ = WidgetExt::activate_action(&self.w().finestra, "win.strumento", Some(&"macchine".to_variant()));
+    }
+
     fn riempi_elenco(&self) {
         let w = self.w();
         let precedente = self.selezionata();
@@ -602,8 +614,17 @@ fn installa_azioni(g: &Rc<Gestore>) {
         let g2 = g.clone();
         semplice("impostazioni", Box::new(move || g2.apri_impostazioni(None)));
     }
+    {
+        let g2 = g.clone();
+        semplice(
+            "nuova",
+            Box::new(move || {
+                let g3 = g2.clone();
+                super::nuova_vm::apri(&g2.finestra(), Rc::new(move |uuid| g3.ricarica_e_seleziona(&uuid)));
+            }),
+        );
+    }
     for (nome, testo) in [
-        ("nuova", "Nuova macchina virtuale"),
         ("apri", "Apri macchina virtuale"),
         ("clona", "Clona"),
         ("sposta", "Sposta"),

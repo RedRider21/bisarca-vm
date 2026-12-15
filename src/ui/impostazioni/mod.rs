@@ -6,7 +6,7 @@
 
 mod altre;
 pub mod archiviazione;
-mod campi;
+pub mod campi;
 mod generale;
 mod periferiche;
 

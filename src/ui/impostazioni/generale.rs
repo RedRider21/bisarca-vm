@@ -2,41 +2,19 @@
 // Copyright (C) 2026 RedRider21
 //! Sezioni "Generale" e "Sistema".
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
 
 use super::campi::*;
 use crate::host;
-use crate::so::{self, FAMIGLIE};
+
 use crate::ui::icone;
 use crate::ui::util::tr;
 use crate::vm::{DispositivoAvvio, Firmware};
 
 const APPUNTI: [&str; 4] = ["Disabilitato", "Da host a guest", "Da guest a host", "Bidirezionale"];
 const CIFRARI: [&str; 3] = ["Lascia inalterato", "AES-XTS256-PLAIN64", "AES-XTS128-PLAIN64"];
-
-fn distribuzioni(famiglia: &str) -> Vec<&'static str> {
-    let mut v: Vec<&'static str> = Vec::new();
-    for t in so::CATALOGO.iter().filter(|t| t.famiglia == famiglia && !t.distribuzione.is_empty()) {
-        if !v.contains(&t.distribuzione) {
-            v.push(t.distribuzione);
-        }
-    }
-    v
-}
-
-fn versioni(famiglia: &str, distribuzione: &str) -> Vec<&'static so::TipoSo> {
-    so::CATALOGO
-        .iter()
-        .filter(|t| t.famiglia == famiglia && (distribuzione.is_empty() || t.distribuzione == distribuzione))
-        .collect()
-}
-
-fn imposta_voci(d: &gtk::DropDown, voci: &[&str]) {
-    d.set_model(Some(&gtk::StringList::new(voci)));
-}
 
 pub fn generale(m: &Modello) -> Sezione {
     let mut esperto: Vec<gtk::Widget> = Vec::new();
@@ -50,92 +28,10 @@ pub fn generale(m: &Modello) -> Sezione {
         nome.connect_changed(move |e| m.borrow_mut().nome = e.text().trim().to_string());
     }
 
-    let tipo = m.borrow().tipo();
-    let fam = tendina_valore(&FAMIGLIE, tipo.famiglia);
-    riga(&g, 1, "S_O", &fam);
-    let distr = gtk::DropDown::from_strings(&[]);
-    distr.set_hexpand(true);
-    riga(&g, 2, "_Distribuzione SO", &distr);
-    let vers = gtk::DropDown::from_strings(&[]);
-    riga(&g, 3, "_Versione SO", &vers);
-    for d in [&fam, &distr, &vers] {
-        d.set_halign(gtk::Align::Fill);
-    }
-    let icona = gtk::Image::new();
-    icona.set_valign(gtk::Align::Start);
-    g.attach(&icona, 2, 1, 1, 2);
-
-    // Riempie distribuzioni e versioni senza far scattare gli aggiornamenti a catena.
-    let blocco = Rc::new(Cell::new(false));
-    let aggiorna_versioni = {
-        let (m, distr, vers, icona, blocco) = (m.clone(), distr.clone(), vers.clone(), icona.clone(), blocco.clone());
-        let fam = fam.clone();
-        Rc::new(move |scegli: Option<&str>| {
-            let famiglia = FAMIGLIE[fam.selected() as usize];
-            let ds = distribuzioni(famiglia);
-            let d = ds.get(distr.selected() as usize).copied().unwrap_or("");
-            let vs = versioni(famiglia, d);
-            blocco.set(true);
-            imposta_voci(&vers, &vs.iter().map(|t| t.descrizione).collect::<Vec<_>>());
-            let i = scegli.and_then(|id| vs.iter().position(|t| t.id == id)).unwrap_or(0);
-            vers.set_selected(i as u32);
-            blocco.set(false);
-            if let Some(t) = vs.get(i) {
-                m.borrow_mut().tipo_so = t.id.to_string();
-                if let Some(tx) = icone::texture(t.icona, 32) {
-                    icona.set_paintable(Some(&tx));
-                    icona.set_pixel_size(32);
-                }
-            }
-        })
-    };
-    let aggiorna_distribuzioni = {
-        let (distr, fam, blocco, av) = (distr.clone(), fam.clone(), blocco.clone(), aggiorna_versioni.clone());
-        Rc::new(move |scegli_distr: Option<&str>, scegli_id: Option<&str>| {
-            let famiglia = FAMIGLIE[fam.selected() as usize];
-            let ds = distribuzioni(famiglia);
-            blocco.set(true);
-            imposta_voci(&distr, &ds);
-            let i = scegli_distr.and_then(|n| ds.iter().position(|d| *d == n)).unwrap_or(0);
-            distr.set_selected(i as u32);
-            distr.set_sensitive(!ds.is_empty());
-            blocco.set(false);
-            av(scegli_id);
-        })
-    };
-    aggiorna_distribuzioni(Some(tipo.distribuzione), Some(tipo.id));
+    let id = m.borrow().tipo_so.clone();
     {
-        let (ad, blocco) = (aggiorna_distribuzioni.clone(), blocco.clone());
-        fam.connect_selected_notify(move |_| {
-            if !blocco.get() {
-                ad(None, None)
-            }
-        });
-    }
-    {
-        let (av, blocco) = (aggiorna_versioni.clone(), blocco.clone());
-        distr.connect_selected_notify(move |_| {
-            if !blocco.get() {
-                av(None)
-            }
-        });
-    }
-    {
-        let (m, fam, distr, blocco, icona) = (m.clone(), fam.clone(), distr.clone(), blocco.clone(), icona.clone());
-        vers.connect_selected_notify(move |v| {
-            if blocco.get() {
-                return;
-            }
-            let famiglia = FAMIGLIE[fam.selected() as usize];
-            let ds = distribuzioni(famiglia);
-            let d = ds.get(distr.selected() as usize).copied().unwrap_or("");
-            if let Some(t) = versioni(famiglia, d).get(v.selected() as usize) {
-                m.borrow_mut().tipo_so = t.id.to_string();
-                if let Some(tx) = icone::texture(t.icona, 32) {
-                    icona.set_paintable(Some(&tx));
-                }
-            }
-        });
+        let m = m.clone();
+        scelta_so(&g, 1, &id, Rc::new(move |t| m.borrow_mut().tipo_so = t.id.to_string()));
     }
     let identita = pagina(&g);
 

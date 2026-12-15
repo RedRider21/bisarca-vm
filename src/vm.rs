@@ -607,6 +607,22 @@ impl Istantanea {
     }
 }
 
+/// Dati dell'installazione non presidiata scelti nella procedura "Nuova macchina
+/// virtuale": usati al primo avvio e poi cancellati (contengono la password).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NonPresidiata {
+    pub iso: String,
+    pub utente: String,
+    pub password: String,
+    pub product_key: String,
+    pub nome_host: String,
+    pub dominio: String,
+    pub in_background: bool,
+    pub strumenti_ospite: bool,
+    pub iso_driver: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Vm {
@@ -632,6 +648,7 @@ pub struct Vm {
     pub cifra_dischi: bool,
     pub cifrario: String,
     pub interfaccia: Interfaccia,
+    pub non_presidiata: Option<NonPresidiata>,
 }
 
 impl Default for Vm {
@@ -661,11 +678,83 @@ impl Default for Vm {
             istantanee: None,
             istantanea_corrente: None,
             stato: StatoVm::Spenta,
+            non_presidiata: None,
         }
     }
 }
 
 impl Vm {
+    /// Nuova VM con le impostazioni consigliate per il sistema scelto, come fa
+    /// VirtualBox (adattate a QEMU: q35 per UEFI/Secure Boot, VGA standard per
+    /// Windows che non ha driver VMSVGA). `iso` va nel lettore ottico, `disco`
+    /// sul primo controller.
+    pub fn nuova(nome: &str, tipo_so: &str, memoria_mb: u32, cpu: u32, efi: bool, iso: Option<String>, disco: Option<String>) -> Vm {
+        let tipo = crate::so::cerca(tipo_so);
+        let windows = tipo.famiglia == "Microsoft Windows";
+        let mut vm = Vm { uuid: gtk::glib::uuid_string_random().to_string(), nome: nome.to_string(), tipo_so: tipo.id.to_string(), ..Default::default() };
+        vm.sistema.memoria_mb = memoria_mb;
+        vm.sistema.cpu = cpu.max(1);
+        if efi {
+            vm.sistema.firmware = Firmware::Efi;
+            vm.sistema.chipset = "ICH9".into();
+        }
+        if tipo.tpm {
+            vm.sistema.tpm = "2.0".into();
+            vm.sistema.secure_boot = efi;
+        }
+        vm.sistema.orologio_utc = !windows;
+        vm.schermo.memoria_video_mb = if windows { 128 } else { 16 };
+        vm.schermo.scheda = if windows { SchedaGrafica::VgaStandard } else { SchedaGrafica::VmwareSvga };
+        vm.usb.abilitato = true;
+        let disco = disco.map(|d| Collegamento {
+            porta: 0,
+            dispositivo: 0,
+            tipo: TipoDispositivo::DiscoFisso,
+            supporto: Some(d),
+            ssd: false,
+            collegabile_a_caldo: false,
+            live_cd: false,
+        });
+        let mut ottico = Collegamento {
+            porta: 1,
+            dispositivo: 0,
+            tipo: TipoDispositivo::LettoreOttico,
+            supporto: iso,
+            ssd: false,
+            collegabile_a_caldo: false,
+            live_cd: false,
+        };
+        let sata = |dispositivi: Vec<Collegamento>, porte: u32| Controller {
+            nome: "SATA".into(),
+            bus: TipoBus::Sata,
+            modello: "AHCI".into(),
+            porte,
+            cache_host: false,
+            dispositivi,
+        };
+        if windows {
+            // Windows: un solo controller SATA, disco sulla porta 0 e lettore sulla 1.
+            let mut d: Vec<Collegamento> = disco.into_iter().collect();
+            d.push(ottico);
+            vm.archiviazione.push(sata(d, 2));
+        } else {
+            // Gli altri: lettore sull'IDE secondario, disco sul SATA (come VirtualBox).
+            ottico.porta = 1;
+            vm.archiviazione.push(Controller {
+                nome: "IDE".into(),
+                bus: TipoBus::Ide,
+                modello: "PIIX4".into(),
+                porte: 2,
+                cache_host: true,
+                dispositivi: vec![ottico],
+            });
+            if let Some(d) = disco {
+                vm.archiviazione.push(sata(vec![d], 1));
+            }
+        }
+        vm
+    }
+
     pub fn tipo(&self) -> &'static crate::so::TipoSo {
         crate::so::cerca(&self.tipo_so)
     }
@@ -719,6 +808,22 @@ mod test {
         // un file con campi mancanti si carica con i valori predefiniti
         let r: Vm = serde_json::from_str(r#"{"nome":"Vecchia"}"#).unwrap();
         assert_eq!(r.sistema.memoria_mb, 2048);
+    }
+
+    #[test]
+    fn nuova_vm_windows_e_linux() {
+        let w = Vm::nuova("W", "Windows11_64", 4096, 2, true, Some("w.iso".into()), Some("w.qcow2".into()));
+        assert_eq!(w.sistema.tpm, "2.0");
+        assert!(w.sistema.secure_boot);
+        assert_eq!(w.sistema.chipset, "ICH9");
+        assert_eq!(w.archiviazione.len(), 1);
+        assert_eq!(w.archiviazione[0].dispositivi.len(), 2);
+        let l = Vm::nuova("U", "Ubuntu_64", 4096, 2, false, None, Some("u.qcow2".into()));
+        assert_eq!(l.archiviazione.len(), 2);
+        assert_eq!(l.archiviazione[0].bus, TipoBus::Ide);
+        assert!(l.sistema.orologio_utc);
+        let senza = Vm::nuova("N", "Ubuntu_64", 1024, 1, false, None, None);
+        assert_eq!(senza.archiviazione.len(), 1);
     }
 
     #[test]

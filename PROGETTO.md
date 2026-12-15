@@ -77,6 +77,27 @@ comprese le schede nascoste.
 - Modalità Base nasconde: Cifratura, Chipset, Puntamento, I/O APIC, Cap CPU, Accelerazione, Monitor,
   Schermo remoto, Registrazione, e le sezioni Porte seriali e Interfaccia utente.
 
+## Procedura Nuova macchina virtuale (0.2.1)
+- `src/ui/nuova_vm.rs`: quattro `Expander` a fisarmonica (uno aperto alla volta), illustrazione
+  originale a sinistra (`procedura-illustrazione`, bisarca su strada), Aiuto | Fine | Annulla.
+- Scelta del SO condivisa con le Impostazioni (`campi::scelta_so`), tipo indovinato dal nome mentre si
+  scrive e dalla ISO (nome file + etichetta di volume ISO 9660, `so::indovina`).
+- Installazione non presidiata: i dati vanno in `Vm.non_presidiata` (usati al primo avvio, poi da
+  cancellare); file .bvm con permessi 600. Driver VirtIO solo per ospiti Windows.
+- `Vm::nuova`: valori consigliati per sistema (Windows: SATA unico, VGA standard, orologio locale;
+  UEFI → q35/ICH9; TPM 2.0 + Secure Boot per Windows 11).
+- Disco creato con `qemu-img create` in un thread (`gio::spawn_blocking`): QCOW2 predefinito, VDI,
+  VHD, VMDK (anche a pezzi da 2 GB), RAW; pre-allocazione.
+
+## Domande dell'utente annotate (15/12/2026)
+- **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
+- **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con
+  possibilità di anticipare l'inglese prima della prima versione pubblica.
+- **Installabile e portatile:** entrambi. Windows: installatore con QEMU + ZIP portatile; Linux: .deb
+  + AppImage. Modalità portatile: file `portable` accanto all'eseguibile → dati nella sua cartella con
+  percorsi relativi (da fare in tappa 3). Limiti: Hyper-V/WHPX, driver TAP, /dev/kvm, USB e bridge
+  richiedono permessi una tantum.
+
 ## Importazione / esportazione (tappa 3, confermata con l'utente il 15/12/2026)
 - Importa .ova/.ovf (VirtualBox, VMware...) con la stessa procedura guidata di VirtualBox.
 - Importazione diretta delle VM VirtualBox esistenti: lettura .vbox + dischi VDI (usati così o convertiti in qcow2).

@@ -7,13 +7,14 @@ dell'hypervisor di Oracle, lavora **QEMU** (con KVM su Linux e WHPX su Windows).
 
 > La bisarca è il camion che trasporta tante macchine insieme. Bisarca VM
 > trasporta le tue macchine virtuali.
+> (In inglese: *Bisarca, Italian for "car carrier": it carries all your virtual machines.*)
 
 Bisarca VM è un progetto indipendente: non è affiliato a Oracle né a VirtualBox.
 VirtualBox è un marchio registrato di Oracle.
 
 ## Stato
 
-Versione **0.2.0**, in sviluppo (tappa 1 di 4).
+Versione **0.2.1**, in sviluppo (tappa 1 di 4).
 
 | Funzione | Stato |
 |---|---|
@@ -21,7 +22,7 @@ Versione **0.2.0**, in sviluppo (tappa 1 di 4).
 | Pagina Home | ✅ |
 | Configurazione su disco (`Bisarca.json` + un file `.bvm` per VM) | ✅ |
 | Finestra Impostazioni: tutte le 10 sezioni, modalità Base/Esperto, ricerca, avvisi, rinomina della VM | ✅ |
-| Procedura "Nuova macchina virtuale" | in corso |
+| Procedura "Nuova macchina virtuale": sezioni richiudibili, riconoscimento del sistema dal nome e dalla ISO, installazione non presidiata (dati raccolti), creazione del disco con qemu-img (QCOW2, VDI, VHD, VMDK, RAW) | ✅ |
 | Avvio delle VM con QEMU | in corso |
 | Istantanee, supporti, reti, finestra della VM | tappa 2 |
 | Importazione/esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |

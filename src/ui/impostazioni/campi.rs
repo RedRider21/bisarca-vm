@@ -3,7 +3,7 @@
 //! Mattoni comuni della finestra Impostazioni: gruppi, righe "etichetta:
 //! campo", tendine, cursori con casella numerica e barra dei valori consigliati.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -246,4 +246,138 @@ pub fn testi_widget(w: &gtk::Widget, out: &mut Vec<String>) {
         testi_widget(&f, out);
         figlio = f.next_sibling();
     }
+}
+
+// ---------------------------------------------------------------------------
+// Scelta del sistema operativo: SO → Distribuzione → Versione + icona.
+// Usata dalle Impostazioni (Generale) e dalla procedura Nuova macchina virtuale.
+
+fn distribuzioni(famiglia: &str) -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = Vec::new();
+    for t in crate::so::CATALOGO.iter().filter(|t| t.famiglia == famiglia && !t.distribuzione.is_empty()) {
+        if !v.contains(&t.distribuzione) {
+            v.push(t.distribuzione);
+        }
+    }
+    v
+}
+
+fn versioni(famiglia: &str, distribuzione: &str) -> Vec<&'static crate::so::TipoSo> {
+    crate::so::CATALOGO
+        .iter()
+        .filter(|t| t.famiglia == famiglia && (distribuzione.is_empty() || t.distribuzione == distribuzione))
+        .collect()
+}
+
+pub struct SceltaSo {
+    /// Seleziona da programma un tipo (es. riconosciuto dal nome della VM).
+    pub imposta: Rc<dyn Fn(&str)>,
+}
+
+/// Mette le tre tendine nelle righe `r`, `r+1`, `r+2` della griglia e l'icona a
+/// destra. `cambio` è chiamata a ogni nuovo tipo scelto (anche da `imposta`).
+pub fn scelta_so(g: &gtk::Grid, r: i32, id: &str, cambio: Rc<dyn Fn(&'static crate::so::TipoSo)>) -> SceltaSo {
+    use crate::so::FAMIGLIE;
+    let fam = tendina(&FAMIGLIE, Some(0));
+    riga(g, r, "S_O", &fam);
+    let distr = gtk::DropDown::from_strings(&[]);
+    distr.set_hexpand(true);
+    riga(g, r + 1, "_Distribuzione SO", &distr);
+    let vers = gtk::DropDown::from_strings(&[]);
+    riga(g, r + 2, "_Versione SO", &vers);
+    for d in [&fam, &distr, &vers] {
+        d.set_halign(gtk::Align::Fill);
+    }
+    let icona = gtk::Image::new();
+    icona.set_pixel_size(32);
+    icona.set_valign(gtk::Align::Start);
+    g.attach(&icona, 2, r, 1, 2);
+
+    let blocco = Rc::new(Cell::new(false));
+    let scelto = {
+        let (icona, cambio) = (icona.clone(), cambio.clone());
+        Rc::new(move |t: &'static crate::so::TipoSo| {
+            if let Some(tx) = crate::ui::icone::texture(t.icona, 32) {
+                icona.set_paintable(Some(&tx));
+            }
+            cambio(t);
+        })
+    };
+    let corrente_famiglia = {
+        let fam = fam.clone();
+        move || FAMIGLIE[(fam.selected() as usize).min(FAMIGLIE.len() - 1)]
+    };
+    let riempi_versioni = {
+        let (distr, vers, blocco, scelto, cf) = (distr.clone(), vers.clone(), blocco.clone(), scelto.clone(), corrente_famiglia.clone());
+        Rc::new(move |scegli: Option<&str>| {
+            let famiglia = cf();
+            let ds = distribuzioni(famiglia);
+            let d = ds.get(distr.selected() as usize).copied().unwrap_or("");
+            let vs = versioni(famiglia, d);
+            blocco.set(true);
+            let voci: Vec<&str> = vs.iter().map(|t| t.descrizione).collect();
+            vers.set_model(Some(&gtk::StringList::new(&voci)));
+            let i = scegli.and_then(|id| vs.iter().position(|t| t.id == id)).unwrap_or(0);
+            vers.set_selected(i as u32);
+            blocco.set(false);
+            if let Some(t) = vs.get(i) {
+                scelto(t);
+            }
+        })
+    };
+    let riempi_distribuzioni = {
+        let (distr, blocco, rv, cf) = (distr.clone(), blocco.clone(), riempi_versioni.clone(), corrente_famiglia.clone());
+        Rc::new(move |scegli_distr: Option<&str>, scegli_id: Option<&str>| {
+            let ds = distribuzioni(cf());
+            blocco.set(true);
+            distr.set_model(Some(&gtk::StringList::new(&ds)));
+            let i = scegli_distr.and_then(|n| ds.iter().position(|d| *d == n)).unwrap_or(0);
+            distr.set_selected(i as u32);
+            distr.set_sensitive(!ds.is_empty());
+            blocco.set(false);
+            rv(scegli_id);
+        })
+    };
+    let imposta: Rc<dyn Fn(&str)> = {
+        let (fam, blocco, rd) = (fam.clone(), blocco.clone(), riempi_distribuzioni.clone());
+        Rc::new(move |id: &str| {
+            let t = crate::so::cerca(id);
+            blocco.set(true);
+            fam.set_selected(FAMIGLIE.iter().position(|f| *f == t.famiglia).unwrap_or(0) as u32);
+            blocco.set(false);
+            rd(Some(t.distribuzione), Some(t.id));
+        })
+    };
+    imposta(id);
+    {
+        let (rd, blocco) = (riempi_distribuzioni.clone(), blocco.clone());
+        fam.connect_selected_notify(move |_| {
+            if !blocco.get() {
+                rd(None, None)
+            }
+        });
+    }
+    {
+        let (rv, blocco) = (riempi_versioni.clone(), blocco.clone());
+        distr.connect_selected_notify(move |_| {
+            if !blocco.get() {
+                rv(None)
+            }
+        });
+    }
+    {
+        let (distr, blocco, scelto, cf) = (distr.clone(), blocco.clone(), scelto.clone(), corrente_famiglia.clone());
+        vers.connect_selected_notify(move |v| {
+            if blocco.get() {
+                return;
+            }
+            let famiglia = cf();
+            let ds = distribuzioni(famiglia);
+            let d = ds.get(distr.selected() as usize).copied().unwrap_or("");
+            if let Some(t) = versioni(famiglia, d).get(v.selected() as usize) {
+                scelto(t);
+            }
+        });
+    }
+    SceltaSo { imposta }
 }

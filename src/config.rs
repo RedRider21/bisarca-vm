@@ -135,6 +135,13 @@ pub fn salva_vm(vm: &Vm, percorso: &Path) -> io::Result<()> {
 fn scrivi_atomico(percorso: &Path, contenuto: &str) -> io::Result<()> {
     let tmp = percorso.with_extension("tmp");
     fs::write(&tmp, contenuto)?;
+    // Solo l'utente legge i file delle VM (possono contenere la password
+    // dell'installazione non presidiata, finché non viene usata).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+    }
     fs::rename(&tmp, percorso)
 }
 

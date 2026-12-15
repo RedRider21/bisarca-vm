@@ -5,6 +5,7 @@
 //! Gli identificativi (`id`) sono gli stessi usati da VirtualBox nei file .vbox
 //! (attributo `OSType`), così l'importazione delle VM esistenti è diretta.
 
+#[derive(Debug, PartialEq)]
 pub struct TipoSo {
     pub id: &'static str,
     /// "Linux", "Microsoft Windows", "BSD", "Altro"
@@ -96,9 +97,82 @@ pub fn cerca(id: &str) -> &'static TipoSo {
         .unwrap_or_else(|| CATALOGO.iter().find(|t| t.id == "Other_64").unwrap())
 }
 
+/// Indovina il sistema da un testo libero: il nome della VM, il nome del file
+/// ISO o la sua etichetta di volume. Come VirtualBox, che sceglie il tipo
+/// mentre si scrive il nome ("Ubuntu" → Ubuntu 64-bit).
+pub fn indovina(testo: &str) -> Option<&'static TipoSo> {
+    let t = testo.to_lowercase().replace(['_', '-', '.'], " ");
+    let ha = |parole: &[&str]| parole.iter().any(|p| t.contains(p));
+    let id = if ha(&["windows 11", "win11", "win 11"]) {
+        "Windows11_64"
+    } else if ha(&["windows 10", "win10", "win 10"]) {
+        "Windows10_64"
+    } else if ha(&["windows 8", "win8", "win 8"]) {
+        "Windows81_64"
+    } else if ha(&["windows 7", "win7", "win 7"]) {
+        "Windows7_64"
+    } else if ha(&["server 2022", "2022 server", "sserver2022"]) {
+        "Windows2022_64"
+    } else if ha(&["server 2019", "2019 server"]) {
+        "Windows2019_64"
+    } else if ha(&["cccoma", "ccsa", "windows", "win server"]) {
+        // etichetta dei DVD Microsoft: non dice la versione, si propone l'ultima
+        "Windows11_64"
+    } else if ha(&["ubuntu", "kubuntu", "xubuntu", "lubuntu", "mint", "pop os", "elementary", "zorin"]) {
+        "Ubuntu_64"
+    } else if ha(&["debian", "kali", "mx linux", "devuan", "parrot"]) {
+        "Debian_64"
+    } else if ha(&["fedora"]) {
+        "Fedora_64"
+    } else if ha(&["arch", "manjaro", "endeavour"]) {
+        "ArchLinux_64"
+    } else if ha(&["opensuse", "suse", "tumbleweed", "leap"]) {
+        "OpenSUSE_64"
+    } else if ha(&["red hat", "redhat", "rhel", "rocky", "alma", "centos", "oracle linux"]) {
+        "RedHat_64"
+    } else if ha(&["gentoo"]) {
+        "Gentoo_64"
+    } else if ha(&["alpine", "nexussec"]) {
+        "Alpine_64"
+    } else if ha(&["freebsd"]) {
+        "FreeBSD_64"
+    } else if ha(&["openbsd"]) {
+        "OpenBSD_64"
+    } else if ha(&["netbsd"]) {
+        "NetBSD_64"
+    } else if ha(&["freedos", "msdos", "ms dos"]) {
+        "DOS"
+    } else if ha(&["linux"]) {
+        "Linux_64"
+    } else {
+        return None;
+    };
+    Some(cerca(id))
+}
+
+/// Sistemi per cui Bisarca VM sa preparare l'installazione non presidiata
+/// (autoinstall/cloud-init per Ubuntu, preseed per Debian, kickstart per Fedora
+/// e Red Hat, autounattend.xml per Windows).
+pub fn supporta_non_presidiata(id: &str) -> bool {
+    matches!(
+        id,
+        "Ubuntu_64" | "Debian_64" | "Fedora_64" | "RedHat_64" | "Windows11_64" | "Windows10_64" | "Windows2022_64" | "Windows2019_64"
+    )
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn riconoscimento_da_nome_e_iso() {
+        assert_eq!(indovina("ubuntu-24.04.1-desktop-amd64.iso").unwrap().id, "Ubuntu_64");
+        assert_eq!(indovina("Win11_24H2_Italian_x64.iso").unwrap().id, "Windows11_64");
+        assert_eq!(indovina("CCCOMA_X64FRE_IT-IT_DV9").unwrap().id, "Windows11_64");
+        assert_eq!(indovina("debian-12.8.0-amd64-netinst.iso").unwrap().id, "Debian_64");
+        assert_eq!(indovina("Fedora-Workstation-Live-x86_64-41").unwrap().id, "Fedora_64");
+        assert_eq!(indovina("Il mio server di casa"), None);
+    }
 
     #[test]
     fn id_unici_e_ricerca() {

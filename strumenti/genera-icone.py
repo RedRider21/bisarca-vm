@@ -344,6 +344,45 @@ def icone():
     I["cerca"] = svg(
         '<circle cx="13" cy="13" r="8" fill="#e8f4ff" stroke="#14508f" stroke-width="2.5"/>'
         '<path d="M19 19 L28 28" stroke="#14508f" stroke-width="4" stroke-linecap="round"/>')
+    # --- procedure guidate: striscia verticale a sinistra (originale) ---
+    I["procedura-illustrazione"] = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="145" height="500" viewBox="0 0 145 500">'
+        '<defs><linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0" stop-color="#dcebf7"/><stop offset="1" stop-color="#f4f1ea"/></linearGradient>'
+        '<linearGradient id="prato" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0" stop-color="#f3d37a"/><stop offset="1" stop-color="#efc65e"/></linearGradient></defs>'
+        '<rect width="145" height="500" fill="url(#cielo)"/>'
+        # sole e nuvole a tratto
+        '<circle cx="104" cy="70" r="20" fill="#f7b84a" opacity=".85"/>'
+        '<g fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity=".9">'
+        '<path d="M14 120 q12 -14 26 -4 q10 -12 24 0 q10 -4 14 4"/>'
+        '<path d="M70 165 q10 -10 20 -2 q8 -9 18 0 q8 -3 11 3"/></g>'
+        # colline
+        '<path d="M0 300 Q40 262 80 286 T145 270 V500 H0 Z" fill="#b9d19a"/>'
+        '<path d="M0 320 Q50 296 100 312 T145 306 V500 H0 Z" fill="#a3c383"/>'
+        # terreno giallo e strada
+        '<rect y="330" width="145" height="170" fill="url(#prato)"/>'
+        '<rect y="352" width="145" height="26" fill="#8d8d8d"/>'
+        '<path d="M6 365 H26 M42 365 H62 M78 365 H98 M114 365 H134" stroke="#f5f5f5" stroke-width="2.5"/>'
+        # bisarca: pianale basso, pianale alto inclinato, cabina
+        '<g transform="translate(6 290)">'
+        '<rect x="4" y="52" width="88" height="5" fill="#34435f"/>'
+        '<path d="M4 30 L92 24" stroke="#34435f" stroke-width="4"/>'
+        '<path d="M9 30 V52 M48 27 V52 M88 24 V52" stroke="#34435f" stroke-width="2.4"/>'
+        '<path d="M92 26 H112 L126 42 V60 H92 Z" fill="#d9534f" stroke="#7a2320" stroke-width="1.5"/>'
+        '<path d="M97 31 H110 L119 42 H97 Z" fill="#dff1ff"/>'
+        # macchine virtuali caricate (scatole colorate)
+        '<g stroke="#14508f" stroke-width="1.4">'
+        '<path d="M12 42 L22 36 L32 42 V52 H12 Z" fill="#5aa9ee"/>'
+        '<path d="M40 42 L50 36 L60 42 V52 H40 Z" fill="#7cc35a"/>'
+        '<path d="M66 42 L76 36 L86 42 V52 H66 Z" fill="#8a55e0"/>'
+        '<path d="M18 22 L28 16 L38 22 V30 H18 Z" fill="#f39a1e"/>'
+        '<path d="M52 20 L62 14 L72 20 V27 H52 Z" fill="#e0402b"/></g>'
+        '<g fill="#2b2b2b"><circle cx="18" cy="62" r="7"/><circle cx="36" cy="62" r="7"/>'
+        '<circle cx="74" cy="62" r="7"/><circle cx="114" cy="62" r="7"/></g>'
+        '<g fill="#c4c4c4"><circle cx="18" cy="62" r="2.5"/><circle cx="36" cy="62" r="2.5"/>'
+        '<circle cx="74" cy="62" r="2.5"/><circle cx="114" cy="62" r="2.5"/></g></g>'
+        '</svg>\n')
     # --- applicazione ---
     I["bisarca"] = svg(
         '<rect x="1" y="1" width="30" height="30" rx="6" fill="url(#g)" stroke="#14508f"/>'

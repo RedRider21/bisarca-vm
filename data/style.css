@@ -358,3 +358,34 @@ window.bisarca dropdown > button,
 window.bisarca entry {
   border-radius: 2px;
 }
+
+/* ---------- procedure guidate (Nuova macchina virtuale) ---------- */
+window.procedura {
+  background-color: #f8f7f5;
+}
+.illustrazione-procedura {
+  background-color: #efc65e;
+}
+expander-widget.sezione-procedura > box > title {
+  background-color: #e8e7e6;
+  padding: 3px 6px;
+}
+expander-widget.sezione-procedura > box > title > expander {
+  min-width: 12px;
+  min-height: 12px;
+  margin-right: 4px;
+}
+.corpo-sezione-procedura {
+  padding: 4px 0 10px 0;
+}
+.riquadro-procedura {
+  border: 1px solid #d6d5d4;
+  padding: 2px;
+}
+.fondo-procedura {
+  background-color: #ebeae9;
+  padding: 8px 10px;
+}
+.fondo-procedura button {
+  min-width: 64px;
+}

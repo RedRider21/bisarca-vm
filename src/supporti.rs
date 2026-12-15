@@ -38,6 +38,72 @@ pub fn qemu_img() -> &'static str {
     }
 }
 
+/// Formati proposti alla creazione di un disco: (etichetta, formato per qemu-img, estensione).
+pub const FORMATI_DISCO: [(&str, &str, &str); 5] = [
+    ("QCOW2 (QEMU Copy-On-Write v2)", "qcow2", "qcow2"),
+    ("VDI (VirtualBox Disk Image)", "vdi", "vdi"),
+    ("VHD (Virtual Hard Disk)", "vpc", "vhd"),
+    ("VMDK (Virtual Machine Disk)", "vmdk", "vmdk"),
+    ("RAW (immagine grezza)", "raw", "img"),
+];
+
+/// Argomenti di `qemu-img create` per un nuovo disco.
+pub fn argomenti_crea(percorso: &Path, formato: &str, byte: u64, prealloca: bool, dividi: bool) -> Vec<String> {
+    let mut a = vec!["create".to_string(), "-q".into(), "-f".into(), formato.into()];
+    let mut opzioni: Vec<String> = Vec::new();
+    if prealloca {
+        opzioni.push(
+            match formato {
+                "qcow2" | "raw" => "preallocation=falloc",
+                "vdi" => "static=on",
+                "vpc" => "subformat=fixed",
+                _ => "subformat=monolithicFlat",
+            }
+            .into(),
+        );
+    } else if formato == "vmdk" && dividi {
+        opzioni.push("subformat=twoGbMaxExtentSparse".into());
+    }
+    if !opzioni.is_empty() {
+        a.push("-o".into());
+        a.push(opzioni.join(","));
+    }
+    a.push(percorso.to_string_lossy().into_owned());
+    a.push(byte.to_string());
+    a
+}
+
+/// Crea un disco virtuale con qemu-img (bloccante: va chiamata fuori dal thread grafico).
+pub fn crea_disco(percorso: &Path, formato: &str, byte: u64, prealloca: bool, dividi: bool) -> Result<(), String> {
+    if let Some(dir) = percorso.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let o = Command::new(qemu_img())
+        .args(argomenti_crea(percorso, formato, byte, prealloca, dividi))
+        .output()
+        .map_err(|e| format!("{} non trovato: {e}", qemu_img()))?;
+    if o.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
+    }
+}
+
+/// Etichetta di volume di un'immagine ISO 9660 (es. "Ubuntu 24.04 LTS amd64"),
+/// letta dal descrittore primario a 32 KiB dall'inizio del file.
+pub fn etichetta_iso(p: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(p).ok()?;
+    f.seek(SeekFrom::Start(0x8000)).ok()?;
+    let mut b = [0u8; 72];
+    f.read_exact(&mut b).ok()?;
+    if b[0] != 1 || &b[1..6] != b"CD001" {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&b[40..72]).trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
 pub fn info(p: &Path) -> InfoSupporto {
     let effettiva = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
     let mut info = InfoSupporto {
@@ -79,6 +145,31 @@ pub fn info(p: &Path) -> InfoSupporto {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn argomenti_qemu_img() {
+        let p = Path::new("/x/d.qcow2");
+        assert_eq!(argomenti_crea(p, "qcow2", 1024, false, false), ["create", "-q", "-f", "qcow2", "/x/d.qcow2", "1024"]);
+        let a = argomenti_crea(p, "vmdk", 1024, false, true);
+        assert!(a.contains(&"subformat=twoGbMaxExtentSparse".to_string()));
+        let a = argomenti_crea(p, "vdi", 1024, true, false);
+        assert!(a.contains(&"static=on".to_string()));
+    }
+
+    #[test]
+    fn etichetta_di_una_iso_finta() {
+        let dir = std::env::temp_dir().join(format!("bisarca-iso-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("prova.iso");
+        let mut dati = vec![0u8; 0x8000 + 2048];
+        dati[0x8000] = 1;
+        dati[0x8001..0x8006].copy_from_slice(b"CD001");
+        let nome = b"Ubuntu 24.04 LTS amd64          ";
+        dati[0x8000 + 40..0x8000 + 72].copy_from_slice(nome);
+        std::fs::write(&p, dati).unwrap();
+        assert_eq!(etichetta_iso(&p).as_deref(), Some("Ubuntu 24.04 LTS amd64"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn estensioni() {
