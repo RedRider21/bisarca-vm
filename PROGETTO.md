@@ -130,11 +130,35 @@ comprese le schede nascoste.
   per il «premi un tasto» del CD.
 - Installazione interrotta (file `Unattended/avviata`): al nuovo avvio si chiede «Avvia senza ripetere» /
   «Ripeti l'installazione» (che cancella il disco).
-- Limiti: Linux con Secure Boot attivo rifiutato (kernel avviato direttamente); Fedora solo ISO con
-  Anaconda (Server/Everything), non le Live; Debian installa «standard + desktop», Fedora/RHEL l'ambiente
-  server; Windows senza product key usa la chiave generica pubblica di Pro (non attiva).
+- Secure Boot (Linux): il kernel avviato da QEMU non è firmato, quindi con Secure Boot si avvia la ISO
+  col suo shim/grub firmati e si sostituisce il grub.cfg, come la ISO ausiliaria di VirtualBox (che
+  ritocca `/isolinux/isolinux.cfg`, `/EFI/BOOT/grub.cfg`, `/boot/grub/grub.cfg`). `src/ritocco.rs`: la
+  ISO non si copia, si crea un qcow2 che ha la ISO come base e contiene solo i file nuovi (in fondo
+  all'immagine) e i record delle cartelle corretti (albero principale e Joliet); scritto con qemu-io.
+  Debian: anche l'initrd col preseed va al posto dell'originale (l'initrd non è coperto dalla firma).
+- Windows: `src/udf.rs` legge i file UDF (le ISO di Windows 10/11 li hanno solo lì): `sources/lang.ini`
+  e l'XML di `sources/install.wim/esd` → la tendina «Edizione SO» con le edizioni della ISO, come
+  VirtualBox. Edizione scelta = `/IMAGE/INDEX`; la chiave solo se data. Autounattend come il modello di
+  VirtualBox (`win_nt6_unattended.xml`): 5 controlli di Windows 11 saltati (CPU, RAM, Secure Boot,
+  spazio, TPM) anche nel sistema installato, primo accesso automatico, niente richiesta sulla rete.
+- Allineato ai modelli di VirtualBox (`/usr/share/virtualbox/UnattendedTemplates`): Debian con
+  `passwd/user-default-groups sudo`, Ubuntu con `apt: fallback: offline-install`.
+- Lingua: dal computer (LC_ALL/LC_MESSAGES/LANG, poi le lingue di glib), es. it_IT → tastiera «it».
+  Debian 13: servono anche layoutcode/modelcode/variantcode, altrimenti col desktop si ferma a chiedere
+  la variante della tastiera (trovato nel collaudo).
+- QEMU Guest Agent: canale `org.qemu.guest_agent.0` sempre presente (socket `qga.sock` nella cartella
+  di esecuzione), `esecuzione::agente()`; l'installazione mette `qemu-guest-agent` nell'ospite.
+- Fedora/RHEL: serve l'albero di installazione Anaconda (`.treeinfo`: ISO Server, Everything, DVD,
+  Rocky, Alma, RHEL); anche VirtualBox riconosce queste ISO dal `.treeinfo`. Le Live non hanno
+  l'installatore Anaconda con kickstart.
 - Prove: test unitari dei file, `installazione_kernel_e_eventi` (kernel vero da una ISO Linux, evento
-  di riavvio), prova a schermo con una finta ISO di Ubuntu. Da fare: collaudo con le ISO vere.
+  di riavvio), prova a schermo con una finta ISO di Ubuntu, `ritocco` (ISO ritoccata riletta anche da
+  isoinfo), `legge_un_disco_udf` (genisoimage -udf).
+- Collaudo con ISO vere: `installazione_reale` (ignorato; `BISARCA_ISO_REALE`, `BISARCA_TIPO`,
+  `BISARCA_EFI`, `BISARCA_SB`, `BISARCA_SCHERMATE`): installa, conclude, riavvia dal disco e interroga
+  il sistema installato col Guest Agent (sistema, nome host, tastiera, lingua, fuso, gruppi).
+  Debian 13.8 netinst (BIOS): installato da solo in 9 minuti, risponde «Debian GNU/Linux 13 (trixie)»,
+  nome host «bisarca-prova».
 
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".

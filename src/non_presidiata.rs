@@ -213,14 +213,7 @@ pub fn debian_preseed(np: &NonPresidiata, loc: &Locale, hash: &str) -> String {
         "# Bisarca VM: installazione non presidiata".to_string(),
         format!("d-i debian-installer/locale string {}.UTF-8", loc.lingua),
         format!("d-i keyboard-configuration/xkb-keymap select {}", loc.tastiera),
-        // anche i codici: senza, il pacchetto keyboard-configuration nel
-        // sistema installato (desktop) chiede di nuovo la variante e si ferma
-        format!("d-i keyboard-configuration/layoutcode string {}", loc.tastiera),
-        "d-i keyboard-configuration/variantcode string".into(),
-        "d-i keyboard-configuration/modelcode string pc105".into(),
-        format!("keyboard-configuration keyboard-configuration/layoutcode string {}", loc.tastiera),
-        "keyboard-configuration keyboard-configuration/variantcode string".into(),
-        "keyboard-configuration keyboard-configuration/modelcode string pc105".into(),
+        "d-i console-setup/ask_detect boolean false".into(),
         format!("d-i console-setup/layoutcode string {}", loc.tastiera),
         "d-i netcfg/choose_interface select auto".into(),
         format!("d-i netcfg/get_hostname string {}", riga(&np.nome_host)),
@@ -230,7 +223,6 @@ pub fn debian_preseed(np: &NonPresidiata, loc: &Locale, hash: &str) -> String {
         "d-i mirror/http/hostname string deb.debian.org".into(),
         "d-i mirror/http/directory string /debian".into(),
         "d-i mirror/http/proxy string".into(),
-        "d-i console-setup/ask_detect boolean false".into(),
         "d-i passwd/root-login boolean false".into(),
         // come VirtualBox: l'utente amministra il sistema con sudo
         "d-i passwd/user-default-groups string sudo".into(),
@@ -536,6 +528,17 @@ fn immagini_da_xml(x: &str) -> Vec<(u32, String)> {
     out
 }
 
+/// grub.cfg che avvia subito l'installatore con le opzioni non presidiate.
+pub fn grub_cfg(kernel: &str, initrd: &str, append: &str) -> String {
+    // in grub la barra rovescia è un carattere speciale: gli argomenti che ne
+    // hanno una (es. LABEL=Fedora\x20...) vanno tra apici
+    let args: Vec<String> = append.split(' ').filter(|a| !a.is_empty()).map(|a| if a.contains('\\') { format!("'{a}'") } else { a.to_string() }).collect();
+    format!(
+        "# Bisarca VM: installazione non presidiata\nset timeout=0\nset default=0\nmenuentry 'Bisarca VM: installazione non presidiata' {{\n    linux /{kernel} {}\n    initrd /{initrd}\n}}\n",
+        args.join(" ")
+    )
+}
+
 // ------------------------------------------------------------ initrd
 
 /// Archivio cpio «newc» (quello degli initramfs di Linux) con alcuni file.
@@ -611,12 +614,13 @@ fn crea_cartella_privata(d: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn copia_da_iso(iso: &mut Iso, candidati: &[&str], dest: &Path) -> Result<(), String> {
+/// Copia il primo dei `candidati` che c'è nella ISO; dice quale.
+fn copia_da_iso(iso: &mut Iso, candidati: &[&str], dest: &Path) -> Result<String, String> {
     for c in candidati {
         if iso.esiste(c) {
             let mut f = fs::File::create(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
             iso.copia(c, &mut f).map_err(|e| format!("{c}: {e}"))?;
-            return Ok(());
+            return Ok(c.to_string());
         }
     }
     Err(format!("nell'immagine manca {}", candidati.join(" / ")))
@@ -638,32 +642,31 @@ pub fn prepara(vm: &Vm, percorso_vm: &Path) -> Result<Preparazione, String> {
         return Err("Manca la password dell'utente.".into());
     }
     let efi = vm.sistema.firmware == Firmware::Efi;
-    if metodo != Metodo::Windows && efi && vm.sistema.secure_boot {
-        return Err("Per l'installazione non presidiata di Linux disattiva Secure Boot (Impostazioni → Sistema): il kernel dell'installatore viene avviato direttamente e il firmware lo rifiuterebbe.".into());
-    }
     let dir = cartella(percorso_vm);
     crea_cartella_privata(&dir)?;
     let loc = Locale::host();
     let hash = cripta::sha512_crypt(&np.password, &cripta::sale_casuale());
     let mut inst = Installazione { no_reboot: metodo != Metodo::Windows, ..Default::default() };
     let errore = |e: String| format!("{e}\n\nL'immagine scelta non sembra un disco di installazione adatto.");
+    // percorsi dentro la ISO di kernel e initrd (per il grub.cfg con Secure Boot)
+    let (mut k_iso, mut i_iso) = (String::new(), String::new());
     match metodo {
         Metodo::Ubuntu => {
             let cd = dir.join("cidata.iso");
             let ud = ubuntu_user_data(np, &loc, &hash);
             let md = ubuntu_meta_data(vm, np);
             iso9660::crea(&cd, "CIDATA", &[("user-data", ud.as_bytes()), ("meta-data", md.as_bytes())]).map_err(|e| e.to_string())?;
-            copia_da_iso(&mut iso, &["casper/vmlinuz", "casper/hwe-vmlinuz"], &dir.join("vmlinuz")).map_err(errore)?;
-            copia_da_iso(&mut iso, &["casper/initrd", "casper/initrd.lz", "casper/initrd.gz", "casper/hwe-initrd"], &dir.join("initrd")).map_err(errore)?;
+            k_iso = copia_da_iso(&mut iso, &["casper/vmlinuz", "casper/hwe-vmlinuz"], &dir.join("vmlinuz")).map_err(errore)?;
+            i_iso = copia_da_iso(&mut iso, &["casper/initrd", "casper/initrd.lz", "casper/initrd.gz", "casper/hwe-initrd"], &dir.join("initrd")).map_err(errore)?;
             inst.kernel = Some(dir.join("vmlinuz"));
             inst.initrd = Some(dir.join("initrd"));
             inst.append = "autoinstall ds=nocloud ---".into();
             inst.cd.push(cd);
         }
         Metodo::Debian => {
-            copia_da_iso(&mut iso, &["install.amd/vmlinuz", "install/vmlinuz"], &dir.join("vmlinuz")).map_err(errore)?;
+            k_iso = copia_da_iso(&mut iso, &["install.amd/vmlinuz", "install/vmlinuz"], &dir.join("vmlinuz")).map_err(errore)?;
             let initrd = dir.join("initrd");
-            copia_da_iso(&mut iso, &["install.amd/initrd.gz", "install/initrd.gz"], &initrd).map_err(errore)?;
+            i_iso = copia_da_iso(&mut iso, &["install.amd/initrd.gz", "install/initrd.gz"], &initrd).map_err(errore)?;
             // preseed.cfg in fondo all'initrd: l'installatore lo legge da solo
             let preseed = debian_preseed(np, &loc, &hash);
             let mut f = fs::OpenOptions::new().append(true).open(&initrd).map_err(|e| e.to_string())?;
@@ -673,7 +676,11 @@ pub fn prepara(vm: &Vm, percorso_vm: &Path) -> Result<Preparazione, String> {
             inst.kernel = Some(dir.join("vmlinuz"));
             inst.initrd = Some(initrd);
             inst.append = format!(
-                "auto=true priority=critical debian-installer/locale={}.UTF-8 keyboard-configuration/xkb-keymap={} netcfg/get_hostname={} netcfg/get_domain={} ---",
+                // niente «auto=true»: rimanda lingua e tastiera a un preseed dalla rete
+                // (auto-install.active=1) e, col preseed già nell'initrd, il passo della
+                // tastiera non parte più → /etc/default/keyboard manca e il sistema
+                // installato chiede la tastiera (verificato su Debian 13.8)
+                "priority=critical debian-installer/locale={}.UTF-8 keyboard-configuration/xkb-keymap={} netcfg/get_hostname={} netcfg/get_domain={} ---",
                 loc.lingua,
                 loc.tastiera,
                 riga(&np.nome_host).replace(' ', ""),
@@ -683,10 +690,10 @@ pub fn prepara(vm: &Vm, percorso_vm: &Path) -> Result<Preparazione, String> {
         Metodo::Kickstart => {
             let cd = dir.join("oemdrv.iso");
             iso9660::crea(&cd, "OEMDRV", &[("ks.cfg", kickstart(np, &loc, &hash).as_bytes())]).map_err(|e| e.to_string())?;
-            copia_da_iso(&mut iso, &["images/pxeboot/vmlinuz", "isolinux/vmlinuz"], &dir.join("vmlinuz")).map_err(|e| {
+            k_iso = copia_da_iso(&mut iso, &["images/pxeboot/vmlinuz", "isolinux/vmlinuz"], &dir.join("vmlinuz")).map_err(|e| {
                 format!("{e}\n\nServe una ISO con l'installatore Anaconda (Fedora Server, Everything, Red Hat, Rocky, Alma): le ISO «Live» non vanno bene.")
             })?;
-            copia_da_iso(&mut iso, &["images/pxeboot/initrd.img", "isolinux/initrd.img"], &dir.join("initrd")).map_err(errore)?;
+            i_iso = copia_da_iso(&mut iso, &["images/pxeboot/initrd.img", "isolinux/initrd.img"], &dir.join("initrd")).map_err(errore)?;
             let etichetta = crate::supporti::etichetta_iso(iso_p).unwrap_or_default().replace(' ', "\\x20");
             inst.kernel = Some(dir.join("vmlinuz"));
             inst.initrd = Some(dir.join("initrd"));
@@ -706,6 +713,34 @@ pub fn prepara(vm: &Vm, percorso_vm: &Path) -> Result<Preparazione, String> {
         inst.cd.push(PathBuf::from(&np.iso_driver));
     }
 
+    if metodo != Metodo::Windows && efi && vm.sistema.secure_boot {
+        // Secure Boot: il firmware accetta solo kernel firmati, quindi niente
+        // avvio diretto di QEMU. Si avvia la ISO col suo shim/grub firmati e si
+        // sostituisce il grub.cfg (come la ISO ausiliaria di VirtualBox); l'initrd
+        // non è controllato dalla firma, quello di Debian (con preseed) va al suo posto.
+        let cfg = grub_cfg(&k_iso, &i_iso, &inst.append);
+        let mut sostituzioni: Vec<(&str, Vec<u8>)> = Vec::new();
+        for c in ["boot/grub/grub.cfg", "boot/grub2/grub.cfg", "EFI/BOOT/grub.cfg", "EFI/boot/grub.cfg"] {
+            if !iso.record_di(c).is_empty() && !sostituzioni.iter().any(|(p, _)| p.eq_ignore_ascii_case(c)) {
+                sostituzioni.push((c, cfg.clone().into_bytes()));
+            }
+        }
+        if sostituzioni.is_empty() {
+            return Err("Nella ISO non c'è un grub.cfg da usare per l'avvio con Secure Boot: disattiva Secure Boot (Impostazioni → Sistema) e riprova.".into());
+        }
+        if metodo == Metodo::Debian {
+            let i = fs::read(dir.join("initrd")).map_err(|e| e.to_string())?;
+            sostituzioni.push((i_iso.as_str(), i));
+        }
+        let ov = dir.join("installazione.qcow2");
+        let rif: Vec<(&str, &[u8])> = sostituzioni.iter().map(|(p, d)| (*p, d.as_slice())).collect();
+        crate::ritocco::crea(iso_p, &ov, &rif)?;
+        let _ = fs::remove_file(dir.join("vmlinuz"));
+        let _ = fs::remove_file(dir.join("initrd"));
+        inst.kernel = None;
+        inst.initrd = None;
+        inst.iso_ritoccata = Some((np.iso.clone(), ov));
+    }
     Ok(Preparazione { metodo, installazione: inst, premi_tasti: metodo == Metodo::Windows && efi, in_background: np.in_background })
 }
 
@@ -778,6 +813,13 @@ mod test {
             assert_eq!(e[1], (6, "Windows 11 Pro".to_string()));
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn grub_per_secure_boot() {
+        let g = grub_cfg("images/pxeboot/vmlinuz", "images/pxeboot/initrd.img", "inst.stage2=hd:LABEL=Fedora\\x20S inst.ks=hd:LABEL=OEMDRV:/ks.cfg");
+        assert!(g.contains("    linux /images/pxeboot/vmlinuz 'inst.stage2=hd:LABEL=Fedora\\x20S' inst.ks=hd:LABEL=OEMDRV:/ks.cfg\n"));
+        assert!(g.contains("    initrd /images/pxeboot/initrd.img\n") && g.contains("set timeout=0"));
     }
 
     #[test]

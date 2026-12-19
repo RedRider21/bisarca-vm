@@ -109,6 +109,9 @@ pub struct Installazione {
     pub cd: Vec<PathBuf>,
     /// Al riavvio dell'ospite QEMU esce: l'installatore di Linux ha finito.
     pub no_reboot: bool,
+    /// Secure Boot: (ISO originale, strato qcow2 col grub.cfg ritoccato) da
+    /// mettere nel lettore al posto della ISO.
+    pub iso_ritoccata: Option<(String, PathBuf)>,
 }
 
 #[derive(Debug, Default)]
@@ -411,8 +414,13 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                     if !Path::new(f).exists() {
                         return Err(format!("Il file «{f}» collegato a {} ({}) non esiste.", c.nome, c.nome_posizione(d.porta, d.dispositivo)));
                     }
-                    let fmt = if ottico { "raw" } else { formato(f) };
-                    spec.push_str(&format!(",file={},format={fmt}", esc(f)));
+                    let ritoccata = avvio.installazione.as_ref().and_then(|i| i.iso_ritoccata.as_ref()).filter(|(o, _)| ottico && o == f);
+                    if let Some((_, ov)) = ritoccata {
+                        spec.push_str(&format!(",file={},format=qcow2", esc(&ov.to_string_lossy())));
+                    } else {
+                        let fmt = if ottico { "raw" } else { formato(f) };
+                        spec.push_str(&format!(",file={},format={fmt}", esc(f)));
+                    }
                     if !ottico {
                         spec.push_str(&format!(",cache={cache}"));
                     }
@@ -625,7 +633,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         if let Some(i) = &inst.initrd {
             arg(&["-initrd", &i.to_string_lossy()]);
         }
-        if !inst.append.is_empty() {
+        if !inst.append.is_empty() && inst.kernel.is_some() {
             arg(&["-append", &inst.append]);
         }
         if inst.no_reboot {
@@ -863,6 +871,7 @@ mod test {
             append: "autoinstall ds=nocloud ---".into(),
             cd: vec!["/v/Unattended/cidata,1.iso".into()],
             no_reboot: true,
+            iso_ritoccata: None,
         });
         a.qmp_eventi = Some("/run/e.sock".into());
         let c = comando(&vm, &Ambiente { kvm: true, windows: false, ovmf: None }, &a).unwrap();
@@ -872,5 +881,18 @@ mod test {
         assert!(ha(&c, ("-drive", "if=none,id=dinst0,file=/v/Unattended/cidata,,1.iso,format=raw,media=cdrom,readonly=on")));
         assert!(ha(&c, ("-device", "ide-cd,drive=dinst0,bus=bisarcainst.0")));
         assert!(ha(&c, ("-qmp", "unix:/run/e.sock,server=on,wait=off")));
+
+        // Secure Boot: nel lettore va lo strato ritoccato al posto della ISO
+        let iso = std::env::temp_dir().join(format!("bisarca-qemu-rit-{}.iso", std::process::id()));
+        std::fs::write(&iso, b"x").unwrap();
+        let iso_s = iso.to_string_lossy().into_owned();
+        let vm = Vm::nuova("u", "Ubuntu_64", 2048, 2, false, Some(iso_s.clone()), None);
+        let mut a = avvio();
+        a.installazione = Some(Installazione { iso_ritoccata: Some((iso_s.clone(), "/v/Unattended/installazione.qcow2".into())), append: "priority=critical ---".into(), no_reboot: true, ..Default::default() });
+        let c = comando(&vm, &Ambiente { kvm: true, windows: false, ovmf: None }, &a).unwrap();
+        assert!(c.argomenti.iter().any(|x| x.contains("file=/v/Unattended/installazione.qcow2,format=qcow2") && x.contains("media=cdrom")));
+        assert!(!c.argomenti.iter().any(|x| x.contains(&format!("file={iso_s}"))));
+        assert!(!c.argomenti.iter().any(|x| x == "-kernel" || x == "-append"));
+        let _ = std::fs::remove_file(&iso);
     }
 }

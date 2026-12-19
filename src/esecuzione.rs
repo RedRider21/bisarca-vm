@@ -462,6 +462,12 @@ pub fn comando(_sock: &Path, _nome: &str, _argomenti: Value) -> Result<Value, St
 /// saluto). `None` se l'agente non risponde (non installato o sistema non partito).
 #[cfg(unix)]
 pub fn agente(sock: &Path, comando: &str) -> Option<Value> {
+    agente_con(sock, comando, json!({}))
+}
+
+/// Come [`agente`], con argomenti.
+#[cfg(unix)]
+pub fn agente_con(sock: &Path, comando: &str, argomenti: Value) -> Option<Value> {
     let s = std::os::unix::net::UnixStream::connect(sock).ok()?;
     s.set_read_timeout(Some(Duration::from_secs(3))).ok();
     let mut w = s.try_clone().ok()?;
@@ -479,7 +485,7 @@ pub fn agente(sock: &Path, comando: &str) -> Option<Value> {
             break;
         }
     }
-    writeln!(w, "{}", json!({"execute": comando})).ok()?;
+    writeln!(w, "{}", json!({"execute": comando, "arguments": argomenti})).ok()?;
     riga.clear();
     r.read_line(&mut riga).ok()?;
     serde_json::from_str::<Value>(&riga).ok()?.get("return").cloned()
@@ -487,6 +493,11 @@ pub fn agente(sock: &Path, comando: &str) -> Option<Value> {
 
 #[cfg(not(unix))]
 pub fn agente(_sock: &Path, _comando: &str) -> Option<Value> {
+    None
+}
+
+#[cfg(not(unix))]
+pub fn agente_con(_sock: &Path, _comando: &str, _argomenti: Value) -> Option<Value> {
     None
 }
 
@@ -891,6 +902,29 @@ mod test {
         assert!(visti.contains(&"SHUTDOWN:guest-reset".to_string()), "eventi: {visti:?}");
     }
 
+    fn decodifica64(t: &str) -> String {
+        let mut bit = 0u32;
+        let mut n = 0;
+        let mut out = Vec::new();
+        for c in t.bytes() {
+            let v = match c {
+                b'A'..=b'Z' => c - b'A',
+                b'a'..=b'z' => c - b'a' + 26,
+                b'0'..=b'9' => c - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => continue,
+            };
+            bit = bit << 6 | v as u32;
+            n += 6;
+            if n >= 8 {
+                n -= 8;
+                out.push((bit >> n) as u8);
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
     /// Installazione VERA con la ISO di una distribuzione, dall'inizio al primo
     /// avvio del sistema installato (che deve rispondere al Guest Agent).
     /// `BISARCA_ISO_REALE=<iso> BISARCA_TIPO=Debian_64 [BISARCA_EFI=1]
@@ -914,6 +948,8 @@ mod test {
         let mut vm = Vm::nuova("reale", &tipo, 4096, 2, efi, Some(iso_s.clone()), Some(disco.to_string_lossy().into_owned()));
         vm.uuid = "00000000-0000-4000-8000-0000000reale".replace("reale", "e0a1e");
         vm.audio.abilitato = false;
+        // BISARCA_SB=1: con Secure Boot (passa dal grub firmato della ISO)
+        vm.sistema.secure_boot = efi && std::env::var("BISARCA_SB").is_ok();
         vm.non_presidiata = Some(NonPresidiata {
             iso: iso_s,
             utente: "prova".into(),
@@ -972,6 +1008,33 @@ mod test {
             std::thread::sleep(Duration::from_secs(3));
         };
         let host = agente(&qga, "guest-get-host-name");
+        // lingua e tastiera del sistema installato (lette dentro l'ospite)
+        let esegui = |prog: &str, args: &[&str]| -> String {
+            let Some(pid) = agente_con(&qga, "guest-exec", json!({"path": prog, "arg": args, "capture-output": true})).and_then(|r| r["pid"].as_i64()) else {
+                return "guest-exec non disponibile".into();
+            };
+            for _ in 0..50 {
+                std::thread::sleep(Duration::from_millis(200));
+                if let Some(r) = agente_con(&qga, "guest-exec-status", json!({"pid": pid})) {
+                    if r["exited"].as_bool() == Some(true) {
+                        return r["out-data"].as_str().map(decodifica64).unwrap_or_default();
+                    }
+                }
+            }
+            String::new()
+        };
+        println!("--- /etc/default/keyboard\n{}", esegui("/bin/cat", &["/etc/default/keyboard"]));
+        println!("--- /etc/default/locale\n{}", esegui("/bin/cat", &["/etc/default/locale"]));
+        println!("--- timedatectl\n{}", esegui("/bin/readlink", &["/etc/localtime"]));
+        println!("--- gruppi\n{}", esegui("/usr/bin/id", &["prova"]));
+        if vm2.sistema.secure_boot {
+            // la variabile EFI «SecureBoot»: 4 byte di attributi + 1 = attivo
+            let sb = esegui("/bin/sh", &["-c", "od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"]);
+            println!("--- SecureBoot (efivars)\n{sb}");
+            assert_eq!(sb.split_whitespace().last(), Some("1"), "Secure Boot non attivo nell'ospite");
+        }
+        // il desktop ha il tempo di comparire
+        std::thread::sleep(Duration::from_secs(90));
         foto(&s, "primo-avvio");
         println!("SISTEMA INSTALLATO: {info}\nnome host: {host:?}");
         let _ = comando(&s.qmp, "quit", json!({}));
