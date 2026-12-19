@@ -460,12 +460,15 @@ pub fn comando(_sock: &Path, _nome: &str, _argomenti: Value) -> Result<Value, St
 
 /// Comando al QEMU Guest Agent dell'ospite (protocollo JSON come QMP, senza
 /// saluto). `None` se l'agente non risponde (non installato o sistema non partito).
+// per ora usato dalle prove; servirà alla finestra della VM (tappa 2: IP, spegnimento)
+#[allow(dead_code)]
 #[cfg(unix)]
 pub fn agente(sock: &Path, comando: &str) -> Option<Value> {
     agente_con(sock, comando, json!({}))
 }
 
 /// Come [`agente`], con argomenti.
+#[allow(dead_code)]
 #[cfg(unix)]
 pub fn agente_con(sock: &Path, comando: &str, argomenti: Value) -> Option<Value> {
     let s = std::os::unix::net::UnixStream::connect(sock).ok()?;
@@ -491,11 +494,13 @@ pub fn agente_con(sock: &Path, comando: &str, argomenti: Value) -> Option<Value>
     serde_json::from_str::<Value>(&riga).ok()?.get("return").cloned()
 }
 
+#[allow(dead_code)]
 #[cfg(not(unix))]
 pub fn agente(_sock: &Path, _comando: &str) -> Option<Value> {
     None
 }
 
+#[allow(dead_code)]
 #[cfg(not(unix))]
 pub fn agente_con(_sock: &Path, _comando: &str, _argomenti: Value) -> Option<Value> {
     None

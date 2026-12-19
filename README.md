@@ -27,6 +27,7 @@ Versione **0.3.1**, in sviluppo (tappa 1 di 4).
 | Tutte le impostazioni provate con QEMU vero (38 configurazioni): [VERIFICA-IMPOSTAZIONI.md](VERIFICA-IMPOSTAZIONI.md) | ✅ |
 | Rimuovi (solo dall'elenco o eliminando tutti i file, con i dischi non usati da altre macchine) e Apri una macchina esistente (`.bvm`) | ✅ |
 | Installazione non presidiata: Ubuntu (autoinstall), Debian (preseed), Fedora / Red Hat (kickstart), Windows 10/11/Server (Autounattend.xml); la macchina parte da sola dopo la procedura, si riavvia dal disco a installazione finita; password solo cifrate nei file di Linux, dati cancellati alla fine | ✅ collaudata con Debian 13.8 (anche con Secure Boot) e Fedora 45 Server; Ubuntu e Windows da collaudare |
+| Finestra Preferenze (cartella predefinita delle macchine, lingua, aggiornamenti…) | da fare |
 | Istantanee, supporti, reti, finestra della VM | tappa 2 |
 | Importazione/esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |
 
@@ -75,3 +76,16 @@ BISARCA_USER_HOME=/tmp/prova-bisarca ./target/release/bisarca
 
 GPL-3.0-or-later. © 2026 RedRider21.
 Le icone sono originali (generate da `strumenti/genera-icone.py`).
+
+## Provarlo sul proprio computer (Linux)
+
+In attesa dei pacchetti (tappa 3):
+
+```sh
+strumenti/installa-locale.sh            # controlla QEMU, qemu-img, qemu-io, swtpm, OVMF e KVM,
+                                        # compila e aggiunge «Bisarca VM» al menu delle applicazioni
+strumenti/installa-locale.sh --rimuovi  # toglie la voce dal menu
+```
+
+Le macchine vanno in `~/Bisarca VMs`, la configurazione in `~/.config/BisarcaVM`. VirtualBox e le sue
+macchine non vengono toccati.

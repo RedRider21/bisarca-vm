@@ -212,6 +212,7 @@ impl Iso {
     }
 
     /// Dimensione di un file.
+    #[allow(dead_code)]
     pub fn dimensione(&mut self, percorso: &str) -> io::Result<u64> {
         if let Some(v) = self.trova_udf(percorso) {
             return Ok(v.lunghezza);
