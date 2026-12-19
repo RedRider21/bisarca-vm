@@ -147,6 +147,54 @@ fn macchina_completo() -> gio::Menu {
     m
 }
 
+/// Menu che si apre col tasto destro su una macchina dell'elenco: stesse voci e
+/// stesso ordine di VirtualBox 7.2 (verificato sul programma originale).
+/// «Esporta in OCI» è spenta come in VirtualBox senza un profilo cloud.
+pub fn contestuale_macchina() -> gio::Menu {
+    let m = gio::Menu::new();
+    let s = gio::Menu::new();
+    voce(&s, "Impostazioni...", "win.impostazioni");
+    voce(&s, "Clona...", "win.clona");
+    voce(&s, "Sposta...", "win.sposta");
+    voce(&s, "Esporta in OCI...", "win.esporta-oci");
+    voce(&s, "Rimuovi...", "win.rimuovi");
+    sottomenu(&s, "Sposta nel gruppo", &[("Nuovo gruppo", "win.nuovo-gruppo")]);
+    m.append_section(None, &s);
+
+    let s = gio::Menu::new();
+    sottomenu(
+        &s,
+        "Avvia",
+        &[
+            ("Avvia con interfaccia", "win.avvia::normale"),
+            ("Avvia senza interfaccia", "win.avvia::senza-interfaccia"),
+            ("Avvia con un'interfaccia sganciabile", "win.avvia::sganciabile"),
+        ],
+    );
+    voce(&s, "Pausa", "win.pausa");
+    voce(&s, "Reset", "win.reset");
+    sottomenu(
+        &s,
+        "Ferma",
+        &[
+            ("Salva lo stato", "win.salva-stato"),
+            ("Spegnimento ACPI", "win.spegnimento-acpi"),
+            ("Spegni", "win.spegni"),
+        ],
+    );
+    m.append_section(None, &s);
+    sezione(&m, &[("Scarta lo stato salvato...", "win.scarta"), ("Aggiorna", "win.aggiorna")]);
+    sezione(
+        &m,
+        &[
+            ("Mostra nel gestore file", "win.mostra-cartella"),
+            ("Crea scorciatoia sul desktop", "win.scorciatoia"),
+        ],
+    );
+    sezione(&m, &[("Ordina", "win.ordina"), ("Cerca", "win.cerca")]);
+    m
+}
+
 fn menu_strumento(strumento: &str) -> (String, gio::Menu) {
     let m = gio::Menu::new();
     let titolo = match strumento {

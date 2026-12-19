@@ -477,6 +477,50 @@ pub fn costruisci(app: &gtk::Application) {
     let elenco = gtk::ListBox::new();
     elenco.add_css_class("elenco-macchine");
     elenco.set_selection_mode(gtk::SelectionMode::Browse);
+    // tasto destro su una macchina: la seleziona e apre il menu della macchina
+    // (sull'area vuota niente, come in VirtualBox)
+    {
+        let clic = gtk::GestureClick::new();
+        clic.set_button(3);
+        let el = elenco.clone();
+        clic.connect_pressed(move |g, _, x, y| {
+            let Some(riga) = el.row_at_y(y as i32) else { return };
+            g.set_state(gtk::EventSequenceState::Claimed);
+            el.select_row(Some(&riga));
+            // agganciato alla finestra (non all'elenco, che può essere basso):
+            // così il menu ha tutto lo spazio della finestra
+            let Some(radice) = el.root() else { return };
+            let radice: gtk::Widget = radice.upcast();
+            let (rx, ry) = el.translate_coordinates(&radice, x, y).unwrap_or((x, y));
+            // sottomenu a cascata come nella barra dei menu (quelli «scorrevoli»
+            // di GTK misurano male l'altezza e tagliano le ultime voci)
+            let pop = gtk::PopoverMenu::from_model_full(&menu::contestuale_macchina(), gtk::PopoverMenuFlags::NESTED);
+            pop.set_parent(&radice);
+            pop.set_has_arrow(false);
+            pop.set_halign(gtk::Align::Start);
+            pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(rx as i32, ry as i32, 1, 1)));
+            // GTK lo apre qualche pixel più corto del contenuto e nasconde
+            // l'ultima voce dietro lo scorrimento: si toglie lo scorrimento
+            fn tutto_alto(w: &gtk::Widget) {
+                if let Some(s) = w.downcast_ref::<gtk::ScrolledWindow>() {
+                    s.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Never);
+                }
+                let mut c = w.first_child();
+                while let Some(f) = c {
+                    tutto_alto(&f);
+                    c = f.next_sibling();
+                }
+            }
+            tutto_alto(pop.upcast_ref());
+            pop.connect_closed(|p| {
+                let p = p.clone();
+                // si stacca dopo che l'azione scelta è partita
+                glib::idle_add_local_once(move || p.unparent());
+            });
+            pop.popup();
+        });
+        elenco.add_controller(clic);
+    }
     let scorri_elenco = gtk::ScrolledWindow::new();
     scorri_elenco.set_hscrollbar_policy(gtk::PolicyType::Never);
     scorri_elenco.add_css_class("contenitore-elenco");
@@ -785,7 +829,9 @@ pub fn installa_azioni_app(app: &gtk::Application) {
         app.add_action(&a);
     }
 
-    // Scorciatoie da tastiera di VirtualBox.
+    // Scorciatoie da tastiera di VirtualBox 7.2 (verificate sul menu Macchina
+    // del programma originale: nel gestore ne hanno solo Nuova, Apri,
+    // Impostazioni, Clona e Cerca).
     for (azione, tasti) in [
         ("app.preferenze", &["<Control>g"][..]),
         ("app.importa", &["<Control>i"]),
@@ -793,14 +839,9 @@ pub fn installa_azioni_app(app: &gtk::Application) {
         ("app.esci", &["<Control>q"]),
         ("app.guida", &["F1"]),
         ("win.nuova", &["<Control>n"]),
-        ("win.apri", &["<Control>o"]),
+        ("win.apri", &["<Control>a"]),
         ("win.impostazioni", &["<Control>s"]),
-        ("win.clona", &["<Control><Shift>o"]),
-        ("win.rimuovi", &["<Control>r"]),
-        ("win.pausa", &["<Control>p"]),
-        ("win.reset", &["<Control>t"]),
-        ("win.scarta", &["<Control>j"]),
-        ("win.aggiorna", &["F5"]),
+        ("win.clona", &["<Control>o"]),
         ("win.cerca", &["<Control>f"]),
     ] {
         app.set_accels_for_action(azione, tasti);
