@@ -67,6 +67,11 @@ comprese le schede nascoste.
   difetti (la regola `debian.*8*32` fa diventare «Debian 32» un Debian 8). Per le ISO si leggono in più
   versione e architettura dal nome del file (VirtualBox le legge dal contenuto). Prima il catalogo era
   scritto a mano con 22 tipi quasi tutti a 64 bit: per questo mancavano i 32 bit.
+- `src/ui/dettagli.rs` scheda Dettagli: titoli = collegamenti alle Impostazioni (azione
+  `win.impostazioni-sezione`); editor rapidi verificati su VirtualBox 7.2 (riquadro «campo + OK» o menu),
+  salvati da `Finestra::modifica_selezionata` come le Impostazioni (solo a macchina spenta, rinomina
+  cartella e file). «Scegli/Crea un'immagine disco…» attende il Gestore supporti (tappa 2). Da fare: la
+  freccia che richiude le sezioni.
 - `src/config.rs` `Bisarca.json` (VM registrate, supporti, cartella macchine) + file `.bvm` JSON per VM;
   `BISARCA_USER_HOME` per una configurazione isolata; scrittura atomica
 - `src/ui/` finestra principale (`finestra.rs`), barra menu dinamica per strumento (`menu.rs`),

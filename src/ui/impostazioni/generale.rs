@@ -127,7 +127,7 @@ pub fn generale(m: &Modello) -> Sezione {
 }
 
 /// Elenco "Ordine dispositivi di avvio" con caselle e frecce su/giù.
-fn ordine_avvio(m: &Modello) -> gtk::Box {
+pub fn ordine_avvio(m: &Modello) -> gtk::Box {
     let contenitore = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let lista = gtk::ListBox::new();
     lista.add_css_class("lista-avvio");

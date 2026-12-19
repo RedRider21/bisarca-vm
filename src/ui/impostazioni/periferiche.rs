@@ -199,7 +199,7 @@ pub fn schermo(m: &Modello) -> Sezione {
 
 /// Driver audio dell'host disponibili sul sistema operativo in uso
 /// (corrispondono ai backend `-audiodev` di QEMU).
-fn driver_audio() -> Vec<&'static str> {
+pub fn driver_audio() -> Vec<&'static str> {
     if cfg!(windows) {
         vec!["Predefinito", "Windows DirectSound", "Audio Null"]
     } else {

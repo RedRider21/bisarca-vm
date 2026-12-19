@@ -35,6 +35,7 @@ Versione **0.3.1**, in sviluppo (tappa 1 di 4).
 
 | Funzione | Stato |
 |---|---|
+| Scheda Dettagli come VirtualBox: i titoli delle sezioni aprono le Impostazioni su quella sezione; un clic su Nome, Sistema operativo, Memoria di base, Ordine di avvio, Scheda grafica, Driver e Controller audio, Controller USB e sui lettori ottici/floppy apre il riquadro o il menu per cambiarli al volo (le sezioni non si possono ancora richiudere) | ✅ |
 | Finestra principale: strumenti, elenco macchine, scheda Dettagli, menu, menu col tasto destro sulle macchine e scorciatoie da tastiera come VirtualBox 7.2 | ✅ |
 | Tipi di sistema operativo: tutti i 228 di VirtualBox 7.2 (196 su un computer x86, 32 e 64 bit; gli ARM solo su un computer ARM), con gli stessi valori consigliati e la stessa scelta automatica dal nome | ✅ |
 | Pagina Home | ✅ |

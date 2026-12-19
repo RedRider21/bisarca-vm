@@ -389,3 +389,12 @@ expander-widget.sezione-procedura > box > title > expander {
 .fondo-procedura button {
   min-width: 64px;
 }
+
+/* titoli delle sezioni nei Dettagli: collegamenti alle Impostazioni */
+window.bisarca label.collegamento-sezione:hover {
+  text-decoration: underline;
+  color: #1f5fbf;
+}
+window.bisarca label.valore-modificabile:hover {
+  color: #1f5fbf;
+}

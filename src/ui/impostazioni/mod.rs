@@ -7,8 +7,8 @@
 mod altre;
 pub mod archiviazione;
 pub mod campi;
-mod generale;
-mod periferiche;
+pub mod generale;
+pub mod periferiche;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;

@@ -230,6 +230,41 @@ impl Gestore {
         );
     }
 
+    /// Cambia la macchina selezionata da un editor rapido dei Dettagli: come le
+    /// Impostazioni, solo a macchina spenta; il nome nuovo rinomina anche
+    /// cartella e file.
+    fn modifica_selezionata(self: &Rc<Self>, f: Box<dyn FnOnce(&mut Vm, &mut Globale)>) {
+        let Some(i) = self.selezionata() else { return };
+        let Some((percorso, attuale)) = self.vm.borrow().get(i).cloned() else { return };
+        if !matches!(attuale.stato, StatoVm::Spenta | StatoVm::Interrotta) {
+            self.messaggio(
+                gtk::MessageType::Info,
+                "Le impostazioni si possono modificare solo con la macchina spenta.\n\nSpegni la macchina oppure, se ha uno stato salvato, scartalo.",
+            );
+            return;
+        }
+        let mut vm = match crate::config::carica_vm(&percorso) {
+            Ok(vm) => vm,
+            Err(e) => {
+                self.messaggio(gtk::MessageType::Error, &format!("{} ({e})", percorso.display()));
+                return;
+            }
+        };
+        let vecchio = vm.nome.clone();
+        let mut g = Globale::carica();
+        f(&mut vm, &mut g);
+        let esito = crate::config::rinomina_vm(&mut g, &percorso, &mut vm, &vecchio)
+            .and_then(|nuovo| crate::config::salva_vm(&vm, &nuovo))
+            .and_then(|_| g.salva());
+        if let Err(e) = esito {
+            self.messaggio(
+                gtk::MessageType::Error,
+                &format!("{}\n\n{e}", tr("Impossibile salvare le impostazioni della macchina virtuale.")),
+            );
+        }
+        self.ricarica();
+    }
+
     fn mostra_cartella_vm(&self) {
         let Some(i) = self.selezionata() else { return };
         let vms = self.vm.borrow();
@@ -717,6 +752,23 @@ fn installa_azioni(g: &Rc<Gestore>) {
         let g = g.clone();
         semplice(nome, Box::new(move || super::util::non_disponibile(Some(&g.finestra()), &tr(testo))));
     }
+
+    // editor rapidi dei Dettagli: la modifica si salva come dalle Impostazioni
+    {
+        let g = g.clone();
+        dettagli::imposta_modifica(Rc::new(move |f| g.modifica_selezionata(f)));
+    }
+
+    // clic sul titolo di una sezione nei Dettagli
+    let sezione = gio::SimpleAction::new("impostazioni-sezione", Some(glib::VariantTy::STRING));
+    {
+        let g = g.clone();
+        sezione.connect_activate(move |_, p| {
+            let id = p.and_then(|v| v.get::<String>()).unwrap_or_default();
+            g.apri_impostazioni(Some(&id));
+        });
+    }
+    win.add_action(&sezione);
 
     let avvia = gio::SimpleAction::new("avvia", Some(glib::VariantTy::STRING));
     {
