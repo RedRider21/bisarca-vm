@@ -103,6 +103,11 @@ comprese le schede nascoste.
 - Finestra principale: un controllo ogni secondo aggiorna lo stato (anche pausa dalla finestra di QEMU);
   le Impostazioni si aprono solo a macchina spenta. «Avvio sganciabile» = senza interfaccia finché non
   c'è la finestra della VM (tappa 2).
+- Rimuovi / Apri (`config::rimuovi_dall_elenco`, `elimina_vm`, `aggiungi_vm`): «Elimina tutti i file»
+  cancella file .bvm, stato, NVRAM, tpm/, Logs/ e i dischi fissi non usati da altre VM registrate (non
+  le ISO); la cartella solo se resta vuota. Apri rifiuta UUID o nome già presenti. Rimuovi solo a
+  macchina ferma, come VirtualBox.
+- Configurazione di prova: `riferimenti/strumenti/demo-config.py <cartella>` (3 VM con dischi qcow2).
 - Prove con QEMU vero: `cargo test -- --ignored` (`avvio_reale`, `tutte_le_impostazioni` = 38 varianti).
   Esito voce per voce in `VERIFICA-IMPOSTAZIONI.md`.
 

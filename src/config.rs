@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::vm::Vm;
+use crate::vm::{TipoDispositivo, Vm};
 
 pub const FILE_GLOBALE: &str = "Bisarca.json";
 pub const ESTENSIONE_VM: &str = "bvm";
@@ -193,6 +193,85 @@ pub fn rinomina_vm(glob: &mut Globale, percorso: &Path, vm: &mut Vm, vecchio_nom
     Ok(nuovo)
 }
 
+/// «Rimuovi solo»: toglie la VM dall'elenco, i file restano dove sono.
+pub fn rimuovi_dall_elenco(glob: &mut Globale, uuid: &str) {
+    glob.macchine.retain(|m| m.uuid != uuid);
+}
+
+/// Dischi fissi collegati alla VM.
+fn dischi_di(vm: &Vm) -> Vec<PathBuf> {
+    vm.archiviazione
+        .iter()
+        .flat_map(|c| c.dispositivi.iter())
+        .filter(|d| d.tipo == TipoDispositivo::DiscoFisso)
+        .filter_map(|d| d.supporto.as_ref().map(PathBuf::from))
+        .collect()
+}
+
+/// «Elimina tutti i file», come VirtualBox: toglie la VM dall'elenco e
+/// cancella il suo file, lo stato salvato, la NVRAM, il TPM, i registri e i
+/// dischi fissi che nessun'altra macchina registrata usa. Le immagini ISO e
+/// floppy restano. Cancella la cartella solo se alla fine è vuota (dentro
+/// possono esserci file dell'utente). Restituisce i file che non è riuscita a
+/// cancellare.
+pub fn elimina_vm(glob: &mut Globale, percorso: &Path, vm: &Vm) -> Vec<(PathBuf, String)> {
+    rimuovi_dall_elenco(glob, &vm.uuid);
+    let usati_da_altre: Vec<PathBuf> = glob.carica_macchine().iter().flat_map(|(_, v)| dischi_di(v)).collect();
+    let mut errori = Vec::new();
+    let mut cancella = |f: &Path| {
+        let r = if f.is_dir() { fs::remove_dir_all(f) } else { fs::remove_file(f) };
+        if let Err(e) = r {
+            if e.kind() != io::ErrorKind::NotFound {
+                errori.push((f.to_path_buf(), e.to_string()));
+            }
+        }
+    };
+    for d in dischi_di(vm) {
+        if usati_da_altre.contains(&d) {
+            continue;
+        }
+        cancella(&d);
+        glob.supporti.retain(|s| s.percorso != d);
+    }
+    let dir = percorso.parent().unwrap_or(Path::new(".")).to_path_buf();
+    for f in [
+        crate::esecuzione::file_stato(percorso),
+        crate::esecuzione::file_stato(percorso).with_extension("stato.tmp"),
+        crate::esecuzione::file_nvram(percorso),
+        dir.join("tpm"),
+        dir.join("Logs"),
+        percorso.with_extension("tmp"),
+        percorso.to_path_buf(),
+    ] {
+        cancella(&f);
+    }
+    // solo se vuota
+    let _ = fs::remove_dir(&dir);
+    errori
+}
+
+/// «Aggiungi» (Macchina → Aggiungi / Apri): registra una VM esistente su disco.
+pub fn aggiungi_vm(glob: &mut Globale, percorso: &Path) -> Result<Vm, String> {
+    let vm = carica_vm(percorso).map_err(|e| format!("Impossibile leggere il file della macchina virtuale {}.\n\n{e}", percorso.display()))?;
+    if let Some(m) = glob.macchine.iter().find(|m| m.uuid == vm.uuid) {
+        if m.percorso == percorso {
+            return Err(format!("La macchina virtuale «{}» è già nell'elenco.", vm.nome));
+        }
+        return Err(format!(
+            "Impossibile aggiungere la macchina virtuale «{}» da {} perché ne esiste già una con lo stesso UUID ({}), registrata da {}.",
+            vm.nome,
+            percorso.display(),
+            vm.uuid,
+            m.percorso.display()
+        ));
+    }
+    if let Some((_, altra)) = glob.carica_macchine().iter().find(|(_, v)| v.nome == vm.nome) {
+        return Err(format!("Impossibile aggiungere la macchina virtuale: esiste già una macchina chiamata «{}».", altra.nome));
+    }
+    glob.registra(&vm, percorso);
+    Ok(vm)
+}
+
 /// Percorso predefinito del file di una nuova VM.
 pub fn percorso_nuova_vm(cartella_macchine: &Path, nome: &str) -> PathBuf {
     cartella_macchine.join(nome).join(format!("{nome}.{ESTENSIONE_VM}"))
@@ -254,6 +333,85 @@ mod test {
         assert_eq!(g.macchine[0].percorso, nuovo);
         let d = vm.archiviazione[0].dispositivi[0].supporto.clone().unwrap();
         assert!(d.contains("Nuova"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn vm_con_disco(uuid: &str, nome: &str, disco: &Path) -> Vm {
+        let mut vm = Vm { uuid: uuid.into(), nome: nome.into(), ..Default::default() };
+        vm.archiviazione.push(crate::vm::Controller {
+            nome: "SATA".into(),
+            bus: crate::vm::TipoBus::Sata,
+            modello: "AHCI".into(),
+            porte: 1,
+            cache_host: false,
+            dispositivi: vec![crate::vm::Collegamento {
+                porta: 0,
+                dispositivo: 0,
+                tipo: crate::vm::TipoDispositivo::DiscoFisso,
+                supporto: Some(disco.to_string_lossy().into_owned()),
+                ssd: false,
+                collegabile_a_caldo: false,
+                live_cd: false,
+            }],
+        });
+        vm
+    }
+
+    #[test]
+    fn rimuovi_elimina_e_aggiungi() {
+        let dir = std::env::temp_dir().join(format!("bisarca-rim-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut g = Globale { cartella_macchine: dir.clone(), ..Default::default() };
+        // A ha un disco suo e uno condiviso con B
+        let pa = percorso_nuova_vm(&dir, "A");
+        let pb = percorso_nuova_vm(&dir, "B");
+        let suo = dir.join("A").join("a.qcow2");
+        let comune = dir.join("comune.qcow2");
+        let mut a = vm_con_disco("ua", "A", &suo);
+        let mut c = a.archiviazione[0].dispositivi[0].clone();
+        c.porta = 1;
+        c.supporto = Some(comune.to_string_lossy().into_owned());
+        a.archiviazione[0].dispositivi.push(c);
+        let b = vm_con_disco("ub", "B", &comune);
+        salva_vm(&a, &pa).unwrap();
+        salva_vm(&b, &pb).unwrap();
+        fs::write(&suo, b"x").unwrap();
+        fs::write(&comune, b"x").unwrap();
+        fs::write(crate::esecuzione::file_nvram(&pa), b"x").unwrap();
+        fs::create_dir_all(dir.join("A").join("Logs")).unwrap();
+        g.registra(&a, &pa);
+        g.registra(&b, &pb);
+
+        // «Rimuovi solo» e poi di nuovo «Aggiungi»
+        rimuovi_dall_elenco(&mut g, "ua");
+        assert_eq!(g.macchine.len(), 1);
+        assert!(pa.exists());
+        assert_eq!(aggiungi_vm(&mut g, &pa).unwrap().nome, "A");
+        assert!(aggiungi_vm(&mut g, &pa).unwrap_err().contains("già nell'elenco"));
+        // una copia del file (stesso UUID) in un altro posto
+        let gemella = dir.join("gemella.bvm");
+        fs::copy(&pa, &gemella).unwrap();
+        assert!(aggiungi_vm(&mut g, &gemella).unwrap_err().contains("stesso UUID"));
+        fs::remove_file(&gemella).unwrap();
+        // stesso nome con un altro uuid: rifiutata
+        let copia = dir.join("copia.bvm");
+        salva_vm(&Vm { uuid: "ux".into(), nome: "B".into(), ..Default::default() }, &copia).unwrap();
+        assert!(aggiungi_vm(&mut g, &copia).unwrap_err().contains("chiamata «B»"));
+        fs::remove_file(&copia).unwrap();
+
+        // «Elimina tutti i file»: il disco condiviso con B resta
+        let errori = elimina_vm(&mut g, &pa, &a);
+        assert!(errori.is_empty(), "{errori:?}");
+        assert!(!suo.exists() && !pa.exists() && !dir.join("A").exists());
+        assert!(comune.exists());
+        assert_eq!(g.macchine.len(), 1);
+
+        // un file dell'utente nella cartella la salva dalla cancellazione
+        fs::write(dir.join("B").join("appunti.txt"), b"mio").unwrap();
+        elimina_vm(&mut g, &pb, &b);
+        assert!(!comune.exists());
+        assert!(dir.join("B").join("appunti.txt").exists());
+        assert!(g.macchine.is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -129,7 +129,9 @@ impl Gestore {
                 w.contenuto_dettagli.append(&dettagli::costruisci(vm, &self.glob.borrow()));
                 let ferma = matches!(vm.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata);
                 let in_corso = matches!(vm.stato, StatoVm::InEsecuzione | StatoVm::InPausa);
-                self.abilita(&["impostazioni", "clona", "sposta", "rimuovi", "mostra-cartella", "scorciatoia", "aggiorna"], true);
+                self.abilita(&["impostazioni", "clona", "sposta", "mostra-cartella", "scorciatoia", "aggiorna"], true);
+                // come VirtualBox: una macchina accesa non si può rimuovere
+                self.abilita(&["rimuovi"], ferma);
                 self.abilita(&["scarta"], vm.stato == StatoVm::Salvata);
                 self.abilita(&["avvia-normale", "avvia"], ferma);
                 self.abilita(&["pausa", "reset", "salva-stato", "spegnimento-acpi", "spegni"], in_corso);
@@ -651,10 +653,8 @@ fn installa_azioni(g: &Rc<Gestore>) {
         );
     }
     for (nome, testo) in [
-        ("apri", "Apri macchina virtuale"),
         ("clona", "Clona"),
         ("sposta", "Sposta"),
-        ("rimuovi", "Rimuovi"),
         ("nuovo-gruppo", "Sposta nel gruppo"),
         ("scorciatoia", "Crea scorciatoia sul desktop"),
         ("ordina", "Ordina"),
@@ -682,6 +682,14 @@ fn installa_azioni(g: &Rc<Gestore>) {
     {
         let g = g.clone();
         semplice("pausa", Box::new(move || g.pausa()));
+    }
+    {
+        let g = g.clone();
+        semplice("rimuovi", Box::new(move || g.rimuovi()));
+    }
+    {
+        let g = g.clone();
+        semplice("apri", Box::new(move || g.apri()));
     }
     {
         let g = g.clone();
@@ -1023,6 +1031,116 @@ impl Gestore {
             }
         });
         d.present();
+    }
+}
+
+// ------------------------------------------------------------- rimuovi / apri
+
+thread_local! {
+    /// Il selettore di file nativo va tenuto in vita finché è aperto.
+    static SELETTORE: RefCell<Option<gtk::FileChooserNative>> = const { RefCell::new(None) };
+}
+
+impl Gestore {
+    /// Macchina → Rimuovi: stesso dialogo di VirtualBox 7.2.
+    fn rimuovi(self: &Rc<Self>) {
+        let Some((percorso, vm)) = self.selezionata_vm() else { return };
+        if !matches!(vm.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata) || self.sessioni.borrow().contains_key(&vm.uuid) {
+            return;
+        }
+        let d = gtk::MessageDialog::new(
+            Some(&self.finestra()),
+            gtk::DialogFlags::MODAL,
+            gtk::MessageType::Question,
+            gtk::ButtonsType::None,
+            "",
+        );
+        d.set_markup(&format!(
+            "{}\n\n<b>{}</b>\n\n{}",
+            glib::markup_escape_text(&tr("Stai per rimuovere la seguente macchina virtuale dall'elenco delle macchine:")),
+            glib::markup_escape_text(&vm.nome),
+            glib::markup_escape_text(&tr("Vuoi eliminare anche dal disco i file che contengono la macchina virtuale? In questo modo saranno eliminati anche i file dei suoi dischi fissi virtuali, se non sono usati da un'altra macchina."))
+        ));
+        d.add_button(&tr("Elimina tutti i file"), gtk::ResponseType::Other(1));
+        d.add_button(&tr("Rimuovi solo"), gtk::ResponseType::Other(2));
+        d.add_button(&tr("Annulla"), gtk::ResponseType::Cancel);
+        d.set_default_response(gtk::ResponseType::Cancel);
+        let g = self.clone();
+        d.connect_response(move |d, r| {
+            d.close();
+            let mut glob = Globale::carica();
+            let errori = match r {
+                gtk::ResponseType::Other(1) => config::elimina_vm(&mut glob, &percorso, &vm),
+                gtk::ResponseType::Other(2) => {
+                    config::rimuovi_dall_elenco(&mut glob, &vm.uuid);
+                    Vec::new()
+                }
+                _ => return,
+            };
+            if let Err(e) = glob.salva() {
+                g.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile salvare l'elenco delle macchine.")));
+            }
+            g.ricarica();
+            if !errori.is_empty() {
+                let elenco: Vec<String> = errori.iter().map(|(f, e)| format!("{}: {e}", f.display())).collect();
+                g.messaggio(gtk::MessageType::Warning, &format!("{}\n\n{}", tr("Alcuni file non sono stati eliminati:"), elenco.join("\n")));
+            }
+        });
+        d.present();
+    }
+
+    /// Macchina → Apri (Aggiungi): registra una macchina che esiste già su disco.
+    fn apri(self: &Rc<Self>) {
+        let d = gtk::FileChooserNative::new(
+            Some(&tr("Seleziona un file di macchina virtuale")),
+            Some(&self.finestra()),
+            gtk::FileChooserAction::Open,
+            Some(&tr("_Apri")),
+            Some(&tr("_Annulla")),
+        );
+        let filtro = gtk::FileFilter::new();
+        filtro.set_name(Some(&tr("File di macchine virtuali (*.bvm)")));
+        filtro.add_pattern("*.bvm");
+        d.add_filter(&filtro);
+        let cartella = self.glob.borrow().cartella_macchine.clone();
+        if cartella.is_dir() {
+            let _ = d.set_current_folder(Some(&gio::File::for_path(&cartella)));
+        }
+        let g = self.clone();
+        d.connect_response(move |d, r| {
+            let scelto = if r == gtk::ResponseType::Accept { d.file().and_then(|f| f.path()) } else { None };
+            SELETTORE.with(|s| s.borrow_mut().take());
+            let Some(percorso) = scelto else { return };
+            let mut glob = Globale::carica();
+            match config::aggiungi_vm(&mut glob, &percorso) {
+                Err(e) => g.messaggio(gtk::MessageType::Error, &e),
+                Ok(vm) => {
+                    // i suoi dischi e immagini entrano nel gestore dei supporti
+                    for c in &vm.archiviazione {
+                        for f in c.dispositivi.iter().filter_map(|d| d.supporto.as_ref()) {
+                            let p = Path::new(f);
+                            if p.exists() && glob.supporto(f).is_none() {
+                                let info = crate::supporti::info(p);
+                                glob.supporti.push(config::Supporto {
+                                    uuid: glib::uuid_string_random().to_string(),
+                                    percorso: p.to_path_buf(),
+                                    formato: info.formato,
+                                    tipo: "Normale".into(),
+                                    dimensione_virtuale: info.dimensione_virtuale,
+                                    genitore: None,
+                                });
+                            }
+                        }
+                    }
+                    match glob.salva() {
+                        Ok(()) => g.ricarica_e_seleziona(&vm.uuid),
+                        Err(e) => g.messaggio(gtk::MessageType::Error, &e.to_string()),
+                    }
+                }
+            }
+        });
+        d.show();
+        SELETTORE.with(|s| *s.borrow_mut() = Some(d));
     }
 }
 
