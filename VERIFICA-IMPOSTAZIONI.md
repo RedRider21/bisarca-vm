@@ -65,7 +65,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Memoria video | sì | `vgamem_mb` | ✅ |
 | Numero di monitor | sì | VirtIO GPU `max_outputs` / QXL aggiuntive | ✅ ⚠️ con le altre schede uno solo |
 | Fattore di scala | sì | — | 🔜 finestra della VM (tappa 2) |
-| Scheda grafica: VBoxVGA, VMSVGA, VBoxSVGA | VGA standard, VMSVGA, VirtIO GPU, QXL, Cirrus, Nessuna | `VGA`, `vmware-svga`, `virtio-vga`, `qxl-vga`, `cirrus-vga` | ✅ tutte (VBoxVGA/VBoxSVGA sono schede proprietarie di Oracle: si usano le equivalenti) |
+| Scheda grafica: VBoxVGA, VMSVGA, VBoxSVGA | VGA standard, VMSVGA, VirtIO GPU, QXL, Cirrus, Nessuna | `VGA`, `virtio-vga` (anche per VMSVGA), `qxl-vga`, `cirrus-vga` | ✅ tutte (VBoxVGA/VBoxSVGA sono schede proprietarie di Oracle: si usano le equivalenti). VMSVGA non usa più `vmware-svga`: col driver vmwgfx dei kernel recenti lo schermo resta fermo (verificato con Fedora 45, kernel 7.3: nessun framebuffer); `virtio-vga` ha 3D e più monitor come la VMSVGA di VirtualBox |
 | Accelerazione 3D | sì | `virtio-vga-gl` + `gl=on` | ✅ su Linux con VirtIO GPU; ⚠️ con le altre schede |
 | Schermo remoto: abilita, porta | sì | `-vnc` (VNC al posto di RDP) | ✅ |
 | Metodo di autenticazione, tempo limite | sì | — | ⚠️ password VNC non ancora disponibile |

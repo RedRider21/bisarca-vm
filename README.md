@@ -26,7 +26,7 @@ Versione **0.3.1**, in sviluppo (tappa 1 di 4).
 | Avvio delle VM con QEMU su Linux: Avvia (normale / senza interfaccia), Pausa, Reset, Spegnimento ACPI, Spegni, Salva lo stato e ripresa, Scarta lo stato; stato aggiornato nell'elenco, ricollegamento alle VM accese alla riapertura, avvisi per le impostazioni che QEMU non permette, errori con il registro `Logs/Bisarca.log` | ✅ |
 | Tutte le impostazioni provate con QEMU vero (38 configurazioni): [VERIFICA-IMPOSTAZIONI.md](VERIFICA-IMPOSTAZIONI.md) | ✅ |
 | Rimuovi (solo dall'elenco o eliminando tutti i file, con i dischi non usati da altre macchine) e Apri una macchina esistente (`.bvm`) | ✅ |
-| Installazione non presidiata: Ubuntu (autoinstall), Debian (preseed), Fedora / Red Hat (kickstart), Windows 10/11/Server (Autounattend.xml); la macchina parte da sola dopo la procedura, si riavvia dal disco a installazione finita; password solo cifrate nei file di Linux, dati cancellati alla fine | ✅ (collaudo con le ISO vere da fare) |
+| Installazione non presidiata: Ubuntu (autoinstall), Debian (preseed), Fedora / Red Hat (kickstart), Windows 10/11/Server (Autounattend.xml); la macchina parte da sola dopo la procedura, si riavvia dal disco a installazione finita; password solo cifrate nei file di Linux, dati cancellati alla fine | ✅ collaudata con Debian 13.8 (anche con Secure Boot) e Fedora 45 Server; Ubuntu e Windows da collaudare |
 | Istantanee, supporti, reti, finestra della VM | tappa 2 |
 | Importazione/esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |
 

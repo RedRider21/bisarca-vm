@@ -35,7 +35,7 @@ quando il programma gira su Linux o su Windows.
 | USB dal computer alla VM e filtri | `usb-host` (libusb) / usbredir | ✅ permessi | ⚠️ driver WinUSB |
 | Cartelle condivise | virtiofs / 9p / SMB | ✅ | ⚠️ solo condivisione di rete Windows |
 | **Schermo e integrazione** | | | |
-| Schede grafiche (VMSVGA, VGA, VirtIO…) | `vmware-svga`, `std`, `virtio-gpu`, `qxl`, `cirrus` | ✅ | ✅ |
+| Schede grafiche (VMSVGA, VGA, VirtIO…) | `virtio-vga` (anche per VMSVGA: la `vmware-svga` di QEMU si blocca coi kernel recenti), `std`, `qxl`, `cirrus` | ✅ | ✅ |
 | Accelerazione 3D | virgl (solo con VirtIO GPU) | ✅ | ❌ |
 | Appunti, trascinamento, ridimensionamento automatico | SPICE + spice-vdagent | ✅ | ⚠️ da verificare |
 | Guest Additions | virtio-win, qemu-guest-agent, spice-guest-tools | ✅ | ✅ |
@@ -43,7 +43,7 @@ quando il programma gira su Linux o su Windows.
 | Registrazione video della VM | da costruire, catturando lo schermo con ffmpeg | ⚠️ | ⚠️ |
 | Avvio senza interfaccia / sganciabile | `-display none` e ricollegamento via VNC/SPICE | ✅ | ✅ |
 | Gestore file del sistema ospite | qemu-guest-agent (comandi `guest-file-*`) | ⚠️ parziale | ⚠️ parziale |
-| Installazione non presidiata | CD di risposta generato da Bisarca (cloud-init autoinstall, preseed nell'initrd, kickstart, Autounattend.xml) + kernel della ISO avviato direttamente | ✅ (fatta in 0.3.1, collaudo con ISO vere da fare) | ✅ |
+| Installazione non presidiata | CD di risposta generato da Bisarca (cloud-init autoinstall, preseed nell'initrd, kickstart, Autounattend.xml) + kernel della ISO avviato direttamente; con Secure Boot il grub firmato della ISO con grub.cfg ritoccato (come la ISO ausiliaria di VirtualBox) | ✅ collaudata con ISO vere: Debian 13.8 (BIOS e UEFI+Secure Boot), Fedora 45 Server; Ubuntu e Windows da collaudare | ✅ |
 | **Import / export e strumenti** | | | |
 | Importa/esporta OVA-OVF | lettore OVF nostro + `qemu-img` | ✅ | ✅ |
 | **Importa le VM VirtualBox (.vbox)** | lettura dell'XML + dischi VDI | ✅ | ✅ |

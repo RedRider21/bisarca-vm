@@ -278,8 +278,11 @@ pub fn kickstart(np: &NonPresidiata, loc: &Locale, hash: &str) -> String {
         "autopart".into(),
         "bootloader".into(),
         "firstboot --disable".into(),
+        // Red Hat, Rocky, Alma chiedono di accettare la licenza
+        "eula --agreed".into(),
         "reboot".into(),
-        "%packages".into(),
+        // come VirtualBox: i pacchetti che una distribuzione non ha non fermano l'installazione
+        "%packages --ignoremissing".into(),
         "@^server-product-environment".into(),
     ];
     if np.strumenti_ospite {

@@ -300,9 +300,9 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
 
     // ---------------- Schermo ----------------
     let sc = &vm.schermo;
-    let tre_d = sc.accelerazione_3d && sc.scheda == SchedaGrafica::VirtioGpu && !amb.windows;
+    let tre_d = sc.accelerazione_3d && matches!(sc.scheda, SchedaGrafica::VirtioGpu | SchedaGrafica::VmwareSvga) && !amb.windows;
     if sc.accelerazione_3d && !tre_d {
-        avvisi.push("L'accelerazione 3D è disponibile solo con la scheda VirtIO GPU su Linux.".into());
+        avvisi.push("L'accelerazione 3D è disponibile solo con le schede VMSVGA e VirtIO GPU su Linux.".into());
     }
     match avvio.schermata {
         Schermata::Finestra => arg(&["-display", if tre_d { "gtk,gl=on" } else { "gtk" }]),
@@ -312,9 +312,12 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     match sc.scheda {
         SchedaGrafica::Nessuna => {}
         SchedaGrafica::VgaStandard => arg(&["-device", &format!("VGA,vgamem_mb={}", memoria_video(sc.memoria_video_mb, 256))]),
-        SchedaGrafica::VmwareSvga => arg(&["-device", &format!("vmware-svga,vgamem_mb={}", memoria_video(sc.memoria_video_mb, 256))]),
         SchedaGrafica::Cirrus => arg(&["-device", &format!("cirrus-vga,vgamem_mb={}", memoria_video(sc.memoria_video_mb, 16).max(4))]),
-        SchedaGrafica::VirtioGpu => {
+        // VMSVGA: la «vmware-svga» di QEMU è incompleta e il driver vmwgfx dei
+        // kernel Linux recenti la blocca (schermo fermo, nessun framebuffer:
+        // verificato con Fedora 45, kernel 7.3). Si usa la scheda che QEMU
+        // raccomanda, con 3D e più monitor come la VMSVGA di VirtualBox.
+        SchedaGrafica::VirtioGpu | SchedaGrafica::VmwareSvga => {
             let dev = if tre_d { "virtio-vga-gl" } else { "virtio-vga" };
             arg(&["-device", &format!("{dev},max_outputs={monitor}")]);
         }
@@ -325,7 +328,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             }
         }
     }
-    if monitor > 1 && !matches!(sc.scheda, SchedaGrafica::VirtioGpu | SchedaGrafica::Qxl) {
+    if monitor > 1 && !matches!(sc.scheda, SchedaGrafica::VirtioGpu | SchedaGrafica::VmwareSvga | SchedaGrafica::Qxl) {
         avvisi.push(format!("Più monitor richiedono la scheda VirtIO GPU o QXL: con {} ne viene usato uno.", sc.scheda.etichetta()));
     }
     if sc.desktop_remoto {

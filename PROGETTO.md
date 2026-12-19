@@ -157,8 +157,13 @@ comprese le schede nascoste.
 - Collaudo con ISO vere: `installazione_reale` (ignorato; `BISARCA_ISO_REALE`, `BISARCA_TIPO`,
   `BISARCA_EFI`, `BISARCA_SB`, `BISARCA_SCHERMATE`): installa, conclude, riavvia dal disco e interroga
   il sistema installato col Guest Agent (sistema, nome host, tastiera, lingua, fuso, gruppi).
-  Debian 13.8 netinst (BIOS): installato da solo in 9 minuti, risponde «Debian GNU/Linux 13 (trixie)»,
-  nome host «bisarca-prova».
+  Debian 13.8 netinst: installato da solo con BIOS (9 min) e con UEFI + Secure Boot attivo (7 min,
+  variabile SecureBoot = 1 nell'ospite); tastiera it, it_IT.UTF-8, Europe/Rome, utente nel gruppo sudo,
+  GNOME avviato. Fedora 45 Server netinst: installato dalla procedura «Nuova» del gestore (BIOS),
+  accesso con utente e password, it_IT.UTF-8, tastiera it, Europe/Rome, gruppo wheel; ISO tolta dal
+  lettore a fine installazione.
+- Trovato nel collaudo: con VMSVGA = `vmware-svga` lo schermo di Fedora 45 (kernel 7.3) restava fermo
+  (vmwgfx caricato, nessun framebuffer); ora VMSVGA usa `virtio-vga`.
 
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
