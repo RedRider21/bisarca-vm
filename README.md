@@ -12,6 +12,23 @@ dell'hypervisor di Oracle, lavora **QEMU** (con KVM su Linux e WHPX su Windows).
 Bisarca VM è un progetto indipendente: non è affiliato a Oracle né a VirtualBox.
 VirtualBox è un marchio registrato di Oracle.
 
+## Schermate
+
+| Gestore | Menu col tasto destro |
+|---|---|
+| ![Finestra principale](docs/schermate/gestore.png) | ![Menu della macchina](docs/schermate/menu-tasto-destro.png) |
+| **Nuova macchina virtuale** | **Impostazioni** |
+| ![Procedura Nuova macchina virtuale](docs/schermate/nuova-macchina.png) | ![Finestra Impostazioni](docs/schermate/impostazioni.png) |
+
+Schermate prese con macchine di prova.
+
+## Repository
+
+Il repository principale è [RedRider21/bisarca-vm](https://github.com/RedRider21/bisarca-vm):
+segnalazioni, proposte e versioni si gestiscono lì.
+[thecloners21/bisarca-vm](https://github.com/thecloners21/bisarca-vm) è una copia che si
+aggiorna da sola a ogni modifica.
+
 ## Stato
 
 Versione **0.3.1**, in sviluppo (tappa 1 di 4).

@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 RedRider21
+# A ogni modifica copia tutto il repository (rami ed etichette) nella copia
+# thecloners21/bisarca-vm. Serve il segreto THECLONERS21_TOKEN: un token di
+# thecloners21 con permesso di scrittura sul contenuto di quel repository.
+name: Copia su thecloners21
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  copia:
+    runs-on: ubuntu-latest
+    if: github.repository == 'RedRider21/bisarca-vm'
+    steps:
+      - name: Copia del repository
+        env:
+          TOKEN: ${{ secrets.THECLONERS21_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "Segreto THECLONERS21_TOKEN non ancora impostato: copia saltata."
+            exit 0
+          fi
+          git clone --mirror "https://github.com/${GITHUB_REPOSITORY}.git" sorgente
+          cd sorgente
+          git push --mirror "https://x-access-token:${TOKEN}@github.com/thecloners21/bisarca-vm.git"
