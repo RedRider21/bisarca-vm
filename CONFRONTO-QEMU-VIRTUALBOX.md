@@ -43,7 +43,7 @@ quando il programma gira su Linux o su Windows.
 | Registrazione video della VM | da costruire, catturando lo schermo con ffmpeg | ⚠️ | ⚠️ |
 | Avvio senza interfaccia / sganciabile | `-display none` e ricollegamento via VNC/SPICE | ✅ | ✅ |
 | Gestore file del sistema ospite | qemu-guest-agent (comandi `guest-file-*`) | ⚠️ parziale | ⚠️ parziale |
-| Installazione non presidiata | ISO generata con cloud-init / autounattend.xml | ✅ | ✅ |
+| Installazione non presidiata | CD di risposta generato da Bisarca (cloud-init autoinstall, preseed nell'initrd, kickstart, Autounattend.xml) + kernel della ISO avviato direttamente | ✅ (fatta in 0.3.1, collaudo con ISO vere da fare) | ✅ |
 | **Import / export e strumenti** | | | |
 | Importa/esporta OVA-OVF | lettore OVF nostro + `qemu-img` | ✅ | ✅ |
 | **Importa le VM VirtualBox (.vbox)** | lettura dell'XML + dischi VDI | ✅ | ✅ |

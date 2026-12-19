@@ -6,8 +6,11 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod config;
+mod cripta;
 mod esecuzione;
 mod host;
+mod iso9660;
+mod non_presidiata;
 mod qemu;
 mod so;
 mod supporti;

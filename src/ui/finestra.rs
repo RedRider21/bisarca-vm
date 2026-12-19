@@ -648,7 +648,17 @@ fn installa_azioni(g: &Rc<Gestore>) {
             "nuova",
             Box::new(move || {
                 let g3 = g2.clone();
-                super::nuova_vm::apri(&g2.finestra(), Rc::new(move |uuid| g3.ricarica_e_seleziona(&uuid)));
+                super::nuova_vm::apri(
+                    &g2.finestra(),
+                    Rc::new(move |uuid| {
+                        g3.ricarica_e_seleziona(&uuid);
+                        // come VirtualBox: con l'installazione non presidiata la macchina parte subito
+                        let da_installare = g3.vm.borrow().iter().find(|(_, v)| v.uuid == uuid).filter(|(_, v)| v.non_presidiata.is_some()).map(|(p, _)| p.clone());
+                        if let Some(p) = da_installare {
+                            g3.avvia_vm(&p, Schermata::Finestra, false);
+                        }
+                    }),
+                );
             }),
         );
     }
@@ -839,11 +849,49 @@ impl Gestore {
 
     fn avvia_selezionata(self: &Rc<Self>, schermata: Schermata) {
         let Some((percorso, _)) = self.selezionata_vm() else { return };
+        self.avvia_vm(&percorso, schermata, true);
+    }
+
+    /// Avvia la VM del file `percorso`. `chiedi` = domandare se ripetere
+    /// un'installazione non presidiata rimasta a metà.
+    fn avvia_vm(self: &Rc<Self>, percorso: &Path, schermata: Schermata, chiedi: bool) {
+        let percorso = percorso.to_path_buf();
         let vm = match config::carica_vm(&percorso) {
             Ok(v) => v,
             Err(e) => return self.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", percorso.display())),
         };
         if self.sessioni.borrow().contains_key(&vm.uuid) {
+            return;
+        }
+        if chiedi && vm.non_presidiata.is_some() && vm.stato != StatoVm::Salvata && crate::non_presidiata::gia_avviata(&percorso) {
+            let d = gtk::MessageDialog::new(Some(&self.finestra()), gtk::DialogFlags::MODAL, gtk::MessageType::Question, gtk::ButtonsType::None, "");
+            d.set_markup(&format!(
+                "{} <b>{}</b> {}\n\n{}",
+                glib::markup_escape_text(&tr("L'installazione non presidiata di")),
+                glib::markup_escape_text(&vm.nome),
+                glib::markup_escape_text(&tr("era già partita ma non risulta conclusa.")),
+                glib::markup_escape_text(&tr("Se la ripeti, il disco della macchina viene cancellato e il sistema reinstallato da capo. Se il sistema è già installato, avvia la macchina senza ripeterla."))
+            ));
+            d.add_button(&tr("Annulla"), gtk::ResponseType::Cancel);
+            d.add_button(&tr("Avvia senza ripetere"), gtk::ResponseType::Other(1));
+            d.add_button(&tr("Ripeti l'installazione"), gtk::ResponseType::Other(2));
+            d.set_default_response(gtk::ResponseType::Other(1));
+            let g = self.clone();
+            d.connect_response(move |d, r| {
+                d.close();
+                match r {
+                    gtk::ResponseType::Other(1) => {
+                        if let Err(e) = crate::non_presidiata::concludi(&percorso) {
+                            return g.messaggio(gtk::MessageType::Error, &e);
+                        }
+                        g.ricarica();
+                        g.avvia_vm(&percorso, schermata, false);
+                    }
+                    gtk::ResponseType::Other(2) => g.avvia_vm(&percorso, schermata, false),
+                    _ => {}
+                }
+            });
+            d.present();
             return;
         }
         let ripristino = vm.stato == StatoVm::Salvata && esecuzione::file_stato(&percorso).exists();
@@ -883,7 +931,7 @@ impl Gestore {
     }
 
     /// Ogni secondo: aggiorna lo stato delle VM in esecuzione.
-    fn controlla_sessioni(&self) {
+    fn controlla_sessioni(self: &Rc<Self>) {
         let uuid: Vec<String> = self.sessioni.borrow().keys().cloned().collect();
         for u in uuid {
             let mut sessioni = self.sessioni.borrow_mut();
@@ -891,6 +939,13 @@ impl Gestore {
             let percorso = s.percorso_vm.clone();
             if s.viva() {
                 let qmp = s.qmp.clone();
+                // Windows ha copiato sul disco i file e il file di risposta: al
+                // primo riavvio l'installazione non ha più bisogno di noi
+                let riavviata = s.eventi.lock().map(|e| e.iter().any(|x| x == "RESET:guest-reset")).unwrap_or(false);
+                if s.installazione == Some(crate::non_presidiata::Metodo::Windows) && riavviata {
+                    s.installazione = None;
+                    let _ = crate::non_presidiata::concludi(&percorso);
+                }
                 drop(sessioni);
                 if s_stato_pronto(&qmp) {
                     match esecuzione::stato(&qmp).as_deref() {
@@ -903,6 +958,10 @@ impl Gestore {
             }
             // QEMU è uscito
             let codice = s.uscita();
+            // Linux: con -no-reboot il riavvio finale dell'installatore chiude QEMU
+            let installata = s.installazione.is_some_and(|m| m != crate::non_presidiata::Metodo::Windows)
+                && s.eventi.lock().map(|e| e.iter().any(|x| x == "SHUTDOWN:guest-reset")).unwrap_or(false);
+            let schermata_prima = s.schermata;
             let breve = s.avviata.elapsed() < std::time::Duration::from_secs(15);
             let salvata = s.salvataggio && esecuzione::file_stato(&percorso).exists();
             s.chiudi();
@@ -916,6 +975,17 @@ impl Gestore {
                 StatoVm::Spenta
             };
             self.imposta_stato(&percorso, finale);
+            if installata {
+                match crate::non_presidiata::concludi(&percorso) {
+                    Ok(_) => {
+                        self.ricarica();
+                        // riparte dal disco con il sistema appena installato
+                        self.avvia_vm(&percorso, schermata_prima, false);
+                    }
+                    Err(e) => self.messaggio(gtk::MessageType::Error, &e),
+                }
+                continue;
+            }
             if finale == StatoVm::Interrotta && breve {
                 let coda = esecuzione::coda_registro(&percorso, 8);
                 self.messaggio(

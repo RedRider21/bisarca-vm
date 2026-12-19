@@ -11,10 +11,12 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use crate::non_presidiata::{self, Metodo};
 use crate::qemu::{self, Ambiente, Avvio, Schermata};
 use crate::vm::{Firmware, Vm};
 
@@ -79,6 +81,11 @@ pub struct Sessione {
     pub avviata: Instant,
     /// Lo spegnimento in corso è un "Salva lo stato": a processo finito la VM è "Salvata".
     pub salvataggio: bool,
+    /// Installazione non presidiata in corso.
+    pub installazione: Option<Metodo>,
+    /// Eventi dell'ospite letti dal secondo socket QMP, es. "RESET:guest-reset".
+    pub eventi: Arc<Mutex<Vec<String>>>,
+    pub schermata: Schermata,
 }
 
 impl Sessione {
@@ -140,6 +147,12 @@ pub fn ricollega(vm: &Vm, percorso_vm: &Path) -> Option<Sessione> {
     if !processo_vivo(pid) || !cmd.contains("bisarca-vm") {
         return None;
     }
+    // Installazione in corso: ci si rimette in ascolto degli eventi
+    let eventi = Arc::new(Mutex::new(Vec::new()));
+    let installazione = fs::read_to_string(run.join("installazione")).ok().and_then(|m| metodo_da_nome(m.trim()));
+    if installazione.is_some() {
+        ascolta_eventi(run.join("eventi.sock"), eventi.clone());
+    }
     Some(Sessione {
         uuid: vm.uuid.clone(),
         pid,
@@ -149,7 +162,70 @@ pub fn ricollega(vm: &Vm, percorso_vm: &Path) -> Option<Sessione> {
         tpm: None,
         avviata: Instant::now() - Duration::from_secs(60),
         salvataggio: false,
+        installazione,
+        eventi,
+        schermata: Schermata::Finestra,
     })
+}
+
+fn metodo_da_nome(n: &str) -> Option<Metodo> {
+    [Metodo::Ubuntu, Metodo::Debian, Metodo::Kickstart, Metodo::Windows].into_iter().find(|m| format!("{m:?}") == n)
+}
+
+/// Legge in un thread gli eventi QMP dal socket dedicato e conserva i riavvii
+/// e gli spegnimenti dell'ospite ("RESET:guest-reset", "SHUTDOWN:guest-shutdown"...).
+#[cfg(unix)]
+fn ascolta_eventi(sock: PathBuf, eventi: Arc<Mutex<Vec<String>>>) {
+    std::thread::spawn(move || {
+        let inizio = Instant::now();
+        let s = loop {
+            match std::os::unix::net::UnixStream::connect(&sock) {
+                Ok(s) => break s,
+                Err(_) if inizio.elapsed() < Duration::from_secs(15) => std::thread::sleep(Duration::from_millis(100)),
+                Err(_) => return,
+            }
+        };
+        let Ok(mut scrivi) = s.try_clone() else { return };
+        let mut leggi = BufReader::new(s);
+        let mut riga = String::new();
+        let _ = leggi.read_line(&mut riga); // saluto
+        if writeln!(scrivi, "{}", json!({"execute": "qmp_capabilities"})).is_err() {
+            return;
+        }
+        loop {
+            riga.clear();
+            match leggi.read_line(&mut riga) {
+                Ok(0) | Err(_) => return,
+                Ok(_) => {}
+            }
+            let Ok(v) = serde_json::from_str::<Value>(&riga) else { continue };
+            let Some(ev) = v.get("event").and_then(|e| e.as_str()) else { continue };
+            if matches!(ev, "RESET" | "SHUTDOWN") {
+                let motivo = v.pointer("/data/reason").and_then(|r| r.as_str()).unwrap_or("");
+                if let Ok(mut e) = eventi.lock() {
+                    e.push(format!("{ev}:{motivo}"));
+                }
+            }
+        }
+    });
+}
+
+#[cfg(not(unix))]
+fn ascolta_eventi(_sock: PathBuf, _eventi: Arc<Mutex<Vec<String>>>) {}
+
+/// Windows con UEFI: il CD di installazione mostra «Premi un tasto per avviare
+/// da CD o DVD» per pochi secondi. Come farebbe l'utente, si preme la barra
+/// spaziatrice ogni mezzo secondo per i primi 20 secondi.
+fn premi_tasti_avvio(qmp: PathBuf) {
+    std::thread::spawn(move || {
+        let inizio = Instant::now();
+        while inizio.elapsed() < Duration::from_secs(20) {
+            if qmp.exists() {
+                let _ = comando(&qmp, "send-key", json!({"keys": [{"type": "qcode", "data": "spc"}]}));
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
 }
 
 fn aspetta_file(p: &Path, max: Duration) -> bool {
@@ -182,6 +258,14 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
     let _ = fs::remove_dir_all(&run);
     fs::create_dir_all(&run).map_err(|e| format!("{}: {e}", run.display()))?;
     let qmp = run.join("qmp.sock");
+
+    // Installazione non presidiata (non quando si riprende uno stato salvato)
+    let prep = if vm.non_presidiata.is_some() && !file_stato(percorso_vm).exists() {
+        Some(non_presidiata::prepara(vm, percorso_vm)?)
+    } else {
+        None
+    };
+    let schermata = if prep.as_ref().map(|p| p.in_background).unwrap_or(false) { Schermata::Nessuna } else { schermata };
 
     // Firmware UEFI: ogni VM ha la sua copia delle variabili (come il file .nvram di VirtualBox).
     let nvram = if vm.sistema.firmware == Firmware::Efi {
@@ -238,6 +322,8 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         nvram,
         tpm: tpm.as_ref().map(|_| sock_tpm.clone()),
         stato_salvato: stato.exists().then_some(stato),
+        installazione: prep.as_ref().map(|p| p.installazione.clone()),
+        qmp_eventi: prep.as_ref().map(|_| run.join("eventi.sock")),
     };
     let cmd = match qemu::comando(vm, &amb, &avvio) {
         Ok(c) => c,
@@ -278,6 +364,15 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         })?;
     let pid = figlio.id();
     let _ = fs::write(run.join("pid"), pid.to_string());
+    let eventi = Arc::new(Mutex::new(Vec::new()));
+    if let Some(p) = &prep {
+        let _ = fs::write(run.join("installazione"), format!("{:?}", p.metodo));
+        non_presidiata::segna_avviata(percorso_vm);
+        ascolta_eventi(run.join("eventi.sock"), eventi.clone());
+        if p.premi_tasti {
+            premi_tasti_avvio(qmp.clone());
+        }
+    }
     Ok((
         Sessione {
             uuid: vm.uuid.clone(),
@@ -288,6 +383,9 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
             tpm,
             avviata: Instant::now(),
             salvataggio: false,
+            installazione: prep.as_ref().map(|p| p.metodo),
+            eventi,
+            schermata,
         },
         cmd.avvisi,
     ))
@@ -451,6 +549,8 @@ mod test {
         assert_eq!(stato(&s.qmp).as_deref(), Some("paused"));
         comando(&s.qmp, "cont", json!({})).unwrap();
         comando(&s.qmp, "system_reset", json!({})).unwrap();
+        // tasto per il «premi un tasto» del CD di Windows
+        comando(&s.qmp, "send-key", json!({"keys": [{"type": "qcode", "data": "spc"}]})).unwrap();
         salva_stato(&s.qmp, &file_stato(&percorso)).unwrap();
         let inizio = Instant::now();
         while s.viva() && inizio.elapsed() < Duration::from_secs(10) {
@@ -675,5 +775,85 @@ mod test {
         println!("varianti provate: {}", varianti.len());
         let _ = fs::remove_dir_all(&dir);
         assert!(fallite.is_empty(), "varianti non avviate:\n{}", fallite.join("\n\n"));
+    }
+
+    /// Installazione non presidiata «a secco»: una finta ISO di Ubuntu con un
+    /// kernel Linux vero. `prepara` estrae kernel e initrd e crea il CD CIDATA;
+    /// QEMU avvia il kernel direttamente, che senza sistema va in panico e
+    /// riavvia: con -no-reboot QEMU esce e l'evento «SHUTDOWN:guest-reset»
+    /// (la fine dell'installazione per Bisarca) deve arrivare.
+    /// `BISARCA_ISO_PROVA=<iso Linux> BISARCA_KERNEL_PROVA=<kernel nel CD> cargo test -- --ignored installazione`
+    #[test]
+    #[ignore]
+    fn installazione_kernel_e_eventi() {
+        let (Some(iso_vera), Ok(kernel)) = (std::env::var_os("BISARCA_ISO_PROVA"), std::env::var("BISARCA_KERNEL_PROVA")) else {
+            eprintln!("BISARCA_ISO_PROVA non impostata: prova saltata");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("bisarca-inst-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let albero = dir.join("albero").join("casper");
+        fs::create_dir_all(&albero).unwrap();
+        let mut k = fs::File::create(albero.join("vmlinuz")).unwrap();
+        crate::iso9660::Iso::apri(Path::new(&iso_vera)).unwrap().copia(&kernel, &mut k).unwrap();
+        fs::write(albero.join("initrd"), b"").unwrap();
+        let iso = dir.join("ubuntu-finta.iso");
+        assert!(Command::new("genisoimage").args(["-quiet", "-R", "-J", "-V", "Ubuntu", "-o"]).arg(&iso).arg(dir.join("albero")).status().unwrap().success());
+
+        let mut vm = Vm::nuova("installa", "Ubuntu_64", 512, 1, false, Some(iso.to_string_lossy().into_owned()), None);
+        vm.uuid = "00000000-0000-4000-8000-00000000abcd".into();
+        vm.audio.abilitato = false;
+        vm.non_presidiata = Some(NonPresidiata {
+            iso: iso.to_string_lossy().into_owned(),
+            utente: "prova".into(),
+            password: "segreta".into(),
+            nome_host: "prova".into(),
+            dominio: "lan".into(),
+            ..Default::default()
+        });
+        let percorso = dir.join("installa").join("installa.bvm");
+        crate::config::salva_vm(&vm, &percorso).unwrap();
+        let prep = non_presidiata::prepara(&vm, &percorso).unwrap();
+        let cartella = non_presidiata::cartella(&percorso);
+        let ud = crate::iso9660::Iso::apri(&cartella.join("cidata.iso")).unwrap().leggi("user-data").unwrap();
+        let ud = String::from_utf8(ud).unwrap();
+        assert!(ud.contains("autoinstall:") && ud.contains("$6$") && !ud.contains("segreta"));
+        assert_eq!(prep.installazione.append, "autoinstall ds=nocloud ---");
+
+        let run = cartella_run(&vm.uuid);
+        let _ = fs::remove_dir_all(&run);
+        fs::create_dir_all(&run).unwrap();
+        let mut inst = prep.installazione.clone();
+        inst.append = "panic=1 console=ttyS0".into();
+        let avvio = Avvio {
+            schermata: Schermata::Nessuna,
+            qmp: run.join("qmp.sock"),
+            nvram: None,
+            tpm: None,
+            stato_salvato: None,
+            installazione: Some(inst),
+            qmp_eventi: Some(run.join("eventi.sock")),
+        };
+        let cmd = qemu::comando(&vm, &Ambiente::rileva(), &avvio).unwrap();
+        let mut figlio = Command::new(qemu_sistema()).args(&cmd.argomenti).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let eventi = Arc::new(Mutex::new(Vec::new()));
+        ascolta_eventi(run.join("eventi.sock"), eventi.clone());
+        let inizio = Instant::now();
+        let uscita = loop {
+            if let Some(s) = figlio.try_wait().unwrap() {
+                break Some(s);
+            }
+            if inizio.elapsed() > Duration::from_secs(60) {
+                let _ = figlio.kill();
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        let visti = eventi.lock().unwrap().clone();
+        let _ = fs::remove_dir_all(&run);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(uscita.is_some(), "QEMU non è uscito da solo: eventi {visti:?}");
+        assert!(visti.contains(&"SHUTDOWN:guest-reset".to_string()), "eventi: {visti:?}");
     }
 }

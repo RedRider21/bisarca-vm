@@ -111,6 +111,31 @@ comprese le schede nascoste.
 - Prove con QEMU vero: `cargo test -- --ignored` (`avvio_reale`, `tutte_le_impostazioni` = 38 varianti).
   Esito voce per voce in `VERIFICA-IMPOSTAZIONI.md`.
 
+## Installazione non presidiata (0.3.1)
+- `src/non_presidiata.rs`: file di risposta (Ubuntu user-data autoinstall + meta-data, Debian
+  preseed.cfg, kickstart ks.cfg, Windows Autounattend.xml con lingua da `sources/lang.ini`), lingua,
+  tastiera e fuso orario presi dal computer.
+- Come arrivano all'ospite: Ubuntu = CD «CIDATA» + kernel/initrd della ISO avviati con
+  `autoinstall ds=nocloud`; Debian = preseed.cfg in un cpio aggiunto in fondo all'initrd; Fedora/RHEL =
+  CD «OEMDRV» + `inst.stage2/inst.ks`; Windows = CD con Autounattend.xml (un CD e non un disco USB:
+  Windows non lo conta fra i dischi, quindi non può cancellarlo). I CD stanno su un controller AHCI
+  aggiunto (`bisarcainst`).
+- `src/iso9660.rs`: lettura dei file da ISO (Rock Ridge / Joliet) e scrittura di piccoli CD (ISO 9660 +
+  Joliet) senza programmi esterni (serve anche su Windows). `src/cripta.rs`: SHA-512 crypt (`$6$`)
+  verificato con OpenSSL.
+- Fine dell'installazione: secondo socket QMP solo per gli eventi. Linux con `-no-reboot`: l'evento
+  `SHUTDOWN:guest-reset` = installatore finito → `concludi` (cancella dati e password, toglie la ISO dal
+  lettore, cancella `Unattended/`) e riavvio dal disco. Windows: al primo `RESET:guest-reset` (il file di
+  risposta è già copiato sul disco). Windows con UEFI: barra spaziatrice via `send-key` nei primi 20 s
+  per il «premi un tasto» del CD.
+- Installazione interrotta (file `Unattended/avviata`): al nuovo avvio si chiede «Avvia senza ripetere» /
+  «Ripeti l'installazione» (che cancella il disco).
+- Limiti: Linux con Secure Boot attivo rifiutato (kernel avviato direttamente); Fedora solo ISO con
+  Anaconda (Server/Everything), non le Live; Debian installa «standard + desktop», Fedora/RHEL l'ambiente
+  server; Windows senza product key usa la chiave generica pubblica di Pro (non attiva).
+- Prove: test unitari dei file, `installazione_kernel_e_eventi` (kernel vero da una ISO Linux, evento
+  di riavvio), prova a schermo con una finta ISO di Ubuntu. Da fare: collaudo con le ISO vere.
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con

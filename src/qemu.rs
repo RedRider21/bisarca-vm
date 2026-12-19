@@ -90,6 +90,23 @@ pub struct Avvio {
     pub tpm: Option<PathBuf>,
     /// Stato salvato da ripristinare.
     pub stato_salvato: Option<PathBuf>,
+    /// Installazione non presidiata in corso.
+    pub installazione: Option<Installazione>,
+    /// Secondo socket QMP solo per leggere gli eventi (riavvii dell'ospite).
+    pub qmp_eventi: Option<PathBuf>,
+}
+
+/// Cosa aggiunge l'installazione non presidiata (vedi `non_presidiata.rs`).
+#[derive(Debug, Default, Clone)]
+pub struct Installazione {
+    /// Kernel e initrd presi dalla ISO, avviati direttamente con `append`.
+    pub kernel: Option<PathBuf>,
+    pub initrd: Option<PathBuf>,
+    pub append: String,
+    /// CD in più: file di risposta, driver.
+    pub cd: Vec<PathBuf>,
+    /// Al riavvio dell'ospite QEMU esce: l'installatore di Linux ha finito.
+    pub no_reboot: bool,
 }
 
 #[derive(Debug, Default)]
@@ -587,8 +604,35 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         avvisi.push("La cifratura dei dischi non è ancora disponibile: i dischi restano in chiaro.".into());
     }
 
+    // ---------------- Installazione non presidiata ----------------
+    if let Some(inst) = &avvio.installazione {
+        if let Some(k) = &inst.kernel {
+            arg(&["-kernel", &k.to_string_lossy()]);
+        }
+        if let Some(i) = &inst.initrd {
+            arg(&["-initrd", &i.to_string_lossy()]);
+        }
+        if !inst.append.is_empty() {
+            arg(&["-append", &inst.append]);
+        }
+        if inst.no_reboot {
+            arg(&["-no-reboot"]);
+        }
+        if !inst.cd.is_empty() {
+            // un controller tutto suo: non tocca le porte scelte dall'utente
+            arg(&["-device", "ich9-ahci,id=bisarcainst"]);
+            for (n, cd) in inst.cd.iter().enumerate() {
+                arg(&["-drive", &format!("if=none,id=dinst{n},file={},format=raw,media=cdrom,readonly=on", esc(&cd.to_string_lossy()))]);
+                arg(&["-device", &format!("ide-cd,drive=dinst{n},bus=bisarcainst.{n}")]);
+            }
+        }
+    }
+
     // ---------------- Controllo e stato salvato ----------------
     arg(&["-qmp", &format!("unix:{},server=on,wait=off", esc(&avvio.qmp.to_string_lossy()))]);
+    if let Some(e) = &avvio.qmp_eventi {
+        arg(&["-qmp", &format!("unix:{},server=on,wait=off", esc(&e.to_string_lossy()))]);
+    }
     if let Some(f) = &avvio.stato_salvato {
         arg(&["-incoming", &format!("exec:cat {}", shell(&f.to_string_lossy()))]);
     }
@@ -614,7 +658,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -792,5 +836,26 @@ mod test {
         assert!(ha(&c, ("-vnc", ":1,share=allow-exclusive")));
         assert!(ha(&c, ("-device", "virtio-vga,max_outputs=2")));
         assert!(ha(&c, ("-incoming", "exec:cat '/v/it'\\''s.stato'")));
+    }
+
+    #[test]
+    fn installazione_non_presidiata() {
+        let vm = Vm::nuova("u", "Ubuntu_64", 2048, 2, false, None, None);
+        let mut a = avvio();
+        a.installazione = Some(Installazione {
+            kernel: Some("/v/Unattended/vmlinuz".into()),
+            initrd: Some("/v/Unattended/initrd".into()),
+            append: "autoinstall ds=nocloud ---".into(),
+            cd: vec!["/v/Unattended/cidata,1.iso".into()],
+            no_reboot: true,
+        });
+        a.qmp_eventi = Some("/run/e.sock".into());
+        let c = comando(&vm, &Ambiente { kvm: true, windows: false, ovmf: None }, &a).unwrap();
+        assert!(ha(&c, ("-kernel", "/v/Unattended/vmlinuz")));
+        assert!(ha(&c, ("-append", "autoinstall ds=nocloud ---")));
+        assert!(c.argomenti.iter().any(|x| x == "-no-reboot"));
+        assert!(ha(&c, ("-drive", "if=none,id=dinst0,file=/v/Unattended/cidata,,1.iso,format=raw,media=cdrom,readonly=on")));
+        assert!(ha(&c, ("-device", "ide-cd,drive=dinst0,bus=bisarcainst.0")));
+        assert!(ha(&c, ("-qmp", "unix:/run/e.sock,server=on,wait=off")));
     }
 }
