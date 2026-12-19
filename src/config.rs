@@ -51,6 +51,8 @@ pub struct Globale {
     pub macchine: Vec<VoceMacchina>,
     pub supporti: Vec<Supporto>,
     pub lingua: String,
+    /// Sezioni dei Dettagli richiuse con la freccia (VirtualBox le ricorda).
+    pub dettagli_chiusi: Vec<String>,
 }
 
 impl Default for Globale {
@@ -60,6 +62,7 @@ impl Default for Globale {
             macchine: Vec::new(),
             supporti: Vec::new(),
             lingua: "it".into(),
+            dettagli_chiusi: Vec::new(),
         }
     }
 }

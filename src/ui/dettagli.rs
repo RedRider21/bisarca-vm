@@ -6,7 +6,7 @@
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use std::rc::Rc;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use super::icone;
 use super::util::{dimensione, etichetta, etichetta_markup, tr};
@@ -37,6 +37,14 @@ fn sezione(icona: &str, titolo: &str, righe: &[Riga]) -> gtk::Box {
     let t = etichetta(&tr(titolo));
     t.add_css_class("titolo-sezione");
     testa.append(&t);
+    let freccia = gtk::DrawingArea::new();
+    freccia.set_content_width(14);
+    freccia.set_content_height(14);
+    freccia.set_hexpand(true);
+    freccia.set_halign(gtk::Align::End);
+    freccia.set_margin_end(6);
+    freccia.add_css_class("freccia-sezione");
+    testa.append(&freccia);
     if !apre.is_empty() {
         t.add_css_class("collegamento-sezione");
         t.set_cursor_from_name(Some("pointer"));
@@ -70,6 +78,70 @@ fn sezione(icona: &str, titolo: &str, righe: &[Riga]) -> gtk::Box {
         griglia.attach(&v, 1, i as i32, 1, 1);
     }
     b.append(&griglia);
+
+    // Freccia di VirtualBox: compare passando sopra il titolo, «⌵» se la
+    // sezione è aperta e «‹» se è chiusa; un clic la apre o la richiude.
+    let chiave = icona.to_string();
+    let chiusa = CHIUSE.with(|c| c.borrow().contains(&chiave));
+    griglia.set_visible(!chiusa);
+    let sopra = Rc::new(Cell::new(false));
+    {
+        let (g, sopra) = (griglia.clone(), sopra.clone());
+        freccia.set_draw_func(move |_, cr, w, h| {
+            if !sopra.get() {
+                return;
+            }
+            let (w, h) = (w as f64, h as f64);
+            cr.set_source_rgb(0.35, 0.35, 0.35);
+            cr.set_line_width(1.0);
+            if g.is_visible() {
+                cr.move_to(1.5, h * 0.35);
+                cr.line_to(w / 2.0, h * 0.7);
+                cr.line_to(w - 1.5, h * 0.35);
+            } else {
+                cr.move_to(w * 0.65, 1.5);
+                cr.line_to(w * 0.3, h / 2.0);
+                cr.line_to(w * 0.65, h - 1.5);
+            }
+            let _ = cr.stroke();
+        });
+    }
+    let movimento = gtk::EventControllerMotion::new();
+    {
+        let (f, s) = (freccia.clone(), sopra.clone());
+        movimento.connect_enter(move |_, _, _| {
+            s.set(true);
+            f.queue_draw();
+        });
+    }
+    {
+        let (f, s) = (freccia.clone(), sopra.clone());
+        movimento.connect_leave(move |_| {
+            s.set(false);
+            f.queue_draw();
+        });
+    }
+    testa.add_controller(movimento);
+    let clic = gtk::GestureClick::new();
+    {
+        let (g, f) = (griglia.clone(), freccia.clone());
+        clic.connect_released(move |_, _, _, _| {
+            let aperta = !g.is_visible();
+            g.set_visible(aperta);
+            f.queue_draw();
+            CHIUSE.with(|c| {
+                let mut c = c.borrow_mut();
+                c.retain(|x| *x != chiave);
+                if !aperta {
+                    c.push(chiave.clone());
+                }
+            });
+            let mut glob = Globale::carica();
+            glob.dettagli_chiusi = CHIUSE.with(|c| c.borrow().clone());
+            let _ = glob.salva();
+        });
+    }
+    freccia.add_controller(clic);
     b
 }
 
@@ -151,6 +223,7 @@ fn righe_rete(vm: &Vm) -> Vec<Riga> {
 /// Costruisce il contenuto completo della scheda Dettagli per `vm`.
 pub fn costruisci(vm: &Vm, glob: &Globale) -> gtk::Widget {
     ATTUALE.with(|a| *a.borrow_mut() = Some(vm.clone()));
+    CHIUSE.with(|c| *c.borrow_mut() = glob.dettagli_chiusi.clone());
     let tipo = vm.tipo();
     let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
     col.add_css_class("dettagli");
@@ -305,6 +378,7 @@ pub type Modifica = Rc<dyn Fn(Box<dyn FnOnce(&mut Vm, &mut Globale)>)>;
 thread_local! {
     static MODIFICA: RefCell<Option<Modifica>> = const { RefCell::new(None) };
     static ATTUALE: RefCell<Option<Vm>> = const { RefCell::new(None) };
+    static CHIUSE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 pub fn imposta_modifica(m: Modifica) {
@@ -336,12 +410,28 @@ fn riquadro(ancora: &gtk::Widget, contenuto: &impl IsA<gtk::Widget>, ok: impl Fn
     pop.add_css_class("editor-rapido");
     pop.set_has_arrow(false);
     pop.set_position(gtk::PositionType::Bottom);
+    // barra del titolo come la finestrella di VirtualBox: nome del programma
+    // al centro e pulsante di chiusura a destra
+    let esterno = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let barra = gtk::CenterBox::new();
+    barra.add_css_class("barra-riquadro");
+    let titolo = gtk::Label::new(Some("Bisarca VM"));
+    titolo.add_css_class("titolo-riquadro");
+    barra.set_center_widget(Some(&titolo));
+    let chiudi = gtk::Button::new();
+    chiudi.add_css_class("chiudi-riquadro");
+    let x = gtk::Label::new(Some("✕"));
+    chiudi.set_child(Some(&x));
+    chiudi.set_valign(gtk::Align::Center);
+    barra.set_end_widget(Some(&chiudi));
+    esterno.append(&barra);
     let b = gtk::Box::new(gtk::Orientation::Vertical, 8);
     b.set_margin_top(8);
     b.set_margin_bottom(8);
     b.set_margin_start(10);
     b.set_margin_end(10);
     b.append(contenuto);
+    esterno.append(&b);
     let pulsante = gtk::Button::new();
     let h = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     h.append(&icone::immagine("ok", 16));
@@ -350,8 +440,12 @@ fn riquadro(ancora: &gtk::Widget, contenuto: &impl IsA<gtk::Widget>, ok: impl Fn
     pulsante.set_child(Some(&h));
     pulsante.set_halign(gtk::Align::End);
     b.append(&pulsante);
-    pop.set_child(Some(&b));
+    pop.set_child(Some(&esterno));
     pop.set_parent(ancora);
+    {
+        let p = pop.clone();
+        chiudi.connect_clicked(move |_| p.popdown());
+    }
     {
         let p = pop.clone();
         pulsante.connect_clicked(move |_| {

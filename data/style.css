@@ -398,3 +398,33 @@ window.bisarca label.collegamento-sezione:hover {
 window.bisarca label.valore-modificabile:hover {
   color: #1f5fbf;
 }
+
+/* riquadro degli editor rapidi: barra del titolo come le finestrelle di VirtualBox */
+popover.editor-rapido > contents {
+  padding: 0;
+  border-radius: 0;
+}
+.barra-riquadro {
+  background-color: #dcdcdc;
+  border-bottom: 1px solid #c4c4c4;
+  min-height: 20px;
+  padding: 1px 4px;
+}
+.titolo-riquadro {
+  font-size: 8pt;
+  color: #505050;
+}
+button.chiudi-riquadro {
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0;
+  border-radius: 9px;
+  border: none;
+  background: #4caf50;
+  color: #ffffff;
+  font-size: 7pt;
+  font-weight: bold;
+}
+button.chiudi-riquadro:hover {
+  background: #66c26a;
+}

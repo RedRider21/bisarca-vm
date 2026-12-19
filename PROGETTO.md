@@ -70,8 +70,10 @@ comprese le schede nascoste.
 - `src/ui/dettagli.rs` scheda Dettagli: titoli = collegamenti alle Impostazioni (azione
   `win.impostazioni-sezione`); editor rapidi verificati su VirtualBox 7.2 (riquadro «campo + OK» o menu),
   salvati da `Finestra::modifica_selezionata` come le Impostazioni (solo a macchina spenta, rinomina
-  cartella e file). «Scegli/Crea un'immagine disco…» attende il Gestore supporti (tappa 2). Da fare: la
-  freccia che richiude le sezioni.
+  cartella e file). «Scegli/Crea un'immagine disco…» attende il Gestore supporti (tappa 2). Freccia delle
+  sezioni come VirtualBox (visibile al passaggio del mouse, «⌵» aperta / «‹» chiusa), sezioni chiuse in
+  `Bisarca.json` (`dettagli_chiusi`). Il riquadro è un popover con barra del titolo disegnata: GTK 4 non
+  permette di posizionare una finestra vera sopra il valore.
 - `src/config.rs` `Bisarca.json` (VM registrate, supporti, cartella macchine) + file `.bvm` JSON per VM;
   `BISARCA_USER_HOME` per una configurazione isolata; scrittura atomica
 - `src/ui/` finestra principale (`finestra.rs`), barra menu dinamica per strumento (`menu.rs`),
