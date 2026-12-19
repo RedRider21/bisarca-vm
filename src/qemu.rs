@@ -94,6 +94,8 @@ pub struct Avvio {
     pub installazione: Option<Installazione>,
     /// Secondo socket QMP solo per leggere gli eventi (riavvii dell'ospite).
     pub qmp_eventi: Option<PathBuf>,
+    /// Socket del QEMU Guest Agent.
+    pub qga: Option<PathBuf>,
 }
 
 /// Cosa aggiunge l'installazione non presidiata (vedi `non_presidiata.rs`).
@@ -588,9 +590,20 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         arg(&["-device", &format!("virtio-9p-pci,fsdev=fs{i},mount_tag={}", esc(&c.nome))]);
     }
 
-    // ---------------- Appunti e trascinamento ----------------
-    if vm.appunti_condivisi != "Disabilitato" && !vm.appunti_condivisi.is_empty() {
+    // ---------------- Canale con l'ospite ----------------
+    // QEMU Guest Agent (il corrispettivo delle Guest Additions): spegnimento
+    // pulito, indirizzi IP, verifica che il sistema sia partito
+    let appunti = vm.appunti_condivisi != "Disabilitato" && !vm.appunti_condivisi.is_empty();
+    if avvio.qga.is_some() || appunti {
         arg(&["-device", "virtio-serial-pci,id=vser"]);
+    }
+    if let Some(q) = &avvio.qga {
+        arg(&["-chardev", &format!("socket,id=qga0,path={},server=on,wait=off", esc(&q.to_string_lossy()))]);
+        arg(&["-device", "virtserialport,bus=vser.0,chardev=qga0,name=org.qemu.guest_agent.0"]);
+    }
+
+    // ---------------- Appunti e trascinamento ----------------
+    if appunti {
         arg(&["-chardev", "qemu-vdagent,id=vdagent,name=vdagent,clipboard=on"]);
         arg(&["-device", "virtserialport,bus=vser.0,chardev=vdagent,name=com.redhat.spice.0"]);
         if vm.appunti_condivisi != "Bidirezionale" {
@@ -658,7 +671,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -821,6 +834,8 @@ mod test {
         assert!(contiene(&c, "security_model=none,readonly=on"));
         assert!(contiene(&c, "mount_tag=casa"));
         assert!(contiene(&c, "qemu-vdagent"));
+        assert!(ha(&c, ("-device", "virtserialport,bus=vser.0,chardev=qga0,name=org.qemu.guest_agent.0")));
+        assert_eq!(c.argomenti.iter().filter(|a| a.starts_with("virtio-serial-pci")).count(), 1);
     }
 
     #[test]

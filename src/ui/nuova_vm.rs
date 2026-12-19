@@ -139,6 +139,9 @@ struct Procedura {
     nome: gtk::Entry,
     cartella: gtk::Entry,
     iso: gtk::Entry,
+    edizione: gtk::DropDown,
+    /// Edizioni di Windows nella ISO: (indice, nome).
+    edizioni: RefCell<Vec<(u32, String)>>,
     procedi_np: gtk::CheckButton,
     // non presidiata
     corpo_np: gtk::Box,
@@ -318,7 +321,14 @@ impl Procedura {
         if p.is_file() {
             let etichetta = supporti::etichetta_iso(p).unwrap_or_default();
             let nome_file = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let trovato = so::indovina(&nome_file).or_else(|| so::indovina(&etichetta));
+            // ISO di Windows: le edizioni dentro install.wim/esd (come la tendina di VirtualBox)
+            let edizioni = crate::non_presidiata::edizioni_windows(p);
+            let nomi: Vec<&str> = edizioni.iter().map(|e| e.1.as_str()).collect();
+            self.edizione.set_model(Some(&gtk::StringList::new(&nomi)));
+            self.edizione.set_sensitive(!edizioni.is_empty());
+            let prima = edizioni.first().map(|e| e.1.clone()).unwrap_or_default();
+            *self.edizioni.borrow_mut() = edizioni;
+            let trovato = so::indovina(&nome_file).or_else(|| so::indovina(&etichetta)).or_else(|| so::indovina(&prima));
             if let Some(tipo) = trovato {
                 if tipo.id != self.tipo.get().id {
                     if let Some(s) = self.so.borrow().as_ref() {
@@ -345,6 +355,7 @@ impl Procedura {
             in_background: self.sfondo.is_active(),
             strumenti_ospite: self.strumenti.is_active(),
             iso_driver: self.iso_driver.text().trim().to_string(),
+            edizione: self.edizioni.borrow().get(self.edizione.selected() as usize).map(|e| e.0).unwrap_or(0),
         })
     }
 }
@@ -617,6 +628,8 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
         nome,
         cartella,
         iso,
+        edizione,
+        edizioni: RefCell::new(Vec::new()),
         procedi_np,
         corpo_np,
         utente,

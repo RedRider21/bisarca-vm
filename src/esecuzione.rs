@@ -324,6 +324,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         stato_salvato: stato.exists().then_some(stato),
         installazione: prep.as_ref().map(|p| p.installazione.clone()),
         qmp_eventi: prep.as_ref().map(|_| run.join("eventi.sock")),
+        qga: Some(run.join("qga.sock")),
     };
     let cmd = match qemu::comando(vm, &amb, &avvio) {
         Ok(c) => c,
@@ -455,6 +456,38 @@ pub fn comando(sock: &Path, nome: &str, argomenti: Value) -> Result<Value, Strin
 #[cfg(not(unix))]
 pub fn comando(_sock: &Path, _nome: &str, _argomenti: Value) -> Result<Value, String> {
     Err("QMP su Windows non ancora disponibile".into())
+}
+
+/// Comando al QEMU Guest Agent dell'ospite (protocollo JSON come QMP, senza
+/// saluto). `None` se l'agente non risponde (non installato o sistema non partito).
+#[cfg(unix)]
+pub fn agente(sock: &Path, comando: &str) -> Option<Value> {
+    let s = std::os::unix::net::UnixStream::connect(sock).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(3))).ok();
+    let mut w = s.try_clone().ok()?;
+    let mut r = BufReader::new(s);
+    // «guest-sync» scarta risposte vecchie rimaste nel canale
+    let id = std::process::id() as u64 * 1000 + Instant::now().elapsed().subsec_millis() as u64;
+    writeln!(w, "{}", json!({"execute": "guest-sync", "arguments": {"id": id}})).ok()?;
+    let mut riga = String::new();
+    loop {
+        riga.clear();
+        if r.read_line(&mut riga).ok()? == 0 {
+            return None;
+        }
+        if serde_json::from_str::<Value>(&riga).ok()?.get("return").and_then(|v| v.as_u64()) == Some(id) {
+            break;
+        }
+    }
+    writeln!(w, "{}", json!({"execute": comando})).ok()?;
+    riga.clear();
+    r.read_line(&mut riga).ok()?;
+    serde_json::from_str::<Value>(&riga).ok()?.get("return").cloned()
+}
+
+#[cfg(not(unix))]
+pub fn agente(_sock: &Path, _comando: &str) -> Option<Value> {
+    None
 }
 
 /// "running", "paused", "inmigrate", "postmigrate", "shutdown", ...
@@ -833,6 +866,7 @@ mod test {
             stato_salvato: None,
             installazione: Some(inst),
             qmp_eventi: Some(run.join("eventi.sock")),
+            qga: None,
         };
         let cmd = qemu::comando(&vm, &Ambiente::rileva(), &avvio).unwrap();
         let mut figlio = Command::new(qemu_sistema()).args(&cmd.argomenti).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
@@ -855,5 +889,101 @@ mod test {
         let _ = fs::remove_dir_all(&dir);
         assert!(uscita.is_some(), "QEMU non è uscito da solo: eventi {visti:?}");
         assert!(visti.contains(&"SHUTDOWN:guest-reset".to_string()), "eventi: {visti:?}");
+    }
+
+    /// Installazione VERA con la ISO di una distribuzione, dall'inizio al primo
+    /// avvio del sistema installato (che deve rispondere al Guest Agent).
+    /// `BISARCA_ISO_REALE=<iso> BISARCA_TIPO=Debian_64 [BISARCA_EFI=1]
+    ///  [BISARCA_SCHERMATE=<cartella>] cargo test -- --ignored --nocapture installazione_reale`
+    #[test]
+    #[ignore]
+    fn installazione_reale() {
+        let (Some(iso), Ok(tipo)) = (std::env::var_os("BISARCA_ISO_REALE"), std::env::var("BISARCA_TIPO")) else {
+            eprintln!("BISARCA_ISO_REALE non impostata: prova saltata");
+            return;
+        };
+        let efi = std::env::var("BISARCA_EFI").is_ok();
+        let schermate = std::env::var_os("BISARCA_SCHERMATE").map(PathBuf::from);
+        let dir = std::env::temp_dir().join(format!("bisarca-reale-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let percorso = dir.join("reale").join("reale.bvm");
+        fs::create_dir_all(percorso.parent().unwrap()).unwrap();
+        let disco = dir.join("reale").join("reale.qcow2");
+        crate::supporti::crea_disco(&disco, "qcow2", 40 << 30, false, false).unwrap();
+        let iso_s = iso.to_string_lossy().into_owned();
+        let mut vm = Vm::nuova("reale", &tipo, 4096, 2, efi, Some(iso_s.clone()), Some(disco.to_string_lossy().into_owned()));
+        vm.uuid = "00000000-0000-4000-8000-0000000reale".replace("reale", "e0a1e");
+        vm.audio.abilitato = false;
+        vm.non_presidiata = Some(NonPresidiata {
+            iso: iso_s,
+            utente: "prova".into(),
+            password: "Bisarca-prova1".into(),
+            nome_host: "bisarca-prova".into(),
+            dominio: "myguest.bisarca.lan".into(),
+            strumenti_ospite: true,
+            in_background: true,
+            ..Default::default()
+        });
+        crate::config::salva_vm(&vm, &percorso).unwrap();
+        let foto = |s: &Sessione, n: &str| {
+            if let Some(d) = &schermate {
+                let _ = fs::create_dir_all(d);
+                let _ = comando(&s.qmp, "screendump", json!({"filename": d.join(format!("{n}.ppm")).to_string_lossy()}));
+            }
+        };
+
+        // 1) installazione
+        let (mut s, avvisi) = avvia(&vm, &percorso, Schermata::Nessuna).unwrap();
+        println!("installazione avviata ({:?}), avvisi: {avvisi:?}", s.installazione);
+        let inizio = Instant::now();
+        let mut ultimo = Instant::now();
+        while s.viva() {
+            if ultimo.elapsed() > Duration::from_secs(30) {
+                ultimo = Instant::now();
+                foto(&s, "installazione");
+                println!("… {} min, eventi {:?}", inizio.elapsed().as_secs() / 60, s.eventi.lock().unwrap());
+            }
+            assert!(inizio.elapsed() < Duration::from_secs(150 * 60), "installazione troppo lunga");
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        let eventi = s.eventi.lock().unwrap().clone();
+        s.chiudi();
+        println!("installatore uscito dopo {} min, eventi {eventi:?}", inizio.elapsed().as_secs() / 60);
+        assert!(eventi.iter().any(|e| e == "SHUTDOWN:guest-reset"), "l'installatore non ha riavviato: {eventi:?}");
+
+        // 2) fine installazione come fa il gestore, poi avvio dal disco
+        let vm2 = non_presidiata::concludi(&percorso).unwrap();
+        assert!(vm2.non_presidiata.is_none());
+        assert!(!non_presidiata::cartella(&percorso).exists());
+        assert!(!fs::read_to_string(&percorso).unwrap().contains("Bisarca-prova1"), "password rimasta nel file della VM");
+        let (mut s, _) = avvia(&vm2, &percorso, Schermata::Nessuna).unwrap();
+        assert!(s.installazione.is_none());
+        let qga = cartella_run(&vm2.uuid).join("qga.sock");
+        let inizio = Instant::now();
+        let info = loop {
+            if let Some(i) = agente(&qga, "guest-get-osinfo") {
+                break i;
+            }
+            assert!(s.viva(), "il sistema installato si è fermato");
+            assert!(inizio.elapsed() < Duration::from_secs(10 * 60), "il sistema installato non risponde al Guest Agent");
+            if inizio.elapsed().as_secs() % 30 < 3 {
+                foto(&s, "primo-avvio");
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        };
+        let host = agente(&qga, "guest-get-host-name");
+        foto(&s, "primo-avvio");
+        println!("SISTEMA INSTALLATO: {info}\nnome host: {host:?}");
+        let _ = comando(&s.qmp, "quit", json!({}));
+        let t = Instant::now();
+        while s.viva() && t.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if s.viva() {
+            s.termina();
+        }
+        s.chiudi();
+        assert_eq!(host.and_then(|h| h.get("host-name").and_then(|n| n.as_str().map(String::from))).as_deref(), Some("bisarca-prova"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -648,6 +648,8 @@ pub struct NonPresidiata {
     pub in_background: bool,
     pub strumenti_ospite: bool,
     pub iso_driver: String,
+    /// Windows: indice dell'edizione in install.wim/esd (0 = la prima).
+    pub edizione: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -23,12 +23,18 @@ struct Voce {
     settore: u32,
     lunghezza: u32,
     cartella: bool,
+    /// Byte del record nella ISO (per ritoccarlo).
+    record: u64,
 }
 
 pub struct Iso {
     f: File,
     /// Cartella radice: (settore, lunghezza, joliet).
     radice: (u32, u32, bool),
+    /// Albero UDF (ISO di Windows), se c'è.
+    udf: Option<crate::udf::Udf>,
+    /// Radici di tutti gli alberi ISO 9660 (principale e Joliet).
+    alberi: Vec<(u32, u32, bool)>,
 }
 
 fn le32(b: &[u8]) -> u32 {
@@ -82,12 +88,15 @@ impl Iso {
                 _ => {}
             }
         }
+        let udf = if crate::udf::Udf::presente(&mut f) { crate::udf::Udf::apri(&mut f).ok() } else { None };
         let radice = match (primaria, joliet) {
             (_, Some((s, l))) => (s, l, true),
             (Some((s, l)), None) => (s, l, false),
+            _ if udf.is_some() => (0, 0, false),
             _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "non è un'immagine ISO 9660")),
         };
-        let mut iso = Iso { f, radice };
+        let alberi = primaria.map(|(s, l)| (s, l, false)).into_iter().chain(joliet.map(|(s, l)| (s, l, true))).collect();
+        let mut iso = Iso { f, radice, udf, alberi };
         // Con Rock Ridge l'albero principale ha già i nomi lunghi (Linux): meglio quello
         if iso.radice.2 {
             if let Some((s, l)) = primaria {
@@ -134,7 +143,13 @@ impl Iso {
                         }
                     }
                 }
-                voci.push(Voce { nome, settore: le32(&r[2..]), lunghezza: le32(&r[10..]), cartella: r[25] & 2 != 0 });
+                voci.push(Voce {
+                    nome,
+                    settore: le32(&r[2..]),
+                    lunghezza: le32(&r[10..]),
+                    cartella: r[25] & 2 != 0,
+                    record: settore as u64 * SETTORE + i as u64,
+                });
             }
             i += len;
         }
@@ -142,7 +157,26 @@ impl Iso {
     }
 
     fn trova(&mut self, percorso: &str) -> io::Result<Voce> {
-        let (mut settore, mut lunghezza, joliet) = self.radice;
+        self.trova_in(self.radice, percorso)
+    }
+
+    /// Dove sta il record di un file in ciascun albero (principale, Joliet):
+    /// (byte del record, settore dei dati, lunghezza). Serve a ritoccare la ISO.
+    pub fn record_di(&mut self, percorso: &str) -> Vec<(u64, u32, u32)> {
+        let alberi = self.alberi.clone();
+        alberi.into_iter().filter_map(|a| self.trova_in(a, percorso).ok()).filter(|v| !v.cartella).map(|v| (v.record, v.settore, v.lunghezza)).collect()
+    }
+
+    /// Dimensione dell'immagine dichiarata nel descrittore principale (in settori).
+    pub fn settori(&mut self) -> io::Result<u32> {
+        let mut d = [0u8; 4];
+        self.f.seek(SeekFrom::Start(16 * SETTORE + 80))?;
+        self.f.read_exact(&mut d)?;
+        Ok(u32::from_le_bytes(d))
+    }
+
+    fn trova_in(&mut self, radice: (u32, u32, bool), percorso: &str) -> io::Result<Voce> {
+        let (mut settore, mut lunghezza, joliet) = radice;
         let parti: Vec<&str> = percorso.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
         for (n, parte) in parti.iter().enumerate() {
             let voci = self.leggi_cartella(settore, lunghezza, joliet)?;
@@ -161,8 +195,42 @@ impl Iso {
         Err(io::Error::new(io::ErrorKind::NotFound, "percorso vuoto"))
     }
 
+    /// Il file in UDF, se non c'è nell'albero ISO 9660 (ISO di Windows).
+    fn trova_udf(&mut self, percorso: &str) -> Option<crate::udf::Voce> {
+        if self.radice.1 > 0 && self.trova(percorso).is_ok() {
+            return None;
+        }
+        let u = self.udf.as_ref()?;
+        u.trova(&mut self.f, percorso).ok()
+    }
+
     pub fn esiste(&mut self, percorso: &str) -> bool {
+        if let Some(v) = self.trova_udf(percorso) {
+            return !v.cartella;
+        }
         self.trova(percorso).map(|v| !v.cartella).unwrap_or(false)
+    }
+
+    /// Dimensione di un file.
+    pub fn dimensione(&mut self, percorso: &str) -> io::Result<u64> {
+        if let Some(v) = self.trova_udf(percorso) {
+            return Ok(v.lunghezza);
+        }
+        Ok(self.trova(percorso)?.lunghezza as u64)
+    }
+
+    /// Legge `len` byte di un file a partire da `da` (per i file grandi come install.wim).
+    pub fn leggi_parte(&mut self, percorso: &str, da: u64, len: u64) -> io::Result<Vec<u8>> {
+        if let Some(v) = self.trova_udf(percorso) {
+            let u = self.udf.as_ref().unwrap();
+            return u.leggi_parte(&mut self.f, &v, da, len);
+        }
+        let v = self.trova(percorso)?;
+        let fine = (da + len).min(v.lunghezza as u64);
+        let mut b = vec![0u8; fine.saturating_sub(da) as usize];
+        self.f.seek(SeekFrom::Start(v.settore as u64 * SETTORE + da))?;
+        self.f.read_exact(&mut b)?;
+        Ok(b)
     }
 
     /// Legge un file piccolo (configurazioni, lang.ini).
@@ -174,6 +242,19 @@ impl Iso {
 
     /// Copia un file dell'immagine in `dest` (anche grande: a blocchi).
     pub fn copia(&mut self, percorso: &str, dest: &mut impl Write) -> io::Result<u64> {
+        if let Some(v) = self.trova_udf(percorso) {
+            if v.cartella {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{percorso} è una cartella")));
+            }
+            let mut fatto = 0;
+            while fatto < v.lunghezza {
+                let pezzo = (v.lunghezza - fatto).min(8 << 20);
+                let b = self.udf.as_ref().unwrap().leggi_parte(&mut self.f, &v, fatto, pezzo)?;
+                dest.write_all(&b)?;
+                fatto += pezzo;
+            }
+            return Ok(fatto);
+        }
         let v = self.trova(percorso)?;
         if v.cartella {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{percorso} è una cartella")));
@@ -406,6 +487,35 @@ mod test {
             let o = std::process::Command::new(which("isoinfo").unwrap()).args(["-d", "-i"]).arg(&iso).output().unwrap();
             assert!(String::from_utf8_lossy(&o.stdout).contains("Volume id: CIDATA"));
         }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Disco UDF vero (genisoimage -udf), letto con il lettore UDF.
+    #[test]
+    fn legge_un_disco_udf() {
+        let Ok(gen) = which("genisoimage") else { return };
+        let dir = std::env::temp_dir().join(format!("bisarca-udf-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let src = dir.join("albero").join("sources");
+        fs::create_dir_all(&src).unwrap();
+        let grande: Vec<u8> = (0..1_000_000u32).map(|i| (i % 253) as u8).collect();
+        fs::write(src.join("install.wim"), &grande).unwrap();
+        fs::write(src.join("lang.ini"), b"[Available UI Languages]\r\nit-IT = 3\r\n").unwrap();
+        let iso = dir.join("udf.iso");
+        assert!(std::process::Command::new(gen).args(["-quiet", "-udf", "-J", "-o"]).arg(&iso).arg(dir.join("albero")).status().unwrap().success());
+        let mut f = File::open(&iso).unwrap();
+        assert!(crate::udf::Udf::presente(&mut f));
+        let u = crate::udf::Udf::apri(&mut f).unwrap();
+        let v = u.trova(&mut f, "SOURCES/Install.wim").unwrap();
+        assert_eq!(v.lunghezza, grande.len() as u64);
+        assert_eq!(u.leggi_parte(&mut f, &v, 0, v.lunghezza).unwrap(), grande);
+        assert_eq!(u.leggi_parte(&mut f, &v, 999_990, 100).unwrap(), &grande[999_990..]);
+        let l = u.trova(&mut f, "sources/lang.ini").unwrap();
+        assert!(String::from_utf8(u.leggi_parte(&mut f, &l, 0, 100).unwrap()).unwrap().contains("it-IT"));
+        // anche dall'interfaccia comune
+        let mut i = Iso::apri(&iso).unwrap();
+        assert_eq!(i.leggi_parte("sources/install.wim", 10, 5).unwrap(), &grande[10..15]);
+        assert_eq!(i.dimensione("sources/install.wim").unwrap(), 1_000_000);
         fs::remove_dir_all(&dir).unwrap();
     }
 

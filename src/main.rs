@@ -12,8 +12,10 @@ mod host;
 mod iso9660;
 mod non_presidiata;
 mod qemu;
+mod ritocco;
 mod so;
 mod supporti;
+mod udf;
 mod ui;
 mod vm;
 

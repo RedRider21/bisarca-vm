@@ -59,11 +59,9 @@ pub struct Locale {
 
 impl Locale {
     pub fn host() -> Locale {
-        let lingua = gtk::glib::language_names()
-            .iter()
-            .map(|l| l.split('.').next().unwrap_or("").split('@').next().unwrap_or("").to_string())
-            .find(|l| l.len() >= 5 && l.as_bytes()[2] == b'_')
-            .unwrap_or_else(|| "en_US".into());
+        let mut candidati: Vec<String> = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|v| std::env::var(v).ok()).collect();
+        candidati.extend(gtk::glib::language_names().iter().map(|l| l.to_string()));
+        let lingua = lingua_da_candidati(&candidati);
         let fuso = fuso_host();
         Locale { tastiera: tastiera_da_lingua(&lingua), lingua, fuso }
     }
@@ -71,6 +69,20 @@ impl Locale {
     /// es. "it-IT", per Windows.
     pub fn tag(&self) -> String {
         self.lingua.replace('_', "-")
+    }
+}
+
+/// «it_IT.UTF-8» → «it_IT»; se c'è solo «it» → «it_IT» (inglese → en_US).
+fn lingua_da_candidati(c: &[String]) -> String {
+    let pulisci = |l: &str| l.split('.').next().unwrap_or("").split('@').next().unwrap_or("").to_string();
+    let valida = |l: &str| l.len() == 5 && l.as_bytes()[2] == b'_' && l[..2].chars().all(|x| x.is_ascii_lowercase());
+    if let Some(l) = c.iter().map(|l| pulisci(l)).find(|l| valida(l)) {
+        return l;
+    }
+    match c.iter().map(|l| pulisci(l)).find(|l| l.len() == 2 && l.chars().all(|x| x.is_ascii_lowercase())) {
+        Some(l) if l == "en" => "en_US".into(),
+        Some(l) => format!("{l}_{}", l.to_uppercase()),
+        None => "en_US".into(),
     }
 }
 
@@ -181,6 +193,8 @@ pub fn ubuntu_user_data(np: &NonPresidiata, loc: &Locale, hash: &str) -> String 
     s += &format!("    username: {}\n", yaml(&np.utente));
     s += &format!("    password: {}\n", yaml(hash));
     s += "  ssh:\n    install-server: false\n";
+    // come VirtualBox: senza rete installa quello che c'è sul disco
+    s += "  apt:\n    fallback: offline-install\n";
     s += "  storage:\n    layout:\n      name: direct\n";
     if np.strumenti_ospite {
         s += "  packages:\n    - qemu-guest-agent\n    - spice-vdagent\n";
@@ -199,6 +213,15 @@ pub fn debian_preseed(np: &NonPresidiata, loc: &Locale, hash: &str) -> String {
         "# Bisarca VM: installazione non presidiata".to_string(),
         format!("d-i debian-installer/locale string {}.UTF-8", loc.lingua),
         format!("d-i keyboard-configuration/xkb-keymap select {}", loc.tastiera),
+        // anche i codici: senza, il pacchetto keyboard-configuration nel
+        // sistema installato (desktop) chiede di nuovo la variante e si ferma
+        format!("d-i keyboard-configuration/layoutcode string {}", loc.tastiera),
+        "d-i keyboard-configuration/variantcode string".into(),
+        "d-i keyboard-configuration/modelcode string pc105".into(),
+        format!("keyboard-configuration keyboard-configuration/layoutcode string {}", loc.tastiera),
+        "keyboard-configuration keyboard-configuration/variantcode string".into(),
+        "keyboard-configuration keyboard-configuration/modelcode string pc105".into(),
+        format!("d-i console-setup/layoutcode string {}", loc.tastiera),
         "d-i netcfg/choose_interface select auto".into(),
         format!("d-i netcfg/get_hostname string {}", riga(&np.nome_host)),
         format!("d-i netcfg/get_domain string {}", riga(&np.dominio)),
@@ -207,7 +230,10 @@ pub fn debian_preseed(np: &NonPresidiata, loc: &Locale, hash: &str) -> String {
         "d-i mirror/http/hostname string deb.debian.org".into(),
         "d-i mirror/http/directory string /debian".into(),
         "d-i mirror/http/proxy string".into(),
+        "d-i console-setup/ask_detect boolean false".into(),
         "d-i passwd/root-login boolean false".into(),
+        // come VirtualBox: l'utente amministra il sistema con sudo
+        "d-i passwd/user-default-groups string sudo".into(),
         format!("d-i passwd/user-fullname string {}", riga(&np.utente)),
         format!("d-i passwd/username string {}", riga(&np.utente)),
         format!("d-i passwd/user-password-crypted password {hash}"),
@@ -215,6 +241,8 @@ pub fn debian_preseed(np: &NonPresidiata, loc: &Locale, hash: &str) -> String {
         format!("d-i time/zone string {}", loc.fuso),
         "d-i clock-setup/ntp boolean true".into(),
         "d-i partman-auto/method string regular".into(),
+        "d-i partman-lvm/device_remove_lvm boolean true".into(),
+        "d-i partman-md/device_remove_md boolean true".into(),
         "d-i partman-auto/choose_recipe select atomic".into(),
         "d-i partman-partitioning/confirm_write_new_label boolean true".into(),
         "d-i partman/choose_partition select finish".into(),
@@ -333,7 +361,11 @@ pub fn autounattend(np: &NonPresidiata, loc: &Locale, efi: bool, lingua_iso: &st
     };
     let partizione_windows = if efi { 3 } else { 1 };
     let chiave = riga(&np.product_key);
-    let (chiave, immagine) = if !chiave.is_empty() {
+    let indice = |n: u32| format!("        <InstallFrom><MetaData wcm:action=\"add\"><Key>/IMAGE/INDEX</Key><Value>{n}</Value></MetaData></InstallFrom>\n");
+    let (chiave, immagine) = if np.edizione > 0 {
+        // edizione scelta nella procedura (come VirtualBox): la chiave solo se data
+        (chiave, indice(np.edizione))
+    } else if !chiave.is_empty() {
         (chiave, String::new())
     } else if server {
         // ISO di valutazione: seconda immagine = Standard con esperienza desktop
@@ -351,7 +383,7 @@ pub fn autounattend(np: &NonPresidiata, loc: &Locale, efi: bool, lingua_iso: &st
     };
     // Windows 11: i controlli di TPM, Secure Boot e memoria non devono fermare
     // l'installazione se l'utente ha cambiato l'hardware proposto.
-    let salta_controlli = ["BypassTPMCheck", "BypassSecureBootCheck", "BypassRAMCheck"]
+    let salta_controlli = ["BypassCPUCheck", "BypassRAMCheck", "BypassSecureBootCheck", "BypassStorageCheck", "BypassTPMCheck"]
         .iter()
         .enumerate()
         .map(|(i, k)| {
@@ -392,6 +424,10 @@ pub fn autounattend(np: &NonPresidiata, loc: &Locale, efi: bool, lingua_iso: &st
       <ComputerName>{computer}</ComputerName>
       <TimeZone>{fuso}</TimeZone>
     </component>
+    <component name="Microsoft-Windows-Deployment" {a}>
+      <RunSynchronous>
+{salta_controlli}      </RunSynchronous>
+    </component>
   </settings>
   <settings pass="oobeSystem">
 {oobe}    <component name="Microsoft-Windows-Shell-Setup" {a}>
@@ -412,6 +448,16 @@ pub fn autounattend(np: &NonPresidiata, loc: &Locale, efi: bool, lingua_iso: &st
           </LocalAccount>
         </LocalAccounts>
       </UserAccounts>
+      <!-- come VirtualBox: primo accesso automatico dell'utente creato -->
+      <AutoLogon>
+        <Enabled>true</Enabled>
+        <LogonCount>1</LogonCount>
+        <Username>{utente}</Username>
+        <Password><Value>{password_accesso}</Value><PlainText>false</PlainText></Password>
+      </AutoLogon>
+      <FirstLogonCommands>
+        <SynchronousCommand wcm:action="add"><Order>1</Order><Description>Niente richiesta sulla rete</Description><CommandLine>reg.exe add "HKLM\SYSTEM\CurrentControlSet\Control\Network\NewNetworkWindowOff" /f</CommandLine></SynchronousCommand>
+      </FirstLogonCommands>
     </component>
   </settings>
 </unattend>
@@ -421,6 +467,7 @@ pub fn autounattend(np: &NonPresidiata, loc: &Locale, efi: bool, lingua_iso: &st
         computer = xml(&nome_computer(&np.nome_host)),
         fuso = fuso_windows(&loc.fuso),
         password = password_windows(&np.password, "Password"),
+        password_accesso = password_windows(&np.password, "Password"),
     )
 }
 
@@ -448,6 +495,45 @@ fn lingua_da_lang_ini(testo: &str) -> String {
         }
     }
     "en-US".into()
+}
+
+/// Edizioni di Windows contenute in `sources/install.wim` (o `.esd`): (indice, nome).
+/// Il file WIM ha in testa la posizione dei suoi metadati XML (UTF-16, non compressi).
+pub fn edizioni_windows(iso: &Path) -> Vec<(u32, String)> {
+    let Ok(mut i) = Iso::apri(iso) else { return Vec::new() };
+    for f in ["sources/install.wim", "sources/install.esd"] {
+        let Ok(testa) = i.leggi_parte(f, 0, 208) else { continue };
+        if testa.len() < 96 || &testa[..8] != b"MSWIM\0\0\0" {
+            continue;
+        }
+        let dim = u64::from_le_bytes(testa[72..80].try_into().unwrap()) & 0x00ff_ffff_ffff_ffff;
+        let pos = u64::from_le_bytes(testa[80..88].try_into().unwrap());
+        if dim == 0 || dim > 16 << 20 {
+            continue;
+        }
+        let Ok(xml) = i.leggi_parte(f, pos, dim) else { continue };
+        let u: Vec<u16> = xml.chunks(2).filter(|c| c.len() == 2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return immagini_da_xml(&String::from_utf16_lossy(&u));
+    }
+    Vec::new()
+}
+
+fn immagini_da_xml(x: &str) -> Vec<(u32, String)> {
+    let tra = |t: &str, tag: &str| -> Option<String> {
+        let a = t.find(&format!("<{tag}>"))? + tag.len() + 2;
+        let b = t[a..].find(&format!("</{tag}>"))? + a;
+        Some(t[a..b].trim().to_string())
+    };
+    let mut out = Vec::new();
+    for pezzo in x.split("<IMAGE INDEX=\"").skip(1) {
+        let Some((n, resto)) = pezzo.split_once('"') else { continue };
+        let Ok(indice) = n.parse::<u32>() else { continue };
+        let corpo = resto.split("</IMAGE>").next().unwrap_or("");
+        // il nome mostrato (anche tradotto) se c'è, altrimenti quello tecnico
+        let nome = tra(corpo, "DISPLAYNAME").or_else(|| tra(corpo, "NAME")).unwrap_or_else(|| format!("Edizione {indice}"));
+        out.push((indice, nome.replace("&amp;", "&")));
+    }
+    out
 }
 
 // ------------------------------------------------------------ initrd
@@ -657,11 +743,53 @@ mod test {
             in_background: false,
             strumenti_ospite: true,
             iso_driver: String::new(),
+            edizione: 0,
         }
     }
 
     fn loc() -> Locale {
         Locale { lingua: "it_IT".into(), tastiera: "it".into(), fuso: "Europe/Rome".into() }
+    }
+
+    #[test]
+    fn edizioni_da_install_wim() {
+        let x = r#"<WIM><TOTALBYTES>1</TOTALBYTES><IMAGE INDEX="1"><NAME>Windows 11 Home</NAME><DISPLAYNAME>Windows 11 Home</DISPLAYNAME></IMAGE><IMAGE INDEX="6"><NAME>Windows 11 Pro</NAME><DISPLAYNAME>Windows 11 Pro</DISPLAYNAME></IMAGE><IMAGE INDEX="7"><NAME>Windows Server 2022 SERVERSTANDARD</NAME></IMAGE></WIM>"#;
+        assert_eq!(
+            immagini_da_xml(x),
+            vec![(1, "Windows 11 Home".into()), (6, "Windows 11 Pro".into()), (7, "Windows Server 2022 SERVERSTANDARD".into())]
+        );
+        // un vero file WIM finto (intestazione + XML UTF-16) dentro un CD
+        let dir = std::env::temp_dir().join(format!("bisarca-wim-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut xml: Vec<u8> = vec![0xff, 0xfe];
+        xml.extend(x.encode_utf16().flat_map(|c| c.to_le_bytes()));
+        let mut wim = vec![0u8; 208];
+        wim[..8].copy_from_slice(b"MSWIM\0\0\0");
+        wim[72..80].copy_from_slice(&(xml.len() as u64).to_le_bytes());
+        wim[80..88].copy_from_slice(&208u64.to_le_bytes());
+        wim.extend(&xml);
+        let albero = dir.join("albero");
+        fs::create_dir_all(albero.join("sources")).unwrap();
+        fs::write(albero.join("sources").join("install.wim"), &wim).unwrap();
+        let iso = dir.join("win.iso");
+        if std::process::Command::new("genisoimage").args(["-quiet", "-udf", "-J", "-o"]).arg(&iso).arg(&albero).status().map(|s| s.success()).unwrap_or(false) {
+            let e = edizioni_windows(&iso);
+            assert_eq!(e.len(), 3);
+            assert_eq!(e[1], (6, "Windows 11 Pro".to_string()));
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn lingua_del_computer() {
+        let v = |x: &[&str]| lingua_da_candidati(&x.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(v(&["it_IT.UTF-8", "it", "C"]), "it_IT");
+        assert_eq!(v(&["C.UTF-8", "it", "C"]), "it_IT");
+        assert_eq!(v(&["de_CH.UTF-8"]), "de_CH");
+        assert_eq!(v(&["en", "C"]), "en_US");
+        assert_eq!(v(&["C"]), "en_US");
+        assert_eq!(tastiera_da_lingua("it_IT"), "it");
+        assert_eq!(tastiera_da_lingua("en_GB"), "gb");
     }
 
     #[test]
