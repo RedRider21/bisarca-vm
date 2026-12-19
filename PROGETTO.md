@@ -57,7 +57,16 @@ comprese le schede nascoste.
 
 ## Architettura del codice (tappa 1)
 - `src/vm.rs` modello di una VM (stesse impostazioni di VirtualBox, nomi dei dispositivi QEMU)
-- `src/so.rs` catalogo SO ospiti con gli **stessi id OSType di VirtualBox** (import .vbox diretto)
+- `src/so.rs` tipi di SO ospite: `src/so_catalogo.rs` è **generato** da un VirtualBox installato con
+  `strumenti/genera-catalogo-so.py` (interfaccia IGuestOSType: 228 tipi di VirtualBox 7.2.24 con id,
+  famiglia, sottotipo, 32/64 bit, ARM, RAM/VRAM/disco/CPU consigliati, EFI, Secure Boot, TPM, orologio UTC,
+  USB 3). Ordine delle famiglie e proposta per famiglia verificati sulla procedura «Nuova» di VirtualBox
+  (Windows → Windows 11, Linux → Oracle Linux, altrimenti la prima a 64 bit). La scelta mentre si scrive
+  il nome usa la stessa tabella di espressioni di VirtualBox (ricavata dal programma `VirtualBox` e
+  verificata su dieci nomi): se il nome non contiene «32» o «64» si aggiunge «64». Fedeli anche i suoi
+  difetti (la regola `debian.*8*32` fa diventare «Debian 32» un Debian 8). Per le ISO si leggono in più
+  versione e architettura dal nome del file (VirtualBox le legge dal contenuto). Prima il catalogo era
+  scritto a mano con 22 tipi quasi tutti a 64 bit: per questo mancavano i 32 bit.
 - `src/config.rs` `Bisarca.json` (VM registrate, supporti, cartella macchine) + file `.bvm` JSON per VM;
   `BISARCA_USER_HOME` per una configurazione isolata; scrittura atomica
 - `src/ui/` finestra principale (`finestra.rs`), barra menu dinamica per strumento (`menu.rs`),

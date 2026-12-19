@@ -254,7 +254,7 @@ pub fn testi_widget(w: &gtk::Widget, out: &mut Vec<String>) {
 
 fn distribuzioni(famiglia: &str) -> Vec<&'static str> {
     let mut v: Vec<&'static str> = Vec::new();
-    for t in crate::so::CATALOGO.iter().filter(|t| t.famiglia == famiglia && !t.distribuzione.is_empty()) {
+    for t in crate::so::CATALOGO.iter().filter(|t| crate::so::visibile(t) && t.famiglia == famiglia && !t.distribuzione.is_empty()) {
         if !v.contains(&t.distribuzione) {
             v.push(t.distribuzione);
         }
@@ -265,7 +265,7 @@ fn distribuzioni(famiglia: &str) -> Vec<&'static str> {
 fn versioni(famiglia: &str, distribuzione: &str) -> Vec<&'static crate::so::TipoSo> {
     crate::so::CATALOGO
         .iter()
-        .filter(|t| t.famiglia == famiglia && (distribuzione.is_empty() || t.distribuzione == distribuzione))
+        .filter(|t| crate::so::visibile(t) && t.famiglia == famiglia && (distribuzione.is_empty() || t.distribuzione == distribuzione))
         .collect()
 }
 
@@ -317,7 +317,9 @@ pub fn scelta_so(g: &gtk::Grid, r: i32, id: &str, cambio: Rc<dyn Fn(&'static cra
             blocco.set(true);
             let voci: Vec<&str> = vs.iter().map(|t| t.descrizione).collect();
             vers.set_model(Some(&gtk::StringList::new(&voci)));
-            let i = scegli.and_then(|id| vs.iter().position(|t| t.id == id)).unwrap_or(0);
+            // senza una scelta si propone quella di VirtualBox
+            let proposta = crate::so::predefinito(famiglia, d).map(|t| t.id);
+            let i = scegli.or(proposta).and_then(|id| vs.iter().position(|t| t.id == id)).unwrap_or(0);
             vers.set_selected(i as u32);
             blocco.set(false);
             if let Some(t) = vs.get(i) {
@@ -328,10 +330,12 @@ pub fn scelta_so(g: &gtk::Grid, r: i32, id: &str, cambio: Rc<dyn Fn(&'static cra
     let riempi_distribuzioni = {
         let (distr, blocco, rv, cf) = (distr.clone(), blocco.clone(), riempi_versioni.clone(), corrente_famiglia.clone());
         Rc::new(move |scegli_distr: Option<&str>, scegli_id: Option<&str>| {
-            let ds = distribuzioni(cf());
+            let famiglia = cf();
+            let ds = distribuzioni(famiglia);
             blocco.set(true);
             distr.set_model(Some(&gtk::StringList::new(&ds)));
-            let i = scegli_distr.and_then(|n| ds.iter().position(|d| *d == n)).unwrap_or(0);
+            let proposta = crate::so::predefinito(famiglia, "").map(|t| t.distribuzione);
+            let i = scegli_distr.or(proposta).and_then(|n| ds.iter().position(|d| *d == n)).unwrap_or(0);
             distr.set_selected(i as u32);
             distr.set_sensitive(!ds.is_empty());
             blocco.set(false);

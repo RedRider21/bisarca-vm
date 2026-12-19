@@ -18,7 +18,8 @@ Versione **0.3.1**, in sviluppo (tappa 1 di 4).
 
 | Funzione | Stato |
 |---|---|
-| Finestra principale: strumenti, elenco macchine, scheda Dettagli, menu | ✅ |
+| Finestra principale: strumenti, elenco macchine, scheda Dettagli, menu, menu col tasto destro sulle macchine e scorciatoie da tastiera come VirtualBox 7.2 | ✅ |
+| Tipi di sistema operativo: tutti i 228 di VirtualBox 7.2 (196 su un computer x86, 32 e 64 bit; gli ARM solo su un computer ARM), con gli stessi valori consigliati e la stessa scelta automatica dal nome | ✅ |
 | Pagina Home | ✅ |
 | Configurazione su disco (`Bisarca.json` + un file `.bvm` per VM) | ✅ |
 | Finestra Impostazioni: tutte le 10 sezioni, modalità Base/Esperto, ricerca, avvisi, rinomina della VM | ✅ |
@@ -26,7 +27,7 @@ Versione **0.3.1**, in sviluppo (tappa 1 di 4).
 | Avvio delle VM con QEMU su Linux: Avvia (normale / senza interfaccia), Pausa, Reset, Spegnimento ACPI, Spegni, Salva lo stato e ripresa, Scarta lo stato; stato aggiornato nell'elenco, ricollegamento alle VM accese alla riapertura, avvisi per le impostazioni che QEMU non permette, errori con il registro `Logs/Bisarca.log` | ✅ |
 | Tutte le impostazioni provate con QEMU vero (38 configurazioni): [VERIFICA-IMPOSTAZIONI.md](VERIFICA-IMPOSTAZIONI.md) | ✅ |
 | Rimuovi (solo dall'elenco o eliminando tutti i file, con i dischi non usati da altre macchine) e Apri una macchina esistente (`.bvm`) | ✅ |
-| Installazione non presidiata: Ubuntu (autoinstall), Debian (preseed), Fedora / Red Hat (kickstart), Windows 10/11/Server (Autounattend.xml); la macchina parte da sola dopo la procedura, si riavvia dal disco a installazione finita; password solo cifrate nei file di Linux, dati cancellati alla fine | ✅ collaudata con Debian 13.8 (anche con Secure Boot) e Fedora 45 Server; Ubuntu e Windows da collaudare |
+| Installazione non presidiata: Ubuntu dalla 20.04 (autoinstall), Debian dalla 10 (preseed), Fedora / Red Hat dalla 8 (kickstart), Windows 10/11/Server dal 2016 (Autounattend.xml), tutti a 64 bit; la macchina parte da sola dopo la procedura, si riavvia dal disco a installazione finita; password solo cifrate nei file di Linux, dati cancellati alla fine | ✅ collaudata con Debian 13.8 (anche con Secure Boot) e Fedora 45 Server; Ubuntu e Windows da collaudare |
 | Finestra Preferenze (cartella predefinita delle macchine, lingua, aggiornamenti…) | da fare |
 | Istantanee, supporti, reti, finestra della VM | tappa 2 |
 | Importazione/esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |

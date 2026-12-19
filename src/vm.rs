@@ -729,10 +729,10 @@ impl Vm {
         }
         if tipo.tpm {
             vm.sistema.tpm = "2.0".into();
-            vm.sistema.secure_boot = efi;
         }
-        vm.sistema.orologio_utc = !windows;
-        vm.schermo.memoria_video_mb = if windows { 128 } else { 16 };
+        vm.sistema.secure_boot = efi && tipo.secure_boot;
+        vm.sistema.orologio_utc = tipo.orologio_utc;
+        vm.schermo.memoria_video_mb = tipo.vram_mb;
         vm.schermo.scheda = if windows { SchedaGrafica::VgaStandard } else { SchedaGrafica::VmwareSvga };
         vm.usb.abilitato = true;
         let disco = disco.map(|d| Collegamento {

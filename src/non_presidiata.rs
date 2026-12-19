@@ -35,13 +35,29 @@ pub enum Metodo {
 }
 
 impl Metodo {
+    /// Il metodo per quel tipo di VirtualBox. Solo sistemi a 64 bit x86 delle
+    /// versioni che usano lo stesso programma d'installazione: Ubuntu dalla
+    /// 20.04 (autoinstall), Debian dalla 10 (preseed), Fedora e Red Hat dalla
+    /// 8 (kickstart), Windows 10, 11 e Server dal 2016 (autounattend.xml).
     pub fn da_tipo(tipo_so: &str) -> Option<Metodo> {
-        Some(match tipo_so {
-            "Ubuntu_64" => Metodo::Ubuntu,
-            "Debian_64" => Metodo::Debian,
-            "Fedora_64" | "RedHat_64" => Metodo::Kickstart,
-            "Windows11_64" | "Windows10_64" | "Windows2022_64" | "Windows2019_64" => Metodo::Windows,
-            _ => return None,
+        let t = tipo_so;
+        if !t.ends_with("_64") {
+            return None;
+        }
+        let num = |p: &str| -> Option<u32> {
+            let r = t.strip_prefix(p)?.trim_end_matches("_64").trim_end_matches("_LTS");
+            if r.is_empty() { Some(u32::MAX) } else { r.parse().ok() }
+        };
+        Some(if num("Ubuntu").is_some_and(|v| v >= 20) {
+            Metodo::Ubuntu
+        } else if num("Debian").is_some_and(|v| v >= 10) {
+            Metodo::Debian
+        } else if t == "Fedora_64" || num("RedHat").is_some_and(|v| v >= 8) {
+            Metodo::Kickstart
+        } else if matches!(t, "Windows10_64" | "Windows11_64" | "Windows2016_64" | "Windows2019_64" | "Windows2022_64" | "Windows2025_64") {
+            Metodo::Windows
+        } else {
+            return None;
         })
     }
 }

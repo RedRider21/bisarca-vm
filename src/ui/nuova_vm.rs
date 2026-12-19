@@ -228,9 +228,9 @@ impl Procedura {
     fn tipo_cambiato(&self, t: &'static TipoSo) {
         self.tipo.set(t);
         self.memoria.set_value(t.ram_mb as f64);
-        self.cpu.set_value(if t.ram_mb >= 4096 { 2.0 } else { 1.0 });
+        self.cpu.set_value(t.cpu as f64);
         self.efi.set_active(t.efi);
-        self.imposta_disco(t.disco_gb as u64 * GB);
+        self.imposta_disco(t.disco_mb as u64 * MB);
         self.verifica();
     }
 
@@ -715,7 +715,7 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
                 return;
             }
             // come VirtualBox: scrivendo "Ubuntu" o "Windows 11" si sceglie il tipo
-            if let Some(t) = so::indovina(&e.text()) {
+            if let Some(t) = so::dal_nome(&e.text()) {
                 if t.id != p2.tipo.get().id {
                     if let Some(s) = p2.so.borrow().as_ref() {
                         (s.imposta)(t.id);
