@@ -25,6 +25,14 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 - [x] Lettore ottico del computer (lettore host) e casella «Passthrough» — scritto e coperto dai test; da provare con un lettore vero (questo PC non ne ha)
 - [x] Salva lo stato con le cartelle 9p montate: provato con qemu-guest-agent (cartelle smontate, stato salvato, ripresa con la memoria intatta, cartelle rimontate da sole) e senza agente (messaggio, macchina accesa)
 
+## ▶ RIPARTIRE DA QUI (fermati il 20/12/2026 su richiesta dell'utente)
+Pubblicata la **0.5.0** (pacchetto completo: QEMU 11.2, swtpm, virtiofsd, OVMF nello zip; io_uring; Salva lo stato con virtiofs) su GitHub e Pages.
+Prossimo, nell'ordine di questo elenco:
+1. Punto 3b rimasto: valutare hugepages/iothread (misurando) e provare lo zip su una distribuzione desktop pulita diversa da Mint.
+2. Area 4 (Sistema e schermo), poi 5, 6, 7.
+3. La parte Windows del pacchetto (QEMU per Windows 199.224.856 byte, TPM su host Windows da verificare) con la tappa 3.
+Per ricostruire il motore: `strumenti/costruisci-motore.sh` (i download sono in target/terzi/scarichi, i file di compilazione sono stati cancellati per liberare spazio).
+
 ## 3b. Pacchetto completo, ultime versioni (richiesto il 20/12/2026)
 Obiettivo: lo zip su GitHub contiene tutto, chi lo scarica non deve installare altro; componenti all'ultima versione stabile, compilati per la massima velocità.
 - [x] Elenco dei componenti con versioni e dimensioni esatte dei download → ok dell'utente prima di scaricare (20/12)
