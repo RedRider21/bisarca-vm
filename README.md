@@ -17,8 +17,8 @@ VirtualBox è un marchio registrato di Oracle.
 **Sito:** https://redrider21.github.io/bisarca-vm/ (italiano e inglese)
 
 Versione portatile per Linux x86_64 (non serve installarla):
-[bisarca-vm-0.4.1-linux-x86_64.zip](https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.1/bisarca-vm-0.4.1-linux-x86_64.zip)
-([SHA256SUMS](https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.1/SHA256SUMS), tutte le versioni in
+[bisarca-vm-0.4.2-linux-x86_64.zip](https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.2/bisarca-vm-0.4.2-linux-x86_64.zip)
+([SHA256SUMS](https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.2/SHA256SUMS), tutte le versioni in
 [Releases](https://github.com/RedRider21/bisarca-vm/releases)).
 
 1. Scompatta lo zip dove vuoi.
@@ -53,7 +53,7 @@ aggiorna da sola a ogni modifica.
 
 ## Stato
 
-Versione **0.4.1**, in sviluppo (tappa 1 di 4).
+Versione **0.4.2**, in sviluppo (tappa 1 di 4).
 
 | Funzione | Stato |
 |---|---|
