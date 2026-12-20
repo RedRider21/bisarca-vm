@@ -70,3 +70,48 @@ mod test {
         assert_eq!(super::dimensione(512), "512 B");
     }
 }
+
+/// Tasti che in un campo di testo servono per scrivere (seleziona tutto,
+/// copia, incolla, taglia, annulla, ripeti).
+fn tasto_di_scrittura(accel: &str) -> bool {
+    let Some((tasto, mod_)) = gtk::accelerator_parse(accel) else { return false };
+    let t = tasto.to_lower().name().map(|n| n.to_string()).unwrap_or_default();
+    mod_.contains(gtk::gdk::ModifierType::CONTROL_MASK) && !mod_.contains(gtk::gdk::ModifierType::ALT_MASK) && ["a", "c", "v", "x", "z", "y"].contains(&t.as_str())
+}
+
+/// Le scorciatoie dell'applicazione hanno la precedenza sui campi di testo: con
+/// Ctrl+A = «Apri...» (come in VirtualBox) Ctrl+A non selezionerebbe il testo.
+/// Finché `campo` ha il fuoco quelle scorciatoie si tolgono, poi si rimettono.
+pub fn proteggi_campo(campo: &impl IsA<gtk::Widget>) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let tolte: Rc<RefCell<Vec<(String, Vec<String>)>>> = Rc::new(RefCell::new(Vec::new()));
+    let app = |w: &Option<gtk::Widget>| w.as_ref()?.root().and_then(|r| r.downcast::<gtk::Window>().ok()).and_then(|w| w.application());
+    let fuoco = gtk::EventControllerFocus::new();
+    {
+        let tolte = tolte.clone();
+        fuoco.connect_enter(move |c| {
+            let Some(app) = app(&c.widget()) else { return };
+            let mut tolte = tolte.borrow_mut();
+            if !tolte.is_empty() {
+                return;
+            }
+            for azione in app.list_action_descriptions() {
+                let accels: Vec<String> = app.accels_for_action(&azione).iter().map(|s| s.to_string()).collect();
+                if accels.iter().any(|a| tasto_di_scrittura(a)) {
+                    let resto: Vec<&str> = accels.iter().filter(|a| !tasto_di_scrittura(a)).map(String::as_str).collect();
+                    app.set_accels_for_action(&azione, &resto);
+                    tolte.push((azione.to_string(), accels));
+                }
+            }
+        });
+    }
+    fuoco.connect_leave(move |c| {
+        let Some(app) = app(&c.widget()) else { return };
+        for (azione, accels) in tolte.borrow_mut().drain(..) {
+            let a: Vec<&str> = accels.iter().map(String::as_str).collect();
+            app.set_accels_for_action(&azione, &a);
+        }
+    });
+    campo.add_controller(fuoco);
+}

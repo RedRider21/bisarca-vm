@@ -55,6 +55,9 @@ struct Widget {
     pulsanti_scheda: Vec<(gtk::ToggleButton, gtk::Label)>,
     btn_avvia_menu: gtk::MenuButton,
     btn_impostazioni: gtk::Button,
+    barra_cerca: gtk::Box,
+    campo_cerca: gtk::Entry,
+    conta_cerca: gtk::Label,
 }
 
 /// Elemento da selezionare dopo aver ridisegnato l'elenco.
@@ -75,6 +78,9 @@ pub struct Gestore {
     /// Contatori delle intestazioni dei gruppi (None per le macchine).
     contatori: RefCell<Vec<Option<gtk::Box>>>,
     da_selezionare: RefCell<Option<Chiave>>,
+    /// Cerca: uuid delle macchine trovate (in ordine di elenco) e quella attuale.
+    trovate: RefCell<Vec<String>>,
+    trovata: Cell<usize>,
     /// VM in esecuzione, per uuid.
     sessioni: RefCell<HashMap<String, Sessione>>,
 }
@@ -209,6 +215,10 @@ impl Gestore {
                     }
                     Voce::Macchina { indice, livello } => {
                         let riga = riga_macchina(&vms[*indice].1);
+                        // durante una ricerca le macchine che non corrispondono sono grigie
+                        if w.barra_cerca.is_visible() && !w.campo_cerca.text().is_empty() && !self.trovate.borrow().contains(&vms[*indice].1.uuid) {
+                            riga.add_css_class("non-trovata");
+                        }
                         if let Some(c) = riga.child() {
                             c.set_margin_start(RIENTRO * *livello as i32);
                         }
@@ -350,6 +360,88 @@ impl Gestore {
         self.cambia_gruppi(&|p| p.to_string(), Some(uuid), Chiave::Vm(uuid.to_string()));
     }
 
+    /// Macchina → Cerca (Ctrl+F): mostra la barra in fondo all'elenco.
+    fn apri_cerca(&self) {
+        let w = self.w();
+        if *self.strumento.borrow() != "macchine" {
+            self.mostra_strumento("macchine");
+        }
+        w.barra_cerca.set_visible(true);
+        w.campo_cerca.grab_focus();
+    }
+
+    /// Esc o la X: la barra sparisce, le macchine tornano normali, la
+    /// selezione resta dov'è.
+    fn chiudi_cerca(&self) {
+        let w = self.w();
+        w.barra_cerca.set_visible(false);
+        w.campo_cerca.set_text("");
+        w.elenco.grab_focus();
+    }
+
+    /// Macchine in ordine di elenco, come se tutti i gruppi fossero aperti.
+    fn macchine_in_ordine(&self) -> Vec<usize> {
+        let gv = self.gruppi_vm();
+        let mut tutti_aperti = self.glob.borrow().gruppi.clone();
+        for p in gruppi::tutti(&gv, &tutti_aperti) {
+            gruppi::imposta_aperto(&mut tutti_aperti, &p, true);
+        }
+        gruppi::righe(&gv, &tutti_aperti)
+            .into_iter()
+            .filter_map(|v| match v {
+                Voce::Macchina { indice, .. } => Some(indice),
+                Voce::Gruppo { .. } => None,
+            })
+            .collect()
+    }
+
+    /// Come VirtualBox: si cercano i nomi delle macchine (non dei gruppi), senza
+    /// distinguere maiuscole e minuscole; si va alla prima trovata, le altre
+    /// macchine diventano grigie, il contatore dice «n/totale» e il campo
+    /// diventa rosso se non si trova niente.
+    fn cerca_cambiata(&self) {
+        let w = self.w();
+        let testo = w.campo_cerca.text().to_lowercase();
+        let trovate: Vec<String> = if testo.is_empty() {
+            Vec::new()
+        } else {
+            let vms = self.vm.borrow();
+            self.macchine_in_ordine().into_iter().filter(|&i| vms[i].1.nome.to_lowercase().contains(&testo)).map(|i| vms[i].1.uuid.clone()).collect()
+        };
+        let nessuna = !testo.is_empty() && trovate.is_empty();
+        if nessuna {
+            w.campo_cerca.add_css_class("nessun-risultato");
+        } else {
+            w.campo_cerca.remove_css_class("nessun-risultato");
+        }
+        *self.trovate.borrow_mut() = trovate;
+        self.trovata.set(0);
+        self.vai_a_trovata(0);
+    }
+
+    /// Passa alla corrispondenza successiva (+1), precedente (-1) o resta (0).
+    fn vai_a_trovata(&self, passo: i32) {
+        let w = self.w();
+        let n = self.trovate.borrow().len();
+        if w.campo_cerca.text().is_empty() {
+            w.conta_cerca.set_text("");
+        } else if n == 0 {
+            w.conta_cerca.set_text("0/0");
+        }
+        if n > 0 {
+            let i = (self.trovata.get() as i32 + passo).rem_euclid(n as i32) as usize;
+            self.trovata.set(i);
+            w.conta_cerca.set_text(&format!("{}/{n}", i + 1));
+            let uuid = self.trovate.borrow()[i].clone();
+            let gruppo = self.vm.borrow().iter().find(|(_, v)| v.uuid == uuid).map(|(_, v)| gruppi::normalizza(&v.gruppo));
+            if let Some(g) = gruppo.filter(|g| g != "/") {
+                self.apri_antenati(&g);
+            }
+            *self.da_selezionare.borrow_mut() = Some(Chiave::Vm(uuid));
+        }
+        self.riempi_elenco();
+    }
+
     /// Macchina/Gruppo → Ordina, come VirtualBox 7.2: con una macchina si ordina
     /// il livello in cui si trova, con un gruppo il suo contenuto; prima i
     /// gruppi, poi le macchine, in ordine alfabetico, senza scendere più in basso.
@@ -392,19 +484,6 @@ impl Gestore {
         self.cambia_gruppi(&move |p| gruppi::dopo_separa(p, &g2), None, primo);
     }
 
-    /// Disattiva le azioni attive della finestra e ne restituisce i nomi.
-    fn sospendi_azioni(&self) -> Vec<String> {
-        let win = &self.w().finestra;
-        let attive: Vec<String> = win
-            .list_actions()
-            .iter()
-            .map(|n| n.to_string())
-            .filter(|n| win.lookup_action(n).is_some_and(|a| a.is_enabled()))
-            .collect();
-        self.abilita(&attive.iter().map(String::as_str).collect::<Vec<_>>(), false);
-        attive
-    }
-
     /// Gruppo → Rinomina gruppo: il nome si cambia nell'intestazione, come in
     /// VirtualBox (Invio conferma, Esc annulla).
     fn rinomina_gruppo(self: &Rc<Self>) {
@@ -415,9 +494,7 @@ impl Gestore {
         campo.add_css_class("modifica-gruppo");
         riga.set_child(Some(&campo));
         campo.grab_focus();
-        // le scorciatoie della finestra (Ctrl+A = Apri...) hanno la precedenza sul
-        // campo: finché si scrive restano sospese, così Ctrl+A seleziona il testo
-        let sospese = self.sospendi_azioni();
+        super::util::proteggi_campo(&campo);
         let fatto = Rc::new(Cell::new(false));
         let conferma = {
             let (g, fatto, percorso) = (self.clone(), fatto.clone(), percorso.clone());
@@ -425,7 +502,6 @@ impl Gestore {
                 if fatto.replace(true) {
                     return;
                 }
-                g.abilita(&sospese.iter().map(String::as_str).collect::<Vec<_>>(), true);
                 let (g, percorso) = (g.clone(), percorso.clone());
                 // il campo sparisce col ridisegno: lo si fa fuori dal suo segnale
                 glib::idle_add_local_once(move || {
@@ -866,6 +942,8 @@ pub fn costruisci(app: &gtk::Application) {
         righe: RefCell::new(Vec::new()),
         contatori: RefCell::new(Vec::new()),
         da_selezionare: RefCell::new(None),
+        trovate: RefCell::new(Vec::new()),
+        trovata: Cell::new(0),
     });
 
     let finestra = gtk::ApplicationWindow::builder()
@@ -1007,7 +1085,42 @@ pub fn costruisci(app: &gtk::Application) {
     let contenitore_elenco = gtk::Box::new(gtk::Orientation::Vertical, 0);
     contenitore_elenco.append(&elenco);
     scorri_elenco.set_child(Some(&contenitore_elenco));
-    divisore.set_start_child(Some(&scorri_elenco));
+    scorri_elenco.set_vexpand(true);
+    let sinistra = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    sinistra.append(&scorri_elenco);
+    // barra «Cerca» (Ctrl+F) in fondo all'elenco, come VirtualBox 7.2
+    let barra_cerca = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    barra_cerca.add_css_class("barra-cerca");
+    let chiudi_cerca = gtk::Button::new();
+    chiudi_cerca.set_child(Some(&icone::immagine("cerca-chiudi", 16)));
+    chiudi_cerca.set_tooltip_text(Some(&tr("Chiudi la ricerca")));
+    chiudi_cerca.add_css_class("flat");
+    let campo_cerca = gtk::Entry::new();
+    campo_cerca.set_hexpand(true);
+    let conta_cerca = gtk::Label::new(None);
+    conta_cerca.add_css_class("conta-cerca");
+    let sovrapposto = gtk::Overlay::new();
+    sovrapposto.set_child(Some(&campo_cerca));
+    conta_cerca.set_halign(gtk::Align::End);
+    conta_cerca.set_margin_end(8);
+    conta_cerca.set_can_target(false);
+    sovrapposto.add_overlay(&conta_cerca);
+    sovrapposto.set_hexpand(true);
+    let precedente = gtk::Button::new();
+    precedente.set_child(Some(&icone::immagine("cerca-precedente", 16)));
+    precedente.set_tooltip_text(Some(&tr("Vai alla corrispondenza precedente")));
+    precedente.add_css_class("flat");
+    let successivo = gtk::Button::new();
+    successivo.set_child(Some(&icone::immagine("cerca-successivo", 16)));
+    successivo.set_tooltip_text(Some(&tr("Vai alla corrispondenza successiva")));
+    successivo.add_css_class("flat");
+    barra_cerca.append(&chiudi_cerca);
+    barra_cerca.append(&sovrapposto);
+    barra_cerca.append(&precedente);
+    barra_cerca.append(&successivo);
+    barra_cerca.set_visible(false);
+    sinistra.append(&barra_cerca);
+    divisore.set_start_child(Some(&sinistra));
     divisore.set_resize_start_child(false);
     divisore.set_shrink_start_child(false);
 
@@ -1067,7 +1180,43 @@ pub fn costruisci(app: &gtk::Application) {
         pulsanti_scheda,
         btn_avvia_menu,
         btn_impostazioni: btn_impostazioni_w,
+        barra_cerca: barra_cerca.clone(),
+        campo_cerca: campo_cerca.clone(),
+        conta_cerca,
     });
+    super::util::proteggi_campo(&campo_cerca);
+    {
+        let g = g.clone();
+        campo_cerca.connect_changed(move |_| g.cerca_cambiata());
+    }
+    {
+        let g = g.clone();
+        campo_cerca.connect_activate(move |_| g.vai_a_trovata(1));
+    }
+    {
+        let g = g.clone();
+        successivo.connect_clicked(move |_| g.vai_a_trovata(1));
+    }
+    {
+        let g = g.clone();
+        precedente.connect_clicked(move |_| g.vai_a_trovata(-1));
+    }
+    {
+        let g = g.clone();
+        chiudi_cerca.connect_clicked(move |_| g.chiudi_cerca());
+    }
+    {
+        let tasti = gtk::EventControllerKey::new();
+        let g = g.clone();
+        tasti.connect_key_pressed(move |_, tasto, _, _| {
+            if tasto == gtk::gdk::Key::Escape {
+                g.chiudi_cerca();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        campo_cerca.add_controller(tasti);
+    }
 
     // --- segnali ---
     {
@@ -1273,9 +1422,12 @@ fn installa_azioni(g: &Rc<Gestore>) {
         let g = g.clone();
         semplice("ordina", Box::new(move || g.ordina()));
     }
+    {
+        let g = g.clone();
+        semplice("cerca", Box::new(move || g.apri_cerca()));
+    }
     for (nome, testo) in [
         ("scorciatoia", "Crea scorciatoia sul desktop"),
-        ("cerca", "Cerca"),
     ] {
         let g = g.clone();
         semplice(nome, Box::new(move || super::util::non_disponibile(Some(&g.finestra()), &tr(testo))));

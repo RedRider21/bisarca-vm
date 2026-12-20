@@ -391,6 +391,16 @@ def icone():
             f'<rect x="5" y="11" width="17" height="17" rx="2" fill="none" stroke="{col}" stroke-width="2.4"/>')
         I["conta-macchine" + suff] = svg(
             f'<rect x="5" y="5" width="22" height="22" rx="3" fill="none" stroke="{col}" stroke-width="2.4"/>')
+    # barra «Cerca» sotto l'elenco: chiudi (X azzurra), precedente e successivo
+    # (lente con freccia verde)
+    I["cerca-chiudi"] = svg(
+        '<path d="M8 8L24 24M24 8L8 24" stroke="#1d6fb8" stroke-width="5" stroke-linecap="round"/>'
+        '<path d="M8 8L24 24M24 8L8 24" stroke="#7fc0f0" stroke-width="2.2" stroke-linecap="round"/>')
+    for nome, freccia_d in (("cerca-precedente", "M4 22l7-6v4h8v4h-8v4z"), ("cerca-successivo", "M28 22l-7-6v4h-8v4h8v4z")):
+        I[nome] = svg(
+            '<circle cx="14" cy="12" r="8" fill="#e8f4ff" stroke="#2a6fb0" stroke-width="2.5"/>'
+            '<path d="M20 18l5 5" stroke="#2a6fb0" stroke-width="3" stroke-linecap="round"/>'
+            f'<path d="{freccia_d}" fill="url(#g)" stroke="#2f7a1a" stroke-width="1"/>', grad("g", "verde"))
     # illustrazione di «Clona macchina virtuale»: prato verde e due macchine
     # virtuali identiche, l'originale e la sua copia tratteggiata
     I["clona-illustrazione"] = (

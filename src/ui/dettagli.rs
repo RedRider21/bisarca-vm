@@ -534,6 +534,7 @@ fn apri_editor(ancora: &gtk::Widget, chiave: &str) {
             e.set_text(&vm.nome);
             e.set_width_chars(20);
             e.set_activates_default(true);
+            super::util::proteggi_campo(&e);
             riquadro(ancora, &riga_campo("_Nome MV", &e), move || {
                 let n = e.text().trim().to_string();
                 if !n.is_empty() {

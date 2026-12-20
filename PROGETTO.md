@@ -253,8 +253,7 @@ Comportamento rilevato sul VirtualBox 7.2 vero (VBoxManage modifyvm --groups + p
 Implementazione: `gruppi.rs` (logica pura, con test), `Globale.gruppi` (ordine + aperto/chiuso), `Vm.gruppo`
 nel `.bvm`. Durante la rinomina le azioni della finestra sono sospese, altrimenti Ctrl+A apre «Apri macchina».
 Differenze rimaste: dopo «Separa» VirtualBox seleziona tutti gli elementi usciti (Bisarca non ha ancora la
-selezione multipla, ne seleziona uno); trascinamento delle macchine nei gruppi non ancora fatto; la stessa
-precedenza delle scorciatoie vale negli editor rapidi dei Dettagli (da sistemare).
+selezione multipla, ne seleziona uno); trascinamento delle macchine nei gruppi non ancora fatto.
 
 ## Ordina
 
@@ -262,6 +261,14 @@ Verificato su VirtualBox 7.2: con una macchina selezionata ordina il suo livello
 con un gruppo il contenuto del gruppo; un solo livello, i sottogruppi restano come sono. In Bisarca l'ordine delle
 macchine è quello di `Globale.macchine`, quello dei gruppi `Globale.gruppi` (`gruppi::ordina_al_posto`).
 Correzione collegata: `ricarica()` ricorda la riga selezionata PRIMA di ricaricare le macchine.
+
+## Cerca
+
+Verificato su VirtualBox 7.2: barra sotto l'elenco (X, campo con contatore «n/m» a destra, precedente, successivo);
+solo nomi di macchine (i gruppi no), maiuscole indifferenti, ordine di elenco; si seleziona la trovata aprendo il
+suo gruppo; non trovate in grigio; nessun risultato = campo rosso «0/0»; Esc chiude e toglie il grigio.
+`util::proteggi_campo`: finché un campo ha il fuoco toglie le scorciatoie Ctrl+A/C/V/X/Z/Y dell'applicazione e
+poi le rimette (usato da Cerca, Rinomina gruppo e Nome nei Dettagli).
 
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".

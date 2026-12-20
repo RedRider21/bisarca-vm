@@ -497,3 +497,23 @@ label.grassetto {
   font-weight: bold;
   min-height: 24px;
 }
+
+/* barra «Cerca» in fondo all'elenco delle macchine */
+.barra-cerca {
+  padding: 3px 4px;
+  background-color: #faf9f8;
+}
+.barra-cerca button.flat {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 2px;
+}
+entry.nessun-risultato {
+  background-color: #f8a8a8;
+}
+.conta-cerca {
+  color: #303030;
+}
+.elenco-macchine row.non-trovata > box {
+  filter: grayscale(100%) opacity(55%);
+}
