@@ -157,6 +157,11 @@ impl Gestore {
 
     /// Ricarica configurazione e VM dal disco e ridisegna l'elenco.
     fn ricarica(&self) {
+        // la riga selezionata va riconosciuta prima di cambiare l'elenco delle
+        // macchine (gli indici delle righe valgono per quello vecchio)
+        if self.da_selezionare.borrow().is_none() && self.w.get().is_some() {
+            *self.da_selezionare.borrow_mut() = self.chiave_selezionata();
+        }
         let glob = Globale::carica();
         // stesso ordine di registrazione, come l'elenco di VirtualBox
         let vm = glob.carica_macchine();
@@ -343,6 +348,31 @@ impl Gestore {
             return self.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile cambiare il gruppo delle macchine virtuali.")));
         }
         self.cambia_gruppi(&|p| p.to_string(), Some(uuid), Chiave::Vm(uuid.to_string()));
+    }
+
+    /// Macchina/Gruppo → Ordina, come VirtualBox 7.2: con una macchina si ordina
+    /// il livello in cui si trova, con un gruppo il suo contenuto; prima i
+    /// gruppi, poi le macchine, in ordine alfabetico, senza scendere più in basso.
+    fn ordina(self: &Rc<Self>) {
+        let gv = self.gruppi_vm();
+        let livello = match self.voce_selezionata() {
+            Some(Voce::Gruppo { percorso, .. }) => percorso,
+            Some(Voce::Macchina { indice, .. }) => gv[indice].clone(),
+            None => "/".into(),
+        };
+        let info: HashMap<String, (String, String)> =
+            self.vm.borrow().iter().map(|(_, v)| (v.uuid.clone(), (gruppi::normalizza(&v.gruppo), v.nome.clone()))).collect();
+        let mut glob = Globale::carica();
+        gruppi::ordina_gruppi(&mut glob.gruppi, &livello, &gv);
+        gruppi::ordina_al_posto(
+            &mut glob.macchine,
+            |m| info.get(&m.uuid).is_some_and(|(g, _)| *g == livello),
+            |m| info.get(&m.uuid).map(|(_, n)| n.clone()).unwrap_or_default(),
+        );
+        if let Err(e) = glob.salva() {
+            return self.messaggio(gtk::MessageType::Error, &e.to_string());
+        }
+        self.ricarica();
     }
 
     /// Gruppo → Separa gruppo: il contenuto sale di un livello.
@@ -1239,9 +1269,12 @@ fn installa_azioni(g: &Rc<Gestore>) {
         });
     }
     win.add_action(&sposta_gruppo);
+    {
+        let g = g.clone();
+        semplice("ordina", Box::new(move || g.ordina()));
+    }
     for (nome, testo) in [
         ("scorciatoia", "Crea scorciatoia sul desktop"),
-        ("ordina", "Ordina"),
         ("cerca", "Cerca"),
     ] {
         let g = g.clone();

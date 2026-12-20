@@ -200,6 +200,29 @@ pub fn imposta_aperto(salvati: &mut Vec<GruppoSalvato>, percorso: &str, si: bool
     }
 }
 
+/// Riordina sul posto gli elementi scelti da `scelto` (gli altri restano dove
+/// sono), in ordine alfabetico senza distinguere maiuscole e minuscole.
+pub fn ordina_al_posto<T: Clone>(v: &mut [T], scelto: impl Fn(&T) -> bool, nome: impl Fn(&T) -> String) {
+    let posti: Vec<usize> = (0..v.len()).filter(|&i| scelto(&v[i])).collect();
+    let mut voci: Vec<T> = posti.iter().map(|&i| v[i].clone()).collect();
+    voci.sort_by_cached_key(|x| nome(x).to_lowercase());
+    for (p, x) in posti.into_iter().zip(voci) {
+        v[p] = x;
+    }
+}
+
+/// «Ordina» sui gruppi: mette in ordine alfabetico i sottogruppi diretti di
+/// `padre` (come VirtualBox, non quelli più in basso).
+pub fn ordina_gruppi(salvati: &mut Vec<GruppoSalvato>, padre: &str, gruppi_vm: &[String]) {
+    let diretti = figli(padre, gruppi_vm, salvati);
+    for f in &diretti {
+        if !salvati.iter().any(|s| &s.percorso == f) {
+            salvati.push(GruppoSalvato { percorso: f.clone(), aperto: false });
+        }
+    }
+    ordina_al_posto(salvati, |s| diretti.contains(&s.percorso), |s| nome(&s.percorso).to_string());
+}
+
 /// Toglie dai salvati i gruppi che non esistono più (rimasti senza macchine).
 pub fn pulisci(salvati: &mut Vec<GruppoSalvato>, gruppi_vm: &[String]) {
     let esistenti = tutti(gruppi_vm, salvati);
@@ -259,6 +282,21 @@ mod test {
         // il sottomenu di Alfa non propone il gruppo in cui sta già
         assert_eq!(destinazioni("/Lavoro", &vm, &s), g(&["/Lavoro/Server"]));
         assert_eq!(destinazioni("/", &vm, &s), g(&["/Lavoro", "/Lavoro/Server"]));
+    }
+
+    #[test]
+    fn ordina_un_livello_solo() {
+        // gruppi Zulu, Casa, Ape al primo livello; dentro Zulu il sottogruppo Ruby e Kilo
+        let vm = g(&["/Zulu", "/Casa", "/Ape", "/Zulu/Ruby", "/Zulu/Kilo", "/"]);
+        let mut s = Vec::new();
+        ordina_gruppi(&mut s, "/", &vm);
+        assert_eq!(tutti(&vm, &s), g(&["/Ape", "/Casa", "/Zulu", "/Zulu/Ruby", "/Zulu/Kilo"]));
+        ordina_gruppi(&mut s, "/Zulu", &vm);
+        assert_eq!(tutti(&vm, &s), g(&["/Ape", "/Casa", "/Zulu", "/Zulu/Kilo", "/Zulu/Ruby"]));
+        // le macchine: solo quelle del livello scelto cambiano posto
+        let mut m = vec![("Gamma", "/Zulu"), ("zeta", "/"), ("Alfa", "/Zulu"), ("beta", "/"), ("Beta", "/Zulu")];
+        ordina_al_posto(&mut m, |x| x.1 == "/Zulu", |x| x.0.to_string());
+        assert_eq!(m, vec![("Alfa", "/Zulu"), ("zeta", "/"), ("Beta", "/Zulu"), ("beta", "/"), ("Gamma", "/Zulu")]);
     }
 
     #[test]

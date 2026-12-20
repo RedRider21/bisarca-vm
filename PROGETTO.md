@@ -256,6 +256,13 @@ Differenze rimaste: dopo «Separa» VirtualBox seleziona tutti gli elementi usci
 selezione multipla, ne seleziona uno); trascinamento delle macchine nei gruppi non ancora fatto; la stessa
 precedenza delle scorciatoie vale negli editor rapidi dei Dettagli (da sistemare).
 
+## Ordina
+
+Verificato su VirtualBox 7.2: con una macchina selezionata ordina il suo livello (gruppi e macchine, alfabetico),
+con un gruppo il contenuto del gruppo; un solo livello, i sottogruppi restano come sono. In Bisarca l'ordine delle
+macchine è quello di `Globale.macchine`, quello dei gruppi `Globale.gruppi` (`gruppi::ordina_al_posto`).
+Correzione collegata: `ricarica()` ricorda la riga selezionata PRIMA di ricaricare le macchine.
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con
