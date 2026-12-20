@@ -16,9 +16,9 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 - [x] Prova reale con Alpine
 
 ## 2. Cartelle condivise
-- [ ] «Montaggio automatico» e «Punto di montaggio» davvero applicati (ospite Linux: `/media/sf_NOME` o il punto scelto, tramite l'agente ospite)
+- [x] «Montaggio automatico» e «Punto di montaggio» davvero applicati (ospite Linux: `/media/sf_NOME` o il punto scelto, tramite l'agente ospite)
 - [ ] Ospiti Windows: virtiofs (virtiofsd senza root) + driver virtio-win
-- [ ] Prova reale con Alpine
+- [x] Prova reale con Alpine (montaggio, scrittura, sola lettura, rimontaggio)
 
 ## 3. Archiviazione
 - [ ] Controller mancanti: PIIX3 (IDE), ICH6 (IDE), BusLogic (SCSI), LsiLogic SAS (SAS) — menu «Aggiungi controller» con gli 11 di VirtualBox nello stesso ordine

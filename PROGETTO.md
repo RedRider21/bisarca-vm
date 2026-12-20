@@ -302,6 +302,16 @@ deve poter scrivere /dev/bus/usb/BBB/AAA; la regola `/etc/udev/rules.d/70-bisarc
 (20/12/2026) con Alpine 3.25 e la webcam: presa all'avvio, presa a caldo dopo il permesso, restituita quando il
 filtro si spegne e quando la macchina si spegne (driver uvcvideo di nuovo attivo).
 
+## Cartelle condivise
+
+virtio-9p (`-fsdev local,security_model=none[,readonly=on]` + `virtio-9p-pci,mount_tag=NOME`). Montaggio
+automatico: `sincronizza_cartelle` avvia per ogni macchina accesa un «montatore» che ogni 15 s, se il QEMU Guest
+Agent risponde, esegue con guest-exec uno script idempotente (`esecuzione::script_montaggio`: `mountpoint -q` ||
+`mkdir -p` + `mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144[,ro]`), nel punto scelto o in
+`/media/sf_NOME` come VirtualBox. Provato (20/12/2026) con Alpine 3.25 + qemu-guest-agent: montaggio, scrittura
+verso il computer, sola lettura rifiutata, rimontaggio dopo umount. Windows non ha 9p: servirà virtiofs
+(virtiofsd senza root; quello C di QEMU 7.0 richiede root: provato, «setgroups() failed»).
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con

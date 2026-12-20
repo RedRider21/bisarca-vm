@@ -600,6 +600,70 @@ pub fn salva_stato(_sock: &Path, _file: &Path) -> Result<(), String> {
     Err("non ancora disponibile su Windows".into())
 }
 
+// ------------------------------------------------------- cartelle condivise
+
+/// Virgolette per la shell dell'ospite.
+fn sh(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Dove VirtualBox monta una cartella condivisa automatica in un ospite Linux:
+/// il punto scelto, altrimenti /media/sf_NOME.
+pub fn punto_montaggio(c: &crate::vm::CartellaCondivisa) -> String {
+    let p = c.punto_di_montaggio.trim();
+    if p.is_empty() {
+        format!("/media/sf_{}", c.nome)
+    } else {
+        p.to_string()
+    }
+}
+
+/// Comandi (sh) che montano nell'ospite Linux le cartelle con «Montaggio
+/// automatico»; si possono ripetere: una cartella già montata resta com'è.
+pub fn script_montaggio(cartelle: &[crate::vm::CartellaCondivisa]) -> Option<String> {
+    let mut righe = vec!["modprobe 9pnet_virtio 2>/dev/null; modprobe 9p 2>/dev/null; esito=0".to_string()];
+    for c in cartelle.iter().filter(|c| c.montaggio_automatico) {
+        let punto = punto_montaggio(c);
+        let ro = if c.sola_lettura { ",ro" } else { "" };
+        righe.push(format!(
+            "mountpoint -q {p} 2>/dev/null || {{ mkdir -p {p} && mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144{ro} {t} {p} || esito=1; }}",
+            p = sh(&punto),
+            t = sh(&c.nome)
+        ));
+    }
+    (righe.len() > 1).then(|| {
+        righe.push("exit $esito".into());
+        righe.join("\n")
+    })
+}
+
+/// Esegue lo script di montaggio con il QEMU Guest Agent. `false` se l'agente
+/// non risponde (ospite non ancora partito o agente non installato).
+pub fn monta_cartelle(qga: &Path, script: &str) -> bool {
+    agente(qga, "guest-ping").is_some() && agente_con(qga, "guest-exec", json!({"path": "/bin/sh", "arg": ["-c", script]})).is_some()
+}
+
+#[cfg(test)]
+mod test_cartelle {
+    use crate::vm::CartellaCondivisa;
+
+    #[test]
+    fn montaggio_come_virtualbox() {
+        let c = |nome: &str, auto: bool, ro: bool, punto: &str| CartellaCondivisa {
+            nome: nome.into(),
+            percorso: "/tmp".into(),
+            sola_lettura: ro,
+            montaggio_automatico: auto,
+            punto_di_montaggio: punto.into(),
+        };
+        assert_eq!(super::script_montaggio(&[c("a", false, false, "")]), None, "senza montaggio automatico non si monta niente");
+        let s = super::script_montaggio(&[c("Dati", true, false, ""), c("l'altra", true, true, "/mnt/prova")]).unwrap();
+        assert!(s.contains("mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144 'Dati' '/media/sf_Dati'"));
+        assert!(s.contains("msize=262144,ro 'l'\\''altra' '/mnt/prova'"));
+        assert!(s.contains("mountpoint -q '/media/sf_Dati'"));
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::*;

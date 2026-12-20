@@ -83,6 +83,9 @@ pub struct Gestore {
     trovata: Cell<usize>,
     /// USB: per ogni macchina accesa, i dispositivi già passati (id QEMU).
     usb_passati: std::sync::Arc<std::sync::Mutex<HashMap<String, Vec<String>>>>,
+    /// Cartelle condivise automatiche: per ogni macchina accesa, il segnale
+    /// che ferma il suo «montatore».
+    montatori: RefCell<HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>>,
     /// VM in esecuzione, per uuid.
     sessioni: RefCell<HashMap<String, Sessione>>,
 }
@@ -1012,6 +1015,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         trovate: RefCell::new(Vec::new()),
         trovata: Cell::new(0),
         usb_passati: Default::default(),
+        montatori: RefCell::new(HashMap::new()),
     });
 
     let finestra = gtk::ApplicationWindow::builder()
@@ -1976,8 +1980,48 @@ impl Gestore {
         }
     }
 
+    /// Cartelle condivise con «Montaggio automatico»: come le Guest Additions
+    /// di VirtualBox, appena l'ospite Linux risponde (QEMU Guest Agent) le monta
+    /// in /media/sf_NOME o nel punto scelto, e le rimonta dopo un riavvio.
+    fn sincronizza_cartelle(&self) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let sessioni: Vec<(String, PathBuf)> = self.sessioni.borrow().iter().map(|(u, s)| (u.clone(), s.qmp.clone())).collect();
+        let mut montatori = self.montatori.borrow_mut();
+        montatori.retain(|u, ferma| {
+            let viva = sessioni.iter().any(|(x, _)| x == u);
+            if !viva {
+                ferma.store(true, Ordering::Relaxed);
+            }
+            viva
+        });
+        let vms = self.vm.borrow();
+        for (uuid, qmp) in sessioni {
+            if montatori.contains_key(&uuid) {
+                continue;
+            }
+            let Some(script) = vms.iter().find(|(_, v)| v.uuid == uuid).and_then(|(_, v)| esecuzione::script_montaggio(&v.cartelle_condivise)) else {
+                continue;
+            };
+            let qga = qmp.with_file_name("qga.sock");
+            let ferma = std::sync::Arc::new(AtomicBool::new(false));
+            montatori.insert(uuid, ferma.clone());
+            std::thread::spawn(move || {
+                while !ferma.load(Ordering::Relaxed) && qga.exists() {
+                    esecuzione::monta_cartelle(&qga, &script);
+                    for _ in 0..15 {
+                        if ferma.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(1));
+                    }
+                }
+            });
+        }
+    }
+
     fn controlla_sessioni(self: &Rc<Self>) {
         self.sincronizza_usb();
+        self.sincronizza_cartelle();
         // avviata da una scorciatoia (gestore nascosto): finita la macchina e
         // chiusi i messaggi, il programma termina
         if !self.finestra().is_visible() && self.sessioni.borrow().is_empty() && !gtk::Window::list_toplevels().iter().any(|w| w.is_visible()) {
