@@ -633,6 +633,51 @@ pub fn applica_cavi(sock: &Path, vm: &Vm) {
 /// chiamata fuori dal thread grafico).
 #[cfg(unix)]
 pub fn salva_stato(sock: &Path, file: &Path) -> Result<(), String> {
+    match salva_stato_una_volta(sock, file) {
+        // QEMU non salva lo stato con una cartella virtio-9p montata
+        // nell'ospite: come fa VirtualBox (che salva sempre), Bisarca la
+        // smonta con l'agente ospite, salva, e alla ripresa il montaggio
+        // automatico la rimonta.
+        Err(e) if e.contains("VirtFS") => {
+            let qga = sock.with_file_name("qga.sock");
+            if !smonta_cartelle(&qga) {
+                return Err("Le cartelle condivise sono montate nel sistema ospite e QEMU non può salvare lo stato finché lo restano. \
+                     Bisarca le smonta da sé se nell'ospite c'è qemu-guest-agent; altrimenti smontale tu (umount) e riprova. \
+                     La macchina continua a funzionare."
+                    .into());
+            }
+            salva_stato_una_volta(sock, file).map_err(|e| {
+                if e.contains("VirtFS") {
+                    "Una cartella condivisa è ancora in uso nel sistema ospite (un programma vi tiene aperto un file): chiudilo e riprova. La macchina continua a funzionare.".to_string()
+                } else {
+                    e
+                }
+            })
+        }
+        r => r,
+    }
+}
+
+/// Smonta nell'ospite Linux tutte le cartelle virtio-9p (agente ospite) e
+/// aspetta la fine del comando. `false` se l'agente non risponde.
+#[cfg(unix)]
+fn smonta_cartelle(qga: &Path) -> bool {
+    let script = "for m in $(awk '$3==\"9p\"{print $2}' /proc/mounts); do umount \"$m\" || umount -l \"$m\"; done; sync";
+    let Some(pid) = agente_con(qga, "guest-exec", json!({"path": "/bin/sh", "arg": ["-c", script]})).and_then(|r| r["pid"].as_i64()) else {
+        return false;
+    };
+    let inizio = Instant::now();
+    while inizio.elapsed() < Duration::from_secs(10) {
+        if agente_con(qga, "guest-exec-status", json!({"pid": pid})).and_then(|r| r["exited"].as_bool()) == Some(true) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    false
+}
+
+#[cfg(unix)]
+fn salva_stato_una_volta(sock: &Path, file: &Path) -> Result<(), String> {
     let mut q = Qmp::connetti(sock)?;
     q.esegui("stop", json!({}))?;
     let tmp = file.with_extension("stato.tmp");
