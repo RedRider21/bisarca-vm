@@ -9,6 +9,8 @@ dell'hypervisor di Oracle, lavora **QEMU** (con KVM su Linux e WHPX su Windows).
 > trasporta le tue macchine virtuali.
 > (In inglese: *Bisarca, Italian for "car carrier": it carries all your virtual machines.*)
 
+![Bisarca VM: la Home del gestore](docs/schermate/home.png)
+
 Bisarca VM è un progetto indipendente: non è affiliato a Oracle né a VirtualBox.
 VirtualBox è un marchio registrato di Oracle.
 
