@@ -465,7 +465,27 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             let drive = format!("d{ci}_{di}");
             let ottico = d.tipo == TipoDispositivo::LettoreOttico;
             let mut spec = format!("if=none,id={drive}");
+            let mut passa = false;
             match &d.supporto {
+                // lettore ottico del computer
+                Some(f) if ottico && crate::vm::unita_host(f).is_some() => {
+                    let dev = crate::vm::unita_host(f).unwrap_or_default();
+                    if !Path::new(dev).exists() {
+                        avvisi.push(format!("Il lettore ottico del computer {dev} non c'è: il lettore della macchina resta vuoto."));
+                    } else {
+                        spec.push_str(&format!(",file={},driver=host_cdrom", esc(dev)));
+                        if d.passthrough {
+                            if matches!(c.bus, TipoBus::Scsi | TipoBus::Sas | TipoBus::VirtioScsi) {
+                                passa = true;
+                            } else {
+                                avvisi.push(format!(
+                                    "Il «Passthrough» del lettore {dev} richiede in QEMU un controller SCSI (LsiLogic, LsiLogic SAS o virtio-scsi): su {} il lettore funziona, ma senza masterizzazione.",
+                                    c.nome
+                                ));
+                            }
+                        }
+                    }
+                }
                 Some(f) if !f.is_empty() => {
                     if !Path::new(f).exists() {
                         return Err(format!("Il file «{f}» collegato a {} ({}) non esiste.", c.nome, c.nome_posizione(d.porta, d.dispositivo)));
@@ -484,7 +504,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                 _ if d.tipo == TipoDispositivo::DiscoFisso => continue,
                 _ => {}
             }
-            if ottico {
+            if ottico && !passa {
                 spec.push_str(",media=cdrom,readonly=on");
             }
             arg(&["-drive", &spec]);
@@ -495,7 +515,14 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                 TipoDispositivo::LettoreFloppy => "floppy",
             });
             let ata = if ottico { "ide-cd".to_string() } else { format!("ide-hd{ssd}") };
-            let scsi = if ottico { "scsi-cd".to_string() } else { format!("scsi-hd{ssd}") };
+            // Passthrough: i comandi SCSI vanno dritti al lettore (scsi-block)
+            let scsi = if passa {
+                "scsi-block".to_string()
+            } else if ottico {
+                "scsi-cd".to_string()
+            } else {
+                format!("scsi-hd{ssd}")
+            };
             let dev = match c.bus {
                 TipoBus::Ide if q35 => format!("{ata},drive={drive},bus=ide.{}", d.porta * 2 + d.dispositivo),
                 TipoBus::Ide => format!("{ata},drive={drive},bus=ide.{},unit={}", d.porta, d.dispositivo),
@@ -787,6 +814,37 @@ mod test {
     }
 
     #[test]
+    fn lettore_ottico_del_computer() {
+        // /dev/null fa da lettore: esiste su ogni Linux
+        let coll = |passthrough| Collegamento {
+            porta: 0,
+            dispositivo: 0,
+            tipo: TipoDispositivo::LettoreOttico,
+            supporto: Some("host:/dev/null".into()),
+            ssd: false,
+            collegabile_a_caldo: false,
+            live_cd: false,
+            passthrough,
+        };
+        let mut vm = Vm::default();
+        vm.archiviazione.push(Controller { nome: "SATA".into(), bus: TipoBus::Sata, modello: "AHCI".into(), porte: 1, cache_host: false, dispositivi: vec![coll(true)] });
+        vm.archiviazione.push(Controller { nome: "VirtIO".into(), bus: TipoBus::VirtioScsi, modello: "VirtIO".into(), porte: 1, cache_host: false, dispositivi: vec![coll(true)] });
+        let c = comando(&vm, &amb(), &avvio()).unwrap();
+        // SATA: lettore in sola lettura e avviso sul passthrough
+        assert!(ha(&c, ("-drive", "if=none,id=d0_0,file=/dev/null,driver=host_cdrom,media=cdrom,readonly=on")));
+        assert!(contiene(&c, "ide-cd,drive=d0_0"));
+        assert!(c.avvisi.iter().any(|a| a.contains("Passthrough") && a.contains("SATA")));
+        // SCSI: i comandi vanno dritti al lettore
+        assert!(ha(&c, ("-drive", "if=none,id=d1_0,file=/dev/null,driver=host_cdrom")));
+        assert!(contiene(&c, "scsi-block,drive=d1_0"));
+        // lettore sparito: si parte col lettore vuoto e un avviso
+        vm.archiviazione[0].dispositivi[0].supporto = Some("host:/dev/non-esiste".into());
+        let c = comando(&vm, &amb(), &avvio()).unwrap();
+        assert!(ha(&c, ("-drive", "if=none,id=d0_0,media=cdrom,readonly=on")));
+        assert!(c.avvisi.iter().any(|a| a.contains("/dev/non-esiste")));
+    }
+
+    #[test]
     fn cartelle_condivise_windows_con_virtiofs() {
         let mut vm = Vm::nuova("W", "Windows11_64", 4096, 2, true, None, None);
         vm.cartelle_condivise.push(crate::vm::CartellaCondivisa { nome: "Dati".into(), percorso: "/tmp".into(), sola_lettura: true, montaggio_automatico: true, punto_di_montaggio: String::new() });
@@ -873,6 +931,7 @@ mod test {
             ssd: true,
             collegabile_a_caldo: false,
             live_cd: false,
+            passthrough: false,
         };
         let mut vm = Vm::default();
         for (bus, modello) in [

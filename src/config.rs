@@ -413,6 +413,7 @@ mod test {
                 ssd: false,
                 collegabile_a_caldo: false,
                 live_cd: false,
+                passthrough: false,
             }],
         });
         salva_vm(&vm, &p).unwrap();
@@ -446,6 +447,7 @@ mod test {
                 ssd: false,
                 collegabile_a_caldo: false,
                 live_cd: false,
+                passthrough: false,
             }],
         });
         vm

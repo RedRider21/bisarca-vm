@@ -266,6 +266,17 @@ pub struct Collegamento {
     pub collegabile_a_caldo: bool,
     #[serde(default)]
     pub live_cd: bool,
+    /// Lettore ottico del computer con «Passthrough» (masterizzazione).
+    #[serde(default)]
+    pub passthrough: bool,
+}
+
+/// Un lettore ottico del computer si salva come supporto «host:/dev/sr0».
+pub const PREFISSO_UNITA_HOST: &str = "host:";
+
+/// Il dispositivo dell'unità del computer, se il supporto è un'unità host.
+pub fn unita_host(supporto: &str) -> Option<&str> {
+    supporto.strip_prefix(PREFISSO_UNITA_HOST)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -763,6 +774,7 @@ impl Vm {
             ssd: false,
             collegabile_a_caldo: false,
             live_cd: false,
+            passthrough: false,
         });
         let mut ottico = Collegamento {
             porta: 1,
@@ -772,6 +784,7 @@ impl Vm {
             ssd: false,
             collegabile_a_caldo: false,
             live_cd: false,
+            passthrough: false,
         };
         let sata = |dispositivi: Vec<Collegamento>, porte: u32| Controller {
             nome: "SATA".into(),

@@ -312,6 +312,23 @@ QEMU: SAS → `mptsas1068` (stesso chip) con `wwn=` su ogni disco (bug QEMU 1603
 dischi; provato con Alpine: `/dev/sda` compare solo col WWN); LsiLogic e BusLogic → `lsi53c895a` (BusLogic non
 esiste in QEMU: avviso all'avvio); IDE PIIX3/PIIX4/ICH6 → il controller IDE della macchina.
 
+## Lettore ottico del computer
+
+Supporto salvato come `host:/dev/sr0` (`vm::unita_host`); unità lette da /sys/block/sr* (vendor + model). Nome
+come VirtualBox, che non lo traduce: «Host Drive MODELLO (sr0)» o «Host Drive '/dev/sr0'». QEMU:
+`-drive file=/dev/sr0,driver=host_cdrom,media=cdrom,readonly=on`; con «Passthrough» su SCSI/SAS/virtio-scsi
+`scsi-block` senza readonly (comandi SCSI diretti, masterizzazione); su IDE/SATA QEMU non ha il passthrough
+ATAPI: il lettore funziona e un avviso lo spiega. Unità assente all'avvio → lettore vuoto + avviso. Il PC di
+sviluppo non ha un lettore: verificati solo argomenti e interfaccia.
+
+## Salva lo stato e cartelle condivise
+
+Provato il 20/12/2026: senza cartelle lo stato si salva e riprende (file in RAM conservato). Con virtio-9p
+montato nell'ospite QEMU rifiuta («Migration is disabled when VirtFS export path ... is mounted»): Bisarca
+riprende la macchina, smonta le cartelle 9p con l'agente ospite (guest-exec + guest-exec-status) e ritenta;
+senza agente spiega cosa fare. Con virtiofs (ospiti Windows) QEMU 7.0 rifiuta sempre (vhost-user-fs non
+migrabile): messaggio chiaro, la macchina continua.
+
 ## Cartelle condivise
 
 virtio-9p (`-fsdev local,security_model=none[,readonly=on]` + `virtio-9p-pci,mount_tag=NOME`). Montaggio

@@ -80,3 +80,58 @@ mod test {
         assert!(super::cpu() >= 1);
     }
 }
+
+/// Un lettore ottico del computer.
+#[derive(Clone, Debug)]
+pub struct UnitaOttica {
+    /// es. /dev/sr0
+    pub dispositivo: String,
+    /// es. sr0
+    pub nome: String,
+    /// es. «HL-DT-ST DVDRAM GU90N»
+    pub modello: String,
+}
+
+impl UnitaOttica {
+    /// Come la chiama VirtualBox (testo non tradotto nemmeno in italiano):
+    /// «Host Drive MODELLO (sr0)», o «Host Drive '/dev/sr0'» senza modello.
+    pub fn etichetta(&self) -> String {
+        if self.modello.is_empty() {
+            format!("Host Drive '{}'", self.dispositivo)
+        } else {
+            format!("Host Drive {} ({})", self.modello, self.nome)
+        }
+    }
+}
+
+/// Lettori ottici del computer (Linux: /sys/block/sr*).
+pub fn unita_ottiche() -> Vec<UnitaOttica> {
+    let mut v = Vec::new();
+    #[cfg(target_os = "linux")]
+    if let Ok(voci) = std::fs::read_dir("/sys/block") {
+        for e in voci.flatten() {
+            let nome = e.file_name().to_string_lossy().into_owned();
+            if !nome.starts_with("sr") {
+                continue;
+            }
+            let leggi = |f: &str| std::fs::read_to_string(e.path().join("device").join(f)).map(|t| t.trim().to_string()).unwrap_or_default();
+            let modello = [leggi("vendor"), leggi("model")].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" ");
+            v.push(UnitaOttica { dispositivo: format!("/dev/{nome}"), nome, modello });
+        }
+    }
+    v.sort_by(|a, b| a.nome.cmp(&b.nome));
+    v
+}
+
+/// Testo di un supporto collegato: nome del file, o il nome VirtualBox
+/// dell'unità del computer.
+pub fn nome_supporto(supporto: &str) -> String {
+    if let Some(dev) = crate::vm::unita_host(supporto) {
+        return unita_ottiche()
+            .into_iter()
+            .find(|u| u.dispositivo == dev)
+            .map(|u| u.etichetta())
+            .unwrap_or_else(|| format!("Host Drive '{dev}'"));
+    }
+    std::path::Path::new(supporto).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| supporto.to_string())
+}

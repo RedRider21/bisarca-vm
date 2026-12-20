@@ -131,10 +131,6 @@ fn nuovo_controller(bus: TipoBus) -> Controller {
     Controller { nome: bus.etichetta().to_string(), bus, modello: modello.to_string(), porte, cache_host: cache, dispositivi: vec![] }
 }
 
-fn nome_file(p: &str) -> String {
-    Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string())
-}
-
 fn icona_dispositivo(t: TipoDispositivo) -> &'static str {
     match t {
         TipoDispositivo::DiscoFisso => "disco",
@@ -231,7 +227,7 @@ impl Stato {
                 let h = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                 h.set_margin_start(22);
                 h.append(&icone::immagine(icona_dispositivo(d.tipo), 16));
-                let testo = d.supporto.as_deref().map(nome_file).unwrap_or_else(|| tr("Vuoto"));
+                let testo = d.supporto.as_deref().map(crate::host::nome_supporto).unwrap_or_else(|| tr("Vuoto"));
                 h.append(&gtk::Label::new(Some(&testo)));
                 self.albero.append(&h);
                 righe.push(Selezione::Dispositivo(ci, di));
@@ -376,6 +372,14 @@ impl Stato {
         // Menu del pulsante: scegli file / svuota.
         let menu = gio::Menu::new();
         menu.append(Some(&tr("Scegli un file di disco...")), Some("arch.scegli"));
+        // i lettori ottici del computer, come in VirtualBox
+        if d.tipo == TipoDispositivo::LettoreOttico {
+            for u in crate::host::unita_ottiche() {
+                let voce = gio::MenuItem::new(Some(&u.etichetta()), None);
+                voce.set_action_and_target_value(Some("arch.host"), Some(&u.dispositivo.to_variant()));
+                menu.append_item(&voce);
+            }
+        }
         if d.tipo != TipoDispositivo::DiscoFisso {
             menu.append(Some(&tr("Rimuovi disco dal lettore virtuale")), Some("arch.svuota"));
         }
@@ -393,6 +397,17 @@ impl Stato {
                     s2.m.borrow_mut().archiviazione[ci].dispositivi[di].supporto = Some(p.to_string_lossy().into_owned());
                     s2.ridisegna();
                 });
+            });
+        }
+        gruppo_azioni.add_action(&a);
+        let a = gio::SimpleAction::new("host", Some(glib::VariantTy::STRING));
+        {
+            let s = self.clone();
+            a.connect_activate(move |_, p| {
+                if let Some(dev) = p.and_then(|v| v.get::<String>()) {
+                    s.m.borrow_mut().archiviazione[ci].dispositivi[di].supporto = Some(format!("{}{dev}", crate::vm::PREFISSO_UNITA_HOST));
+                    s.ridisegna();
+                }
             });
         }
         gruppo_azioni.add_action(&a);
@@ -417,6 +432,16 @@ impl Stato {
                 ssd.connect_toggled(move |c| m.borrow_mut().archiviazione[ci].dispositivi[di].ssd = c.is_active());
             }
             TipoDispositivo::LettoreOttico => {
+                // «Passthrough» vale solo per un lettore del computer
+                let passa = casella("_Passthrough", d.passthrough);
+                passa.set_sensitive(d.supporto.as_deref().and_then(crate::vm::unita_host).is_some());
+                passa.set_tooltip_text(Some(&tr(
+                    "Consenti al guest di inviare comandi ATAPI direttamente all'unità host, consentendo l'utilizzo di masterizzatori CD/DVD collegati all'host all'interno della MV. Si noti che la scrittura di CD audio all'interno della MV non è ancora supportata.",
+                )));
+                g.attach(&passa, 1, r, 1, 1);
+                r += 1;
+                let m = self.m.clone();
+                passa.connect_toggled(move |c| m.borrow_mut().archiviazione[ci].dispositivi[di].passthrough = c.is_active());
                 let live = casella("_Live CD/DVD", d.live_cd);
                 g.attach(&live, 1, r, 1, 1);
                 r += 1;
@@ -440,6 +465,12 @@ impl Stato {
         let nome_vm = self.m.borrow().nome.clone();
         let righe: Vec<(&str, String)> = match &d.supporto {
             None => vec![("Tipo", "--".into()), ("Dimensione", "--".into()), ("Posizione", "--".into()), ("Collegato a", "--".into())],
+            Some(p) if crate::vm::unita_host(p).is_some() => vec![
+                ("Tipo", tr("Unità dell'host")),
+                ("Dimensione", "--".into()),
+                ("Posizione", crate::vm::unita_host(p).unwrap_or_default().to_string()),
+                ("Collegato a", nome_vm),
+            ],
             Some(p) => {
                 let info = supporti::info(Path::new(p));
                 if d.tipo == TipoDispositivo::DiscoFisso {
@@ -553,6 +584,7 @@ impl Stato {
                     ssd: false,
                     collegabile_a_caldo: false,
                     live_cd: false,
+                    passthrough: false,
                 });
                 let di = vm.archiviazione[ci].dispositivi.len() - 1;
                 drop(vm);
@@ -742,7 +774,7 @@ mod test {
     fn posizioni_libere() {
         let mut c = nuovo_controller(TipoBus::Ide);
         assert_eq!(prima_libera(&c), Some((0, 0)));
-        c.dispositivi.push(Collegamento { porta: 0, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: None, ssd: false, collegabile_a_caldo: false, live_cd: false });
+        c.dispositivi.push(Collegamento { porta: 0, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: None, ssd: false, collegabile_a_caldo: false, live_cd: false, passthrough: false });
         assert_eq!(prima_libera(&c), Some((0, 1)));
         let s = nuovo_controller(TipoBus::Sata);
         assert_eq!(posizioni(&s).len(), 30);
@@ -764,13 +796,13 @@ mod test {
         // conversione: i dispositivi passano nelle prime posizioni del nuovo bus
         let mut s = nuovo_controller_modello(TipoBus::Sata, "AHCI");
         for p in [3, 7] {
-            s.dispositivi.push(Collegamento { porta: p, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: None, ssd: false, collegabile_a_caldo: false, live_cd: false });
+            s.dispositivi.push(Collegamento { porta: p, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: None, ssd: false, collegabile_a_caldo: false, live_cd: false, passthrough: false });
         }
         let i = converti(&s, TipoBus::Ide, "PIIX4").unwrap();
         assert_eq!(i.nome, "AHCI");
         assert_eq!(i.dispositivi.iter().map(|d| (d.porta, d.dispositivo)).collect::<Vec<_>>(), [(0, 0), (0, 1)]);
         for p in 0..3 {
-            s.dispositivi.push(Collegamento { porta: 10 + p, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: None, ssd: false, collegabile_a_caldo: false, live_cd: false });
+            s.dispositivi.push(Collegamento { porta: 10 + p, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: None, ssd: false, collegabile_a_caldo: false, live_cd: false, passthrough: false });
         }
         assert!(converti(&s, TipoBus::Ide, "PIIX4").is_err(), "IDE ha 4 posizioni");
     }

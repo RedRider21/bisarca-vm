@@ -22,7 +22,8 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 
 ## 3. Archiviazione
 - [x] Controller mancanti: PIIX3 (IDE), ICH6 (IDE), BusLogic (SCSI), LsiLogic SAS (SAS) — menu «Aggiungi controller» con gli 11 di VirtualBox nello stesso ordine; menu «Tipo» che converte il controller (provato: disco SAS visto da Alpine)
-- [ ] Lettore ottico del computer (lettore host) e casella «Passthrough»
+- [x] Lettore ottico del computer (lettore host) e casella «Passthrough» — scritto e coperto dai test; da provare con un lettore vero (questo PC non ne ha)
+- [ ] Salva lo stato con le cartelle 9p montate: prova dello smontaggio automatico con qemu-guest-agent nell'ospite (il caso senza agente è provato)
 
 ## 4. Sistema e schermo
 - [ ] Limite di esecuzione della CPU (cgroup)

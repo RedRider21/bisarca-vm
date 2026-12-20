@@ -186,10 +186,7 @@ fn righe_archiviazione(vm: &Vm, glob: &Globale) -> Vec<Riga> {
                 }
                 (TipoDispositivo::DiscoFisso, None) => tr("Vuoto"),
                 (t, None) => format!("[{}] {}", tr(t.etichetta()), tr("Vuoto")),
-                (t, Some(p)) => {
-                    let nome = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone());
-                    format!("[{}] {nome}", tr(t.etichetta()))
-                }
+                (t, Some(p)) => format!("[{}] {}", tr(t.etichetta()), crate::host::nome_supporto(p)),
             };
             righe.push((posizione, valore, chiave));
         }
@@ -630,13 +627,28 @@ fn apri_editor(ancora: &gtk::Widget, chiave: &str) {
             let (Some(ci), Some(di)) = (parti.next(), parti.next()) else { return };
             let Some(d) = vm.archiviazione.get(ci).and_then(|c| c.dispositivi.get(di)).cloned() else { return };
             let finestra = ancora.root().and_downcast::<gtk::Window>();
-            let voci = [
-                ("Scegli/Crea un'immagine disco...", "crea", true),
-                ("Scegli un file di disco...", "file", true),
-                ("Rimuovi disco dal lettore virtuale", "togli", d.supporto.is_some()),
+            let mut proprie: Vec<(String, String, bool)> = vec![
+                ("Scegli/Crea un'immagine disco...".into(), "crea".into(), true),
+                ("Scegli un file di disco...".into(), "file".into(), true),
             ];
+            // i lettori ottici del computer, come in VirtualBox
+            if d.tipo == TipoDispositivo::LettoreOttico {
+                for u in crate::host::unita_ottiche() {
+                    proprie.push((u.etichetta(), format!("host:{}", u.dispositivo), true));
+                }
+            }
+            proprie.push(("Rimuovi disco dal lettore virtuale".into(), "togli".into(), d.supporto.is_some()));
+            let voci: Vec<(&str, &str, bool)> = proprie.iter().map(|(a, b, c)| (a.as_str(), b.as_str(), *c)).collect();
             let anc = ancora.clone();
             menu(ancora, &voci, move |scelta| match scelta.as_str() {
+                k if k.starts_with(crate::vm::PREFISSO_UNITA_HOST) => {
+                    let k = k.to_string();
+                    modifica(move |vm, _| {
+                        if let Some(x) = vm.archiviazione.get_mut(ci).and_then(|c| c.dispositivi.get_mut(di)) {
+                            x.supporto = Some(k);
+                        }
+                    });
+                }
                 "crea" => {
                     let _ = anc.activate_action("win.non-disponibile", Some(&tr("Selettore dei supporti").to_variant()));
                 }

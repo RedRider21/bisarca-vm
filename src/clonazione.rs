@@ -385,9 +385,9 @@ mod test {
             porte: 2,
             cache_host: false,
             dispositivi: vec![
-                Collegamento { porta: 0, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: Some("/x/Prova/Prova.vdi".into()), ssd: false, collegabile_a_caldo: false, live_cd: false },
-                Collegamento { porta: 1, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: Some("/x/Prova/Dati.qcow2".into()), ssd: false, collegabile_a_caldo: false, live_cd: false },
-                Collegamento { porta: 2, dispositivo: 0, tipo: TipoDispositivo::LettoreOttico, supporto: Some("/iso/a.iso".into()), ssd: false, collegabile_a_caldo: false, live_cd: false },
+                Collegamento { porta: 0, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: Some("/x/Prova/Prova.vdi".into()), ssd: false, collegabile_a_caldo: false, live_cd: false, passthrough: false },
+                Collegamento { porta: 1, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: Some("/x/Prova/Dati.qcow2".into()), ssd: false, collegabile_a_caldo: false, live_cd: false, passthrough: false },
+                Collegamento { porta: 2, dispositivo: 0, tipo: TipoDispositivo::LettoreOttico, supporto: Some("/iso/a.iso".into()), ssd: false, collegabile_a_caldo: false, live_cd: false, passthrough: false },
             ],
         });
         vm.rete[1].abilitata = true;

@@ -877,6 +877,7 @@ mod test {
             ssd: true,
             collegabile_a_caldo: false,
             live_cd: false,
+            passthrough: false,
         };
         let mut varianti: Vec<Vm> = Vec::new();
         for chipset in ["PIIX3", "ICH9"] {
