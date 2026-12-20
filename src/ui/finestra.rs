@@ -883,7 +883,9 @@ fn pagina_home() -> gtk::Box {
     corpo.append(&testi);
     let illustrazione = icone::immagine("home-illustrazione", 200);
     illustrazione.set_valign(gtk::Align::Start);
-    illustrazione.set_margin_top(48);
+    // come VirtualBox 7.2: staccata di ~10 px dal bordo destro, in alto a ~70 px dalla barra
+    illustrazione.set_margin_top(91);
+    illustrazione.set_margin_end(10);
     corpo.append(&illustrazione);
     pagina.append(&corpo);
     pagina
