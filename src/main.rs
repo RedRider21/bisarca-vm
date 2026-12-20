@@ -15,6 +15,7 @@ mod iso9660;
 mod non_presidiata;
 mod qemu;
 mod ritocco;
+mod motore;
 mod scorciatoia;
 mod so;
 mod spostamento;

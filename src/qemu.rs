@@ -48,9 +48,11 @@ impl Ambiente {
 
 impl Ovmf {
     pub fn cerca() -> Option<Ovmf> {
-        let cartelle = ["/usr/share/OVMF", "/usr/share/edk2/ovmf", "/usr/share/qemu"];
-        for c in cartelle {
-            let c = Path::new(c);
+        // prima il firmware del motore incluso nel pacchetto
+        let mut cartelle: Vec<PathBuf> = crate::motore::cartella_ovmf().into_iter().collect();
+        cartelle.extend(["/usr/share/OVMF", "/usr/share/edk2/ovmf", "/usr/share/qemu"].map(PathBuf::from));
+        for c in &cartelle {
+            let c = c.as_path();
             let scegli = |nomi: &[&str]| nomi.iter().map(|n| c.join(n)).find(|p| p.is_file());
             if let (Some(codice), Some(variabili)) =
                 (scegli(&["OVMF_CODE_4M.fd", "OVMF_CODE.fd"]), scegli(&["OVMF_VARS_4M.fd", "OVMF_VARS.fd"]))

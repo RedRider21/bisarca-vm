@@ -31,11 +31,7 @@ pub fn formato_da_estensione(p: &Path) -> String {
 
 /// Nome dell'eseguibile qemu-img (su Windows accanto a quello di QEMU).
 pub fn qemu_img() -> &'static str {
-    if cfg!(windows) {
-        "qemu-img.exe"
-    } else {
-        "qemu-img"
-    }
+    crate::motore::programma("qemu-img")
 }
 
 /// Formati proposti alla creazione di un disco: (etichetta, formato per qemu-img, estensione).

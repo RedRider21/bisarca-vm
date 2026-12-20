@@ -22,11 +22,7 @@ use crate::vm::{Firmware, Vm};
 
 /// Eseguibile di QEMU.
 pub fn qemu_sistema() -> &'static str {
-    if cfg!(windows) {
-        "qemu-system-x86_64.exe"
-    } else {
-        "qemu-system-x86_64"
-    }
+    crate::motore::programma("qemu-system-x86_64")
 }
 
 /// Cartella di runtime di una VM (socket e PID).
@@ -295,7 +291,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         let _ = fs::remove_file(&sock_tpm);
         let stato = percorso_vm.parent().unwrap_or(Path::new(".")).join("tpm");
         fs::create_dir_all(&stato).map_err(|e| e.to_string())?;
-        let mut c = Command::new("swtpm");
+        let mut c = Command::new(crate::motore::programma("swtpm"));
         c.arg("socket")
             .arg("--tpmstate")
             .arg(format!("dir={}", stato.display()))
@@ -428,6 +424,9 @@ pub fn virtiofsd() -> Option<PathBuf> {
     TROVATO
         .get_or_init(|| {
             let mut candidati = Vec::new();
+            if let Some(m) = crate::motore::cartella() {
+                candidati.push(m.join("bin").join("virtiofsd"));
+            }
             if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
                 candidati.push(d.join("virtiofsd"));
                 candidati.push(d.join("..").join("libexec").join("virtiofsd"));

@@ -26,11 +26,7 @@ fn ambo32(n: u32) -> [u8; 8] {
 }
 
 fn qemu_io() -> &'static str {
-    if cfg!(windows) {
-        "qemu-io.exe"
-    } else {
-        "qemu-io"
-    }
+    crate::motore::programma("qemu-io")
 }
 
 /// Le scritture da fare sopra la ISO: (byte, contenuto) e nuova dimensione in settori.
