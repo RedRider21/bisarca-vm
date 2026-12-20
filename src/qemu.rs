@@ -23,6 +23,8 @@ pub struct Ambiente {
     /// Bisarca VM gira su Windows (WHPX, DirectSound).
     pub windows: bool,
     pub ovmf: Option<Ovmf>,
+    /// Dispositivi USB collegati al computer (per i filtri USB).
+    pub usb: Vec<crate::usb::Dispositivo>,
 }
 
 /// File del firmware UEFI (OVMF).
@@ -40,7 +42,7 @@ impl Ambiente {
     pub fn rileva() -> Ambiente {
         let kvm = cfg!(target_os = "linux")
             && std::fs::OpenOptions::new().read(true).write(true).open("/dev/kvm").is_ok();
-        Ambiente { kvm, windows: cfg!(windows), ovmf: Ovmf::cerca() }
+        Ambiente { kvm, windows: cfg!(windows), ovmf: Ovmf::cerca(), usb: crate::usb::collegati() }
     }
 }
 
@@ -349,7 +351,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     // ---------------- USB (prima dei dischi USB, che ci si collegano) ----------------
     let dischi_usb = vm.archiviazione.iter().any(|c| c.bus == TipoBus::Usb && !c.dispositivi.is_empty());
     let tavoletta = s.puntamento != "Mouse PS/2";
-    let filtri: Vec<_> = vm.usb.filtri.iter().filter(|f| f.attivo && !f.id_produttore.is_empty() && !f.id_prodotto.is_empty()).collect();
+    let filtri: Vec<_> = vm.usb.filtri.iter().filter(|f| f.attivo).collect();
     let rete_usb = vm.rete.iter().any(|n| n.abilitata && n.modello == ModelloScheda::Usb);
     let mut usb = vm.usb.abilitato;
     if !usb && (tavoletta || dischi_usb || rete_usb) {
@@ -372,8 +374,22 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             arg(&["-device", "usb-tablet,bus=usb.0"]);
         }
         if vm.usb.abilitato {
-            for f in &filtri {
-                arg(&["-device", &format!("usb-host,bus=usb.0,vendorid=0x{},productid=0x{}", f.id_produttore, f.id_prodotto)]);
+            // come VirtualBox: all'avvio la macchina prende i dispositivi
+            // collegati che corrispondono ai filtri (quelli inseriti dopo li
+            // aggiunge il gestore, a macchina accesa)
+            let mut senza_permesso = Vec::new();
+            for d in crate::usb::scelti(&vm.usb.filtri, &amb.usb) {
+                if d.accessibile {
+                    arg(&["-device", &format!("usb-host,bus=usb.0,hostbus={},hostaddr={},id={}", d.bus, d.indirizzo, d.id_qemu())]);
+                } else {
+                    senza_permesso.push(d.descrizione());
+                }
+            }
+            if !senza_permesso.is_empty() {
+                avvisi.push(format!(
+                    "Bisarca non ha il permesso di usare questi dispositivi USB, che restano al computer: {}. Concedilo una volta sola in Impostazioni → USB.",
+                    senza_permesso.join(", ")
+                ));
             }
         }
     } else if !filtri.is_empty() {
@@ -678,6 +694,7 @@ mod test {
                 variabili: "/f/VARS.fd".into(),
                 variabili_ms: "/f/VARS.ms.fd".into(),
             }),
+            usb: Vec::new(),
         }
     }
 
@@ -826,7 +843,7 @@ mod test {
         vm.audio.controller = ControllerAudio::Ac97;
         vm.usb.abilitato = true;
         vm.usb.controller = ControllerUsb::Ehci;
-        vm.usb.filtri.push(FiltroUsb { nome: "x".into(), attivo: true, id_produttore: "046d".into(), id_prodotto: "c52b".into() });
+        vm.usb.filtri.push(FiltroUsb { nome: "x".into(), attivo: true, id_produttore: "046d".into(), id_prodotto: "c52b".into(), ..Default::default() });
         vm.cartelle_condivise.push(CartellaCondivisa {
             nome: "casa".into(),
             percorso: std::env::temp_dir().to_string_lossy().into_owned(),
@@ -841,7 +858,16 @@ mod test {
         assert!(ha(&c, ("-chardev", "null,id=ser1")));
         assert!(ha(&c, ("-device", "AC97,audiodev=snd0")));
         assert!(contiene(&c, "ich9-usb-ehci1,id=usb"));
-        assert!(contiene(&c, "usb-host,bus=usb.0,vendorid=0x046d,productid=0xc52b"));
+        assert!(!contiene(&c, "usb-host"), "nessun dispositivo collegato corrisponde al filtro");
+        let mut a = amb();
+        a.usb.push(crate::usb::Dispositivo { id_produttore: "046d".into(), id_prodotto: "c52b".into(), bus: 3, indirizzo: 9, accessibile: true, ..Default::default() });
+        a.usb.push(crate::usb::Dispositivo { id_produttore: "1234".into(), id_prodotto: "5678".into(), bus: 3, indirizzo: 10, accessibile: true, ..Default::default() });
+        let c2 = comando(&vm, &a, &avvio()).unwrap();
+        assert!(ha(&c2, ("-device", "usb-host,bus=usb.0,hostbus=3,hostaddr=9,id=usbh-3-9")));
+        assert!(!contiene(&c2, "hostaddr=10"));
+        a.usb[0].accessibile = false;
+        let c3 = comando(&vm, &a, &avvio()).unwrap();
+        assert!(!contiene(&c3, "usb-host") && c3.avvisi.iter().any(|x| x.contains("permesso")));
         assert!(contiene(&c, "security_model=none,readonly=on"));
         assert!(contiene(&c, "mount_tag=casa"));
         assert!(contiene(&c, "qemu-vdagent"));
@@ -877,7 +903,7 @@ mod test {
             iso_ritoccata: None,
         });
         a.qmp_eventi = Some("/run/e.sock".into());
-        let c = comando(&vm, &Ambiente { kvm: true, windows: false, ovmf: None }, &a).unwrap();
+        let c = comando(&vm, &Ambiente { kvm: true, windows: false, ovmf: None, usb: Vec::new() }, &a).unwrap();
         assert!(ha(&c, ("-kernel", "/v/Unattended/vmlinuz")));
         assert!(ha(&c, ("-append", "autoinstall ds=nocloud ---")));
         assert!(c.argomenti.iter().any(|x| x == "-no-reboot"));
@@ -892,7 +918,7 @@ mod test {
         let vm = Vm::nuova("u", "Ubuntu_64", 2048, 2, false, Some(iso_s.clone()), None);
         let mut a = avvio();
         a.installazione = Some(Installazione { iso_ritoccata: Some((iso_s.clone(), "/v/Unattended/installazione.qcow2".into())), append: "priority=critical ---".into(), no_reboot: true, ..Default::default() });
-        let c = comando(&vm, &Ambiente { kvm: true, windows: false, ovmf: None }, &a).unwrap();
+        let c = comando(&vm, &Ambiente { kvm: true, windows: false, ovmf: None, usb: Vec::new() }, &a).unwrap();
         assert!(c.argomenti.iter().any(|x| x.contains("file=/v/Unattended/installazione.qcow2,format=qcow2") && x.contains("media=cdrom")));
         assert!(!c.argomenti.iter().any(|x| x.contains(&format!("file={iso_s}"))));
         assert!(!c.argomenti.iter().any(|x| x == "-kernel" || x == "-append"));

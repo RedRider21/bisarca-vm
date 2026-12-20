@@ -81,6 +81,8 @@ pub struct Gestore {
     /// Cerca: uuid delle macchine trovate (in ordine di elenco) e quella attuale.
     trovate: RefCell<Vec<String>>,
     trovata: Cell<usize>,
+    /// USB: per ogni macchina accesa, i dispositivi già passati (id QEMU).
+    usb_passati: std::sync::Arc<std::sync::Mutex<HashMap<String, Vec<String>>>>,
     /// VM in esecuzione, per uuid.
     sessioni: RefCell<HashMap<String, Sessione>>,
 }
@@ -1009,6 +1011,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         da_selezionare: RefCell::new(None),
         trovate: RefCell::new(Vec::new()),
         trovata: Cell::new(0),
+        usb_passati: Default::default(),
     });
 
     let finestra = gtk::ApplicationWindow::builder()
@@ -1928,7 +1931,45 @@ impl Gestore {
     }
 
     /// Ogni secondo: aggiorna lo stato delle VM in esecuzione.
+    /// Filtri USB a macchina accesa, come VirtualBox: un dispositivo inserito
+    /// che corrisponde ai filtri passa alla macchina, uno tolto sparisce.
+    fn sincronizza_usb(&self) {
+        let sessioni: Vec<(String, PathBuf)> = self.sessioni.borrow().iter().map(|(u, s)| (u.clone(), s.qmp.clone())).collect();
+        let mut passati = self.usb_passati.lock().unwrap();
+        passati.retain(|u, _| sessioni.iter().any(|(x, _)| x == u));
+        let vms = self.vm.borrow();
+        let interessate: Vec<_> = sessioni
+            .into_iter()
+            .filter_map(|(u, qmp)| vms.iter().find(|(_, v)| v.uuid == u).map(|(_, v)| (u, qmp, v.clone())))
+            .filter(|(_, _, v)| v.usb.abilitato && v.usb.filtri.iter().any(|f| f.attivo))
+            .collect();
+        if interessate.is_empty() {
+            return;
+        }
+        let disp = crate::usb::collegati();
+        for (uuid, qmp, vm) in interessate {
+            let voluti: Vec<&crate::usb::Dispositivo> = crate::usb::scelti(&vm.usb.filtri, &disp).into_iter().filter(|d| d.accessibile).collect();
+            let mut id: Vec<String> = voluti.iter().map(|d| d.id_qemu()).collect();
+            id.sort();
+            if passati.get(&uuid) == Some(&id) {
+                continue;
+            }
+            passati.insert(uuid.clone(), id);
+            let da_aggiungere: Vec<(String, u32, u32)> = voluti.iter().map(|d| (d.id_qemu(), d.bus, d.indirizzo)).collect();
+            let registro = std::sync::Arc::clone(&self.usb_passati);
+            std::thread::spawn(move || {
+                let esito = esecuzione::allinea_usb(&qmp, &da_aggiungere);
+                if let Err(e) = esito {
+                    // si riprova al prossimo giro (QMP occupato o macchina che parte)
+                    eprintln!("bisarca: USB a caldo: {e}");
+                    registro.lock().unwrap().remove(&uuid);
+                }
+            });
+        }
+    }
+
     fn controlla_sessioni(self: &Rc<Self>) {
+        self.sincronizza_usb();
         // avviata da una scorciatoia (gestore nascosto): finita la macchina e
         // chiusi i messaggi, il programma termina
         if !self.finestra().is_visible() && self.sessioni.borrow().is_empty() && !gtk::Window::list_toplevels().iter().any(|w| w.is_visible()) {

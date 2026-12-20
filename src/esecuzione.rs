@@ -453,6 +453,34 @@ pub fn comando(sock: &Path, nome: &str, argomenti: Value) -> Result<Value, Strin
     Qmp::connetti(sock)?.esegui(nome, argomenti)
 }
 
+/// Porta i dispositivi USB passati alla macchina a essere esattamente
+/// `voluti` (id QEMU, bus, indirizzo): toglie quelli in più, aggiunge i nuovi.
+#[cfg(unix)]
+pub fn allinea_usb(sock: &Path, voluti: &[(String, u32, u32)]) -> Result<(), String> {
+    let mut q = Qmp::connetti(sock)?;
+    let presenti: Vec<String> = q
+        .esegui("qom-list", json!({"path": "/machine/peripheral"}))?
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x["name"].as_str().map(str::to_string)).filter(|n| n.starts_with("usbh-")).collect())
+        .unwrap_or_default();
+    for p in &presenti {
+        if !voluti.iter().any(|(i, _, _)| i == p) {
+            q.esegui("device_del", json!({"id": p}))?;
+        }
+    }
+    for (i, bus, ind) in voluti {
+        if !presenti.contains(i) {
+            q.esegui("device_add", json!({"driver": "usb-host", "bus": "usb.0", "hostbus": bus, "hostaddr": ind, "id": i}))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn allinea_usb(_sock: &Path, _voluti: &[(String, u32, u32)]) -> Result<(), String> {
+    Err("USB a caldo su Windows non ancora disponibile".into())
+}
+
 #[cfg(not(unix))]
 pub fn comando(_sock: &Path, _nome: &str, _argomenti: Value) -> Result<Value, String> {
     Err("QMP su Windows non ancora disponibile".into())
@@ -772,7 +800,7 @@ mod test {
             v.usb.abilitato = true;
             v.usb.controller = c;
             v.sistema.puntamento = punt.into();
-            v.usb.filtri.push(FiltroUsb { nome: "assente".into(), attivo: true, id_produttore: "dead".into(), id_prodotto: "beef".into() });
+            v.usb.filtri.push(FiltroUsb { nome: "assente".into(), attivo: true, id_produttore: "dead".into(), id_prodotto: "beef".into(), ..Default::default() });
             varianti.push(v);
         }
         {

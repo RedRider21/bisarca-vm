@@ -72,45 +72,6 @@ pub fn interfacce_rete() -> Vec<String> {
     v
 }
 
-/// Dispositivo USB collegato al computer.
-#[derive(Clone, Debug)]
-pub struct DispositivoUsb {
-    pub produttore: String,
-    pub prodotto: String,
-    pub id_produttore: String,
-    pub id_prodotto: String,
-}
-
-impl DispositivoUsb {
-    pub fn descrizione(&self) -> String {
-        let nome = format!("{} {}", self.produttore, self.prodotto).trim().to_string();
-        let nome = if nome.is_empty() { "Dispositivo USB".to_string() } else { nome };
-        format!("{nome} [{}:{}]", self.id_produttore, self.id_prodotto)
-    }
-}
-
-pub fn dispositivi_usb() -> Vec<DispositivoUsb> {
-    let mut v = Vec::new();
-    #[cfg(target_os = "linux")]
-    if let Ok(dir) = std::fs::read_dir("/sys/bus/usb/devices") {
-        for e in dir.flatten() {
-            let p = e.path();
-            let leggi = |f: &str| std::fs::read_to_string(p.join(f)).map(|s| s.trim().to_string()).unwrap_or_default();
-            let id_produttore = leggi("idVendor");
-            if id_produttore.is_empty() || leggi("bDeviceClass") == "09" {
-                continue; // salta gli hub
-            }
-            v.push(DispositivoUsb {
-                produttore: leggi("manufacturer"),
-                prodotto: leggi("product"),
-                id_produttore,
-                id_prodotto: leggi("idProduct"),
-            });
-        }
-    }
-    v
-}
-
 #[cfg(test)]
 mod test {
     #[test]

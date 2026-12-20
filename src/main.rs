@@ -20,6 +20,7 @@ mod so;
 mod spostamento;
 mod supporti;
 mod udf;
+mod usb;
 mod ui;
 mod vm;
 

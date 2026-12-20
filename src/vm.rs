@@ -510,12 +510,25 @@ impl ControllerUsb {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Filtro USB, con i campi della finestra «Dettagli filtro USB» di
+/// VirtualBox. Un campo vuoto vale per qualsiasi valore.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FiltroUsb {
     pub nome: String,
     pub attivo: bool,
+    /// «ID venditore» (es. 046d).
     pub id_produttore: String,
     pub id_prodotto: String,
+    /// bcdDevice (es. 0100).
+    pub revisione: String,
+    /// Testo del produttore e del prodotto come li dichiara il dispositivo.
+    pub produttore: String,
+    pub prodotto: String,
+    pub numero_serie: String,
+    pub porta: String,
+    /// "" (= Qualsiasi), "Sì", "No".
+    pub remoto: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

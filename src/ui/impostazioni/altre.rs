@@ -9,7 +9,6 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 
 use super::campi::*;
-use crate::host;
 use crate::ui::icone;
 use crate::ui::util::tr;
 use crate::vm::{CartellaCondivisa, ControllerUsb, FiltroUsb};
@@ -51,8 +50,10 @@ pub fn usb(m: &Modello) -> Sezione {
     lf.set_xalign(0.0);
     corpo.append(&lf);
 
+    // elenco come VirtualBox: casella + nome; doppio clic = Modifica
     let h = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let lista = gtk::ListBox::new();
+    lf.set_mnemonic_widget(Some(&lista));
     let scorri = gtk::ScrolledWindow::new();
     scorri.set_child(Some(&lista));
     scorri.set_min_content_height(120);
@@ -65,16 +66,45 @@ pub fn usb(m: &Modello) -> Sezione {
     da_disp.set_child(Some(&icone::immagine("sez-usb", 16)));
     da_disp.set_tooltip_text(Some(&tr("Aggiunge un nuovo filtro USB per uno dei dispositivi collegati al computer")));
     da_disp.add_css_class("flat");
+    let modifica = pulsante_icona("modifica", "Modifica il filtro USB selezionato");
     let rimuovi = pulsante_icona("elimina", "Rimuove il filtro USB selezionato");
     let su = pulsante_icona("su", "Sposta in su il filtro USB selezionato");
     let giu = pulsante_icona("giu", "Sposta in giù il filtro USB selezionato");
-    colonna.append(&nuovo);
-    colonna.append(&da_disp);
-    colonna.append(&rimuovi);
-    colonna.append(&su);
-    colonna.append(&giu);
+    for b in [nuovo.upcast_ref::<gtk::Widget>(), da_disp.upcast_ref(), modifica.upcast_ref(), rimuovi.upcast_ref(), su.upcast_ref(), giu.upcast_ref()] {
+        colonna.append(b);
+    }
     h.append(&colonna);
     corpo.append(&h);
+
+    // permesso di passare i dispositivi alle macchine (una volta sola)
+    let permesso = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    permesso.append(&icone::immagine("avviso", 16));
+    let testo_permesso = gtk::Label::new(Some(&tr("Bisarca VM non ha ancora il permesso di usare i dispositivi USB del computer: i filtri non possono passarli alle macchine.")));
+    testo_permesso.set_wrap(true);
+    testo_permesso.set_xalign(0.0);
+    testo_permesso.set_hexpand(true);
+    permesso.append(&testo_permesso);
+    let concedi = gtk::Button::with_mnemonic(&tr("_Consenti l'accesso..."));
+    concedi.set_tooltip_text(Some(&tr("Installa una regola di sistema (chiede la password di amministratore) che dà all'utente collegato l'accesso ai dispositivi USB, come il gruppo vboxusers di VirtualBox")));
+    permesso.append(&concedi);
+    permesso.set_visible(crate::usb::permesso_mancante());
+    corpo.append(&permesso);
+    {
+        let (permesso, testo) = (permesso.clone(), testo_permesso.clone());
+        concedi.connect_clicked(move |b| {
+            b.set_sensitive(false);
+            let (permesso, testo, b) = (permesso.clone(), testo.clone(), b.clone());
+            glib::spawn_future_local(async move {
+                let esito = gio::spawn_blocking(crate::usb::concedi_permesso).await.unwrap_or_else(|_| Err("errore interno".into()));
+                b.set_sensitive(true);
+                match esito {
+                    Ok(()) if !crate::usb::permesso_mancante() => permesso.set_visible(false),
+                    Ok(()) => testo.set_text(&tr("Regola installata, ma alcuni dispositivi non sono ancora accessibili: scollegali e ricollegali, oppure esci e rientra nella sessione.")),
+                    Err(e) => testo.set_text(&format!("{} {e}", tr("Permesso non concesso:"))),
+                }
+            });
+        });
+    }
 
     let riempi: Rc<dyn Fn(Option<usize>)> = {
         let (m, lista) = (m.clone(), lista.clone());
@@ -87,21 +117,14 @@ pub fn usb(m: &Modello) -> Sezione {
                 let r = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                 let c = gtk::CheckButton::new();
                 c.set_active(f.attivo);
-                let e = campo_testo(&f.nome);
+                let e = gtk::Label::new(Some(&f.nome));
+                e.set_xalign(0.0);
                 e.set_hexpand(true);
-                e.add_css_class("flat");
-                let id = gtk::Label::new(Some(&format!("{}:{}", f.id_produttore, f.id_prodotto)));
-                id.add_css_class("nota");
                 r.append(&c);
                 r.append(&e);
-                r.append(&id);
                 {
                     let m = m.clone();
                     c.connect_toggled(move |c| m.borrow_mut().usb.filtri[i].attivo = c.is_active());
-                }
-                {
-                    let m = m.clone();
-                    e.connect_changed(move |e| m.borrow_mut().usb.filtri[i].nome = e.text().to_string());
                 }
                 lista.append(&r);
             }
@@ -114,10 +137,50 @@ pub fn usb(m: &Modello) -> Sezione {
     {
         let (m, rf) = (m.clone(), riempi.clone());
         nuovo.connect_clicked(move |_| {
-            let n = m.borrow().usb.filtri.len() + 1;
-            m.borrow_mut().usb.filtri.push(FiltroUsb { nome: format!("{} {n}", tr("Nuovo filtro")), attivo: true, id_produttore: String::new(), id_prodotto: String::new() });
-            rf(Some(n - 1));
+            // come VirtualBox: «Nuovo filtro N» col primo N libero, tutti i campi vuoti
+            let nomi: Vec<String> = m.borrow().usb.filtri.iter().map(|f| f.nome.clone()).collect();
+            let n = (1..).find(|n| !nomi.contains(&format!("{} {n}", tr("Nuovo filtro")))).unwrap_or(1);
+            let i = nomi.len();
+            m.borrow_mut().usb.filtri.push(FiltroUsb { nome: format!("{} {n}", tr("Nuovo filtro")), attivo: true, ..Default::default() });
+            rf(Some(i));
         });
+    }
+    let apri_modifica: Rc<dyn Fn()> = {
+        let (m, lista, rf) = (m.clone(), lista.clone(), riempi.clone());
+        Rc::new(move || {
+            let Some(r) = lista.selected_row() else { return };
+            let i = r.index() as usize;
+            let Some(f) = m.borrow().usb.filtri.get(i).cloned() else { return };
+            let padre = lista.root().and_then(|w| w.downcast::<gtk::Window>().ok());
+            let (m, rf) = (m.clone(), rf.clone());
+            finestra_filtro(padre.as_ref(), f, move |nuovo| {
+                if let Some(x) = m.borrow_mut().usb.filtri.get_mut(i) {
+                    *x = nuovo;
+                }
+                rf(Some(i));
+            });
+        })
+    };
+    {
+        let a = apri_modifica.clone();
+        modifica.connect_clicked(move |_| a());
+    }
+    {
+        let a = apri_modifica.clone();
+        lista.connect_row_activated(move |_, _| a());
+    }
+    {
+        let (modifica, rimuovi, su, giu) = (modifica.clone(), rimuovi.clone(), su.clone(), giu.clone());
+        let aggiorna = move |l: &gtk::ListBox| {
+            let sel = l.selected_row().map(|r| r.index());
+            let n = l.observe_children().n_items() as i32;
+            modifica.set_sensitive(sel.is_some());
+            rimuovi.set_sensitive(sel.is_some());
+            su.set_sensitive(sel.is_some_and(|i| i > 0));
+            giu.set_sensitive(sel.is_some_and(|i| i + 1 < n));
+        };
+        aggiorna(&lista);
+        lista.connect_selected_rows_changed(aggiorna);
     }
     // Il menu dei dispositivi si riempie al momento dell'apertura.
     let azioni = gio::SimpleActionGroup::new();
@@ -126,9 +189,9 @@ pub fn usb(m: &Modello) -> Sezione {
         let (m, rf) = (m.clone(), riempi.clone());
         a.connect_activate(move |_, p| {
             let Some(chiave) = p.and_then(|v| v.get::<String>()) else { return };
-            if let Some(d) = host::dispositivi_usb().into_iter().find(|d| format!("{}:{}", d.id_produttore, d.id_prodotto) == chiave) {
+            if let Some(d) = crate::usb::collegati().into_iter().find(|d| d.id_qemu() == chiave) {
                 let n = m.borrow().usb.filtri.len();
-                m.borrow_mut().usb.filtri.push(FiltroUsb { nome: d.descrizione(), attivo: true, id_produttore: d.id_produttore, id_prodotto: d.id_prodotto });
+                m.borrow_mut().usb.filtri.push(d.filtro());
                 rf(Some(n));
             }
         });
@@ -139,23 +202,33 @@ pub fn usb(m: &Modello) -> Sezione {
         let da_disp = da_disp.clone();
         move || {
             let menu = gio::Menu::new();
-            let disp = host::dispositivi_usb();
+            let disp = crate::usb::collegati();
             if disp.is_empty() {
                 menu.append(Some(&tr("<nessun dispositivo disponibile>")), None);
             }
             for d in disp {
-                menu.append(Some(&d.descrizione()), Some(&format!("usb.aggiungi::{}:{}", d.id_produttore, d.id_prodotto)));
+                menu.append(Some(&d.descrizione().replace('_', "__")), Some(&format!("usb.aggiungi::{}", d.id_qemu())));
             }
             da_disp.set_menu_model(Some(&menu));
         }
     };
     aggiorna_menu();
     {
+        // dispositivi inseriti mentre le Impostazioni sono aperte
+        let aggiorna_menu = aggiorna_menu.clone();
+        let tocco = gtk::GestureClick::new();
+        tocco.set_propagation_phase(gtk::PropagationPhase::Capture);
+        tocco.connect_pressed(move |_, _, _, _| aggiorna_menu());
+        da_disp.add_controller(tocco);
+    }
+    {
         let (m, lista, rf) = (m.clone(), lista.clone(), riempi.clone());
         rimuovi.connect_clicked(move |_| {
             if let Some(r) = lista.selected_row() {
-                m.borrow_mut().usb.filtri.remove(r.index() as usize);
-                rf(None);
+                let i = r.index() as usize;
+                m.borrow_mut().usb.filtri.remove(i);
+                let n = m.borrow().usb.filtri.len();
+                rf(if n == 0 { None } else { Some(i.min(n - 1)) });
             }
         });
     }
@@ -173,7 +246,7 @@ pub fn usb(m: &Modello) -> Sezione {
         });
     }
 
-    let dip: Vec<gtk::Widget> = vec![radio.upcast(), lf.upcast(), h.upcast()];
+    let dip: Vec<gtk::Widget> = vec![radio.upcast(), lf.upcast(), h.upcast(), permesso.upcast()];
     let attiva = move |on: bool| dip.iter().for_each(|w| w.set_sensitive(on));
     attiva(u.abilitato);
     {
@@ -184,6 +257,104 @@ pub fn usb(m: &Modello) -> Sezione {
         });
     }
     Sezione { id: "usb", titolo: "USB", icona: "sez-usb", corpo: gruppo("USB", &corpo).upcast(), esperto: vec![], solo_esperto: false }
+}
+
+/// Finestra «Dettagli filtro USB», con i campi di VirtualBox 7.2.
+fn finestra_filtro(padre: Option<&gtk::Window>, f: FiltroUsb, fatto: impl Fn(FiltroUsb) + 'static) {
+    let d = gtk::Window::builder().title(tr("Dettagli filtro USB")).modal(true).default_width(380).resizable(false).build();
+    d.add_css_class("bisarca");
+    if let Some(p) = padre {
+        d.set_transient_for(Some(p));
+    }
+    let g = griglia();
+    let campi: Vec<(&str, gtk::Entry)> = vec![
+        ("_Nome", campo_testo(&f.nome)),
+        ("ID _venditore", campo_testo(&f.id_produttore)),
+        ("ID p_rodotto", campo_testo(&f.id_prodotto)),
+        ("_Revisione", campo_testo(&f.revisione)),
+        ("Pr_oduttore", campo_testo(&f.produttore)),
+        ("Pro_dotto", campo_testo(&f.prodotto)),
+        ("Num. di _serie", campo_testo(&f.numero_serie)),
+        ("Por_ta", campo_testo(&f.porta)),
+    ];
+    for (i, (etichetta, e)) in campi.iter().enumerate() {
+        e.set_hexpand(true);
+        e.set_width_chars(26);
+        crate::ui::util::proteggi_campo(e);
+        riga(&g, i as i32, etichetta, e);
+    }
+    campi[1].1.set_tooltip_text(Some(&tr("Codice esadecimale di 4 cifre (es. 046d); si possono usare elenchi a,b, intervalli a-b e *")));
+    campi[2].1.set_tooltip_text(Some(&tr("Codice esadecimale di 4 cifre (es. c52b); si possono usare elenchi a,b, intervalli a-b e *")));
+    const REMOTO: [&str; 3] = ["Qualsiasi", "Sì", "No"];
+    let remoto = tendina(&REMOTO, Some(REMOTO.iter().position(|r| *r == f.remoto).unwrap_or(0)));
+    riga(&g, campi.len() as i32, "R_emoto", &remoto);
+    let radice = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    radice.append(&g);
+    let fondo = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    fondo.set_halign(gtk::Align::End);
+    fondo.set_margin_end(10);
+    fondo.set_margin_bottom(10);
+    let annulla = gtk::Button::new();
+    annulla.set_child(Some(&icona_testo("annulla", "_Annulla")));
+    let ok = gtk::Button::new();
+    ok.set_child(Some(&icona_testo("ok", "_OK")));
+    fondo.append(&annulla);
+    fondo.append(&ok);
+    radice.append(&fondo);
+    d.set_child(Some(&radice));
+    d.set_default_widget(Some(&ok));
+    for (_, e) in &campi {
+        e.set_activates_default(true);
+    }
+    {
+        let d = d.clone();
+        annulla.connect_clicked(move |_| d.close());
+    }
+    {
+        let d = d.clone();
+        ok.connect_clicked(move |_| {
+            let t = |i: usize| campi[i].1.text().trim().to_string();
+            let remoto = match REMOTO[remoto.selected() as usize % 3] {
+                "Qualsiasi" => String::new(),
+                r => r.to_string(),
+            };
+            fatto(FiltroUsb {
+                nome: t(0),
+                attivo: f.attivo,
+                id_produttore: t(1).to_lowercase(),
+                id_prodotto: t(2).to_lowercase(),
+                revisione: t(3).to_lowercase(),
+                produttore: t(4),
+                prodotto: t(5),
+                numero_serie: t(6),
+                porta: t(7),
+                remoto,
+            });
+            d.close();
+        });
+    }
+    let tasti = gtk::EventControllerKey::new();
+    {
+        let d = d.clone();
+        tasti.connect_key_pressed(move |_, k, _, _| {
+            if k == gtk::gdk::Key::Escape {
+                d.close();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+    }
+    d.add_controller(tasti);
+    d.present();
+}
+
+/// Icona + testo con sottolineatura, come i pulsanti OK/Annulla di VirtualBox.
+fn icona_testo(icona: &str, testo: &str) -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    b.append(&icone::immagine(icona, 16));
+    let l = gtk::Label::with_mnemonic(&tr(testo));
+    b.append(&l);
+    b
 }
 
 /// Finestra "Aggiungi/Modifica condivisione".
