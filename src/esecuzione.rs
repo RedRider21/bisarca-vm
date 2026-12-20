@@ -78,6 +78,8 @@ pub struct Sessione {
     pub percorso_vm: PathBuf,
     figlio: Option<Child>,
     tpm: Option<Child>,
+    /// virtiofsd delle cartelle condivise (ospiti Windows).
+    virtiofsd: Vec<Child>,
     pub avviata: Instant,
     /// Lo spegnimento in corso è un "Salva lo stato": a processo finito la VM è "Salvata".
     pub salvataggio: bool,
@@ -117,6 +119,10 @@ impl Sessione {
         if let Some(t) = self.tpm.as_mut() {
             let _ = t.kill();
             let _ = t.wait();
+        }
+        for v in self.virtiofsd.iter_mut() {
+            let _ = v.kill();
+            let _ = v.wait();
         }
         if let Ok(c) = cartella_tpm(&self.uuid) {
             let _ = fs::remove_dir_all(c);
@@ -160,6 +166,7 @@ pub fn ricollega(vm: &Vm, percorso_vm: &Path) -> Option<Sessione> {
         percorso_vm: percorso_vm.to_path_buf(),
         figlio: None,
         tpm: None,
+        virtiofsd: Vec::new(),
         avviata: Instant::now() - Duration::from_secs(60),
         salvataggio: false,
         installazione,
@@ -325,6 +332,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         installazione: prep.as_ref().map(|p| p.installazione.clone()),
         qmp_eventi: prep.as_ref().map(|_| run.join("eventi.sock")),
         qga: Some(run.join("qga.sock")),
+        virtiofsd: virtiofsd().is_some(),
     };
     let cmd = match qemu::comando(vm, &amb, &avvio) {
         Ok(c) => c,
@@ -335,6 +343,22 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
             return Err(e);
         }
     };
+
+    // virtiofsd, uno per cartella condivisa, prima di QEMU (che si collega al socket)
+    let mut aiutanti: Vec<Child> = Vec::new();
+    for (i, (sock, cartella, sola_lettura)) in cmd.virtiofs.iter().enumerate() {
+        let esito = avvia_virtiofsd(&run, i, sock, cartella, *sola_lettura);
+        match esito {
+            Ok(f) => aiutanti.push(f),
+            Err(e) => {
+                for mut f in aiutanti.into_iter().chain(tpm.take()) {
+                    let _ = f.kill();
+                    let _ = f.wait();
+                }
+                return Err(e);
+            }
+        }
+    }
 
     // Registro: riga di comando + uscita di QEMU (si tiene la copia precedente).
     let registro = file_registro(percorso_vm);
@@ -361,6 +385,9 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
             if let Some(mut t) = tpm.take() {
                 let _ = t.kill();
             }
+            for f in aiutanti.iter_mut() {
+                let _ = f.kill();
+            }
             format!("Impossibile avviare {}: {e}. Su Debian/Ubuntu/Mint: sudo apt install qemu-system-x86", qemu_sistema())
         })?;
     let pid = figlio.id();
@@ -382,6 +409,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
             percorso_vm: percorso_vm.to_path_buf(),
             figlio: Some(figlio),
             tpm,
+            virtiofsd: aiutanti,
             avviata: Instant::now(),
             salvataggio: false,
             installazione: prep.as_ref().map(|p| p.metodo),
@@ -390,6 +418,59 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         },
         cmd.avvisi,
     ))
+}
+
+/// virtiofsd scritto in Rust (gitlab.com/virtio-fs/virtiofsd): funziona senza
+/// root, a differenza di quello in C di QEMU fino alla 7.x. Si cerca accanto a
+/// Bisarca (pacchetto portatile), poi nel PATH e nei posti delle distribuzioni.
+pub fn virtiofsd() -> Option<PathBuf> {
+    static TROVATO: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    TROVATO
+        .get_or_init(|| {
+            let mut candidati = Vec::new();
+            if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+                candidati.push(d.join("virtiofsd"));
+                candidati.push(d.join("..").join("libexec").join("virtiofsd"));
+            }
+            if let Some(path) = std::env::var_os("PATH") {
+                candidati.extend(std::env::split_paths(&path).map(|d| d.join("virtiofsd")));
+            }
+            candidati.push("/usr/libexec/virtiofsd".into());
+            candidati.push("/usr/lib/qemu/virtiofsd".into());
+            candidati.into_iter().find(|c| {
+                c.is_file()
+                    && Command::new(c)
+                        .arg("--help")
+                        .output()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).contains("--shared-dir"))
+                        .unwrap_or(false)
+            })
+        })
+        .clone()
+}
+
+fn avvia_virtiofsd(run: &Path, i: usize, sock: &Path, cartella: &str, sola_lettura: bool) -> Result<Child, String> {
+    let programma = virtiofsd().ok_or("virtiofsd non trovato")?;
+    let log = run.join(format!("virtiofsd-{i}.log"));
+    let uscita = fs::File::create(&log).map_err(|e| e.to_string())?;
+    let errori = uscita.try_clone().map_err(|e| e.to_string())?;
+    let mut c = Command::new(programma);
+    c.arg(format!("--socket-path={}", sock.display()))
+        .arg(format!("--shared-dir={cartella}"))
+        // senza root non si possono creare namespace: la cartella resta
+        // accessibile con i permessi dell'utente, come con virtio-9p
+        .arg("--sandbox=none")
+        .arg("--cache=auto");
+    if sola_lettura {
+        c.arg("--readonly");
+    }
+    let mut f = c.stdin(Stdio::null()).stdout(uscita).stderr(errori).spawn().map_err(|e| format!("virtiofsd: {e}"))?;
+    if !aspetta_file(sock, Duration::from_secs(3)) {
+        let _ = f.kill();
+        let _ = f.wait();
+        return Err(format!("virtiofsd non si è avviato: {}", fs::read_to_string(&log).unwrap_or_default().trim()));
+    }
+    Ok(f)
 }
 
 /// Ultime righe del registro, per i messaggi d'errore.
@@ -556,7 +637,15 @@ pub fn salva_stato(sock: &Path, file: &Path) -> Result<(), String> {
     q.esegui("stop", json!({}))?;
     let tmp = file.with_extension("stato.tmp");
     let uri = format!("exec:cat > '{}'", tmp.to_string_lossy().replace('\'', "'\\''"));
-    q.esegui("migrate", json!({ "uri": uri }))?;
+    if let Err(e) = q.esegui("migrate", json!({ "uri": uri })) {
+        // la macchina riprende da dove era: nulla è andato perso
+        let _ = q.esegui("cont", json!({}));
+        let _ = fs::remove_file(&tmp);
+        if e.contains("vhost-user-fs") {
+            return Err("Con le cartelle condivise di Windows (virtiofs) questa versione di QEMU non sa salvare lo stato: la macchina continua a funzionare. Per fermarla usa «Spegnimento ACPI», oppure togli le cartelle condivise.".into());
+        }
+        return Err(e);
+    }
     let inizio = Instant::now();
     loop {
         let r = q.esegui("query-migrate", json!({}))?;
@@ -975,6 +1064,7 @@ mod test {
             installazione: Some(inst),
             qmp_eventi: Some(run.join("eventi.sock")),
             qga: None,
+            virtiofsd: false,
         };
         let cmd = qemu::comando(&vm, &Ambiente::rileva(), &avvio).unwrap();
         let mut figlio = Command::new(qemu_sistema()).args(&cmd.argomenti).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();

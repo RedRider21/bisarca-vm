@@ -24,6 +24,13 @@ DATI
   - Macchine: ~/Bisarca VMs (si cambia in File → Preferenze).
   - VirtualBox e le sue macchine non vengono toccati.
 
+CARTELLE CONDIVISE
+  Ospiti Linux: virtio-9p, montate da sole in /media/sf_NOME se nell'ospite c'è
+  qemu-guest-agent. Ospiti Windows: virtiofs con il programma virtiofsd incluso
+  qui (https://gitlab.com/virtio-fs/virtiofsd, licenze Apache-2.0 e BSD-3-Clause
+  in licenze/virtiofsd/); in Windows vanno installati i driver virtio-win
+  (VirtIO-FS e WinFsp).
+
 RIMUOVERE
   ./installa.sh --rimuovi   toglie la voce dal menu; poi si cancella la cartella.
 

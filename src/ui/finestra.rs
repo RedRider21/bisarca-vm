@@ -1999,7 +1999,12 @@ impl Gestore {
             if montatori.contains_key(&uuid) {
                 continue;
             }
-            let Some(script) = vms.iter().find(|(_, v)| v.uuid == uuid).and_then(|(_, v)| esecuzione::script_montaggio(&v.cartelle_condivise)) else {
+            // gli ospiti Windows montano da soli le cartelle virtiofs (servizio VirtIO-FS)
+            let Some(script) = vms
+                .iter()
+                .find(|(_, v)| v.uuid == uuid && v.tipo().famiglia != "Microsoft Windows")
+                .and_then(|(_, v)| esecuzione::script_montaggio(&v.cartelle_condivise))
+            else {
                 continue;
             };
             let qga = qmp.with_file_name("qga.sock");

@@ -98,6 +98,9 @@ pub struct Avvio {
     pub qmp_eventi: Option<PathBuf>,
     /// Socket del QEMU Guest Agent.
     pub qga: Option<PathBuf>,
+    /// virtiofsd (Rust) è disponibile: serve alle cartelle condivise degli
+    /// ospiti Windows, che non leggono virtio-9p.
+    pub virtiofsd: bool,
 }
 
 /// Cosa aggiunge l'installazione non presidiata (vedi `non_presidiata.rs`).
@@ -120,6 +123,9 @@ pub struct Installazione {
 pub struct Comando {
     pub argomenti: Vec<String>,
     pub avvisi: Vec<String>,
+    /// Cartelle condivise via virtiofs: virtiofsd va avviato prima di QEMU,
+    /// uno per cartella (socket, cartella, sola lettura).
+    pub virtiofs: Vec<(PathBuf, String, bool)>,
 }
 
 /// UUID nel formato 8-4-4-4-12 (QEMU rifiuta gli altri).
@@ -222,6 +228,13 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     if secure_boot {
         macchina.push_str(",smm=on");
     }
+    // Ospiti Windows: cartelle condivise con virtiofs (virtio-9p non ha un
+    // driver Windows); virtiofs vuole la memoria dell'ospite condivisa.
+    let windows_ospite = vm.tipo().famiglia == "Microsoft Windows";
+    let usa_virtiofs = windows_ospite && !vm.cartelle_condivise.is_empty() && avvio.virtiofsd && !amb.windows;
+    if usa_virtiofs {
+        macchina.push_str(",memory-backend=mem");
+    }
     arg(&["-machine", &macchina]);
     arg(&["-accel", acceleratore]);
     if acceleratore == "whpx" {
@@ -247,6 +260,9 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     }
     arg(&["-cpu", &cpu]);
     arg(&["-m", &format!("{}M", s.memoria_mb.max(4))]);
+    if usa_virtiofs {
+        arg(&["-object", &format!("memory-backend-memfd,id=mem,size={}M,share=on", s.memoria_mb.max(4))]);
+    }
     arg(&["-smp", &s.cpu.max(1).to_string()]);
     if s.cap_esecuzione < 100 {
         avvisi.push(format!("Il limite di esecuzione del processore ({}%) non è supportato da QEMU: la CPU viene usata senza limite.", s.cap_esecuzione));
@@ -635,10 +651,26 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         arg(&["-device", &format!("isa-serial,chardev={id},iobase={},irq={}", p.porta_io.trim(), p.irq.trim())]);
     }
 
-    // ---------------- Cartelle condivise (virtio-9p) ----------------
+    // ---------------- Cartelle condivise (virtio-9p o virtiofs) ----------------
+    let mut virtiofs = Vec::new();
+    if windows_ospite && !vm.cartelle_condivise.is_empty() && !usa_virtiofs {
+        avvisi.push(
+            "Le cartelle condivise in Windows richiedono virtiofsd, che non è stato trovato (va accanto a Bisarca o nel PATH): la macchina parte senza cartelle condivise."
+                .into(),
+        );
+    }
     for (i, c) in vm.cartelle_condivise.iter().enumerate() {
         if !Path::new(&c.percorso).is_dir() {
             return Err(format!("La cartella condivisa «{}» non esiste: {}", c.nome, c.percorso));
+        }
+        if windows_ospite {
+            if usa_virtiofs {
+                let sock = avvio.qmp.with_file_name(format!("vfs{i}.sock"));
+                arg(&["-chardev", &format!("socket,id=vfs{i},path={}", esc(&sock.to_string_lossy()))]);
+                arg(&["-device", &format!("vhost-user-fs-pci,chardev=vfs{i},tag={}", esc(&c.nome))]);
+                virtiofs.push((sock, c.percorso.clone(), c.sola_lettura));
+            }
+            continue;
         }
         let ro = if c.sola_lettura { ",readonly=on" } else { "" };
         arg(&["-fsdev", &format!("local,id=fs{i},path={},security_model=none{ro}", esc(&c.percorso))]);
@@ -704,7 +736,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     if let Some(f) = &avvio.stato_salvato {
         arg(&["-incoming", &format!("exec:cat {}", shell(&f.to_string_lossy()))]);
     }
-    Ok(Comando { argomenti: a, avvisi })
+    Ok(Comando { argomenti: a, avvisi, virtiofs })
 }
 
 #[cfg(test)]
@@ -727,7 +759,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -752,6 +784,29 @@ mod test {
         assert!(ha(&c, ("-cpu", "host,-vmx,-svm")));
         assert!(ha(&c, ("-rtc", "base=utc")));
         assert!(ha(&c, ("-device", "usb-tablet,bus=usb.0")));
+    }
+
+    #[test]
+    fn cartelle_condivise_windows_con_virtiofs() {
+        let mut vm = Vm::nuova("W", "Windows11_64", 4096, 2, true, None, None);
+        vm.cartelle_condivise.push(crate::vm::CartellaCondivisa { nome: "Dati".into(), percorso: "/tmp".into(), sola_lettura: true, montaggio_automatico: true, punto_di_montaggio: String::new() });
+        // senza virtiofsd: avviso e niente cartelle (9p non ha driver Windows)
+        let c = comando(&vm, &amb(), &avvio()).unwrap();
+        assert!(!contiene(&c, "virtio-9p") && !contiene(&c, "vhost-user-fs"));
+        assert!(c.avvisi.iter().any(|a| a.contains("virtiofsd")));
+        let mut a = avvio();
+        a.virtiofsd = true;
+        let c = comando(&vm, &amb(), &a).unwrap();
+        assert!(ha(&c, ("-machine", "q35,smm=on,memory-backend=mem")));
+        assert!(ha(&c, ("-object", "memory-backend-memfd,id=mem,size=4096M,share=on")));
+        assert!(ha(&c, ("-chardev", "socket,id=vfs0,path=/run/vfs0.sock")));
+        assert!(ha(&c, ("-device", "vhost-user-fs-pci,chardev=vfs0,tag=Dati")));
+        assert_eq!(c.virtiofs, [(PathBuf::from("/run/vfs0.sock"), "/tmp".to_string(), true)]);
+        // un ospite Linux resta su virtio-9p
+        let mut l = Vm::nuova("L", "Debian_64", 2048, 2, false, None, None);
+        l.cartelle_condivise = vm.cartelle_condivise.clone();
+        let c = comando(&l, &amb(), &a).unwrap();
+        assert!(contiene(&c, "virtio-9p-pci") && c.virtiofs.is_empty());
     }
 
     #[test]

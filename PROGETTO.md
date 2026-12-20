@@ -319,8 +319,16 @@ automatico: `sincronizza_cartelle` avvia per ogni macchina accesa un «montatore
 Agent risponde, esegue con guest-exec uno script idempotente (`esecuzione::script_montaggio`: `mountpoint -q` ||
 `mkdir -p` + `mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144[,ro]`), nel punto scelto o in
 `/media/sf_NOME` come VirtualBox. Provato (20/12/2026) con Alpine 3.25 + qemu-guest-agent: montaggio, scrittura
-verso il computer, sola lettura rifiutata, rimontaggio dopo umount. Windows non ha 9p: servirà virtiofs
-(virtiofsd senza root; quello C di QEMU 7.0 richiede root: provato, «setgroups() failed»).
+verso il computer, sola lettura rifiutata, rimontaggio dopo umount. Windows non ha 9p: virtiofs. Il virtiofsd in C
+di QEMU 7.0 richiede root (provato: «setgroups() failed»); si usa quello in Rust (1.15.0, compilato da
+`strumenti/prendi-virtiofsd.sh`, nel pacchetto accanto a `bisarca`, licenze in `licenze/virtiofsd/`). Bisarca
+lo cerca accanto all'eseguibile, nel PATH, in /usr/libexec e /usr/lib/qemu, e lo riconosce dall'opzione
+`--shared-dir`; uno per cartella (`--sandbox=none --cache=auto [--readonly]`), avviato prima di QEMU e chiuso
+con la sessione. QEMU: `-object memory-backend-memfd,share=on` + `-machine memory-backend=mem`,
+`-chardev socket` + `vhost-user-fs-pci,tag=NOME`. Solo per ospiti Windows (i Linux restano su 9p con il
+montaggio automatico). Provato con Alpine dichiarata Windows 10: montaggio virtiofs, scrittura (file
+dell'utente), sola lettura; con QEMU 7.0 la migrazione è bloccata da vhost-user-fs, quindi «Salva lo stato»
+riprende la macchina e spiega il limite.
 
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".

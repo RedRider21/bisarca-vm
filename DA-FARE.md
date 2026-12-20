@@ -17,7 +17,7 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 
 ## 2. Cartelle condivise
 - [x] «Montaggio automatico» e «Punto di montaggio» davvero applicati (ospite Linux: `/media/sf_NOME` o il punto scelto, tramite l'agente ospite)
-- [ ] Ospiti Windows: virtiofs (virtiofsd senza root) + driver virtio-win
+- [x] Ospiti Windows: virtiofs (virtiofsd senza root, incluso nel pacchetto) — provato il lato QEMU/virtiofsd; la prova con un Windows vero (driver virtio-win) va con le prove non presidiate di Windows
 - [x] Prova reale con Alpine (montaggio, scrittura, sola lettura, rimontaggio)
 
 ## 3. Archiviazione
@@ -51,7 +51,7 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 - [ ] Impostazioni a macchina accesa in modalità limitata, come VirtualBox (filtri USB, cartelle condivise, cavo di rete, supporti rimovibili)
 
 ## 7. Poi
-- [ ] Prove non presidiate di Ubuntu e Windows
+- [ ] Prove non presidiate di Ubuntu e Windows (con Windows provare anche le cartelle condivise virtiofs + virtio-win)
 - [ ] Tappa 2: finestra della macchina, istantanee, gestore dei supporti e delle reti
 - [ ] Tappa 3: versione Windows con QEMU incluso
 - [ ] Tappa 4: traduzioni, riga di comando
