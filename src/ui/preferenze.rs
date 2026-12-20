@@ -841,6 +841,22 @@ mod test {
     }
 
     #[test]
+    fn azioni_del_gestore_con_i_tasti_dei_menu_di_virtualbox() {
+        // nei menu del gestore di VirtualBox 7.2 nessuna voce usa Maiusc: le
+        // scorciatoie con Maiusc sono degli strumenti Supporti, Rete e Cloud
+        for (chiave, _, tasti, azione) in GESTORE {
+            if !azione.is_empty() {
+                assert!(!tasti.contains("<Shift>"), "{chiave} → {azione}: {tasti}");
+            }
+        }
+        let tasto = |a: &str| GESTORE.iter().find(|g| g.3 == a).map(|g| g.2).unwrap();
+        assert_eq!(tasto("win.rimuovi"), "");
+        assert_eq!(tasto("win.sposta"), "");
+        assert_eq!(tasto("win.clona"), "<Control>o");
+        assert_eq!(tasto("win.cerca"), "<Control>f");
+    }
+
+    #[test]
     fn aggiunta_di_una_scelta_rileva_il_conflitto() {
         let mut p = Preferenze::default();
         p.scorciatoie_gestore.push(("Aggiorna#1".into(), "<Control>n".into()));

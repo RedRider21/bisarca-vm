@@ -218,6 +218,24 @@ comprese le schede nascoste.
   anche le basi (via `qemu-img info --backing-chain`) e cancella una base «Immutabile» solo quando non serve più.
 - `Vm.uuid_hardware` (vuoto = uguale a `uuid`): è quello passato a QEMU con `-uuid`.
 
+## Sposta (dopo 0.4.0)
+
+- `spostamento.rs` (con test anche su dischi veri): `verifica` (macchina spenta/interrotta/salvata, destinazione esistente,
+  non la stessa cartella né una sua sottocartella, `<dest>/<nome cartella>` libera), `sposta`:
+  1. prima, finché le basi esistono, `qemu-img rebase -u` dei differenziali di TUTTE le macchine registrate la cui base
+     sta nella cartella che si sposta (anche gli intermedi della catena); in caso di errore si torna indietro;
+  2. `rename` della cartella, oppure (altro file system) copia con avanzamento + cancellazione a copia riuscita;
+  3. percorsi aggiornati in ogni `.bvm` che puntava dentro la cartella, in `Globale.macchine` e `Globale.supporti`.
+  I dischi fuori dalla cartella della macchina restano dove sono.
+- Interfaccia: `Gestore::sposta` apre il selettore «Seleziona una cartella di destinazione per spostare la macchina
+  virtuale selezionata» (testo di VirtualBox) e poi una finestrella con la barra di avanzamento.
+- Verificato sul VirtualBox vero: in modalità **Base** (che in VirtualBox vale per tutto il programma) il gestore
+  nasconde Clona, Sposta e la scheda Gestore file. In Bisarca Base/Esperto vale per ora solo nelle finestre a sezioni:
+  da fare.
+- Correzione: «Rimuovi...» nella tabella delle scorciatoie era collegata alla prima voce omonima (quella dei Supporti,
+  Ctrl+Maiusc+R); ora è la terza, senza scorciatoia come in VirtualBox. Un test controlla che nessuna azione del
+  gestore abbia scorciatoie con Maiusc.
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con

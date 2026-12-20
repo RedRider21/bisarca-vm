@@ -747,7 +747,6 @@ fn installa_azioni(g: &Rc<Gestore>) {
         );
     }
     for (nome, testo) in [
-        ("sposta", "Sposta"),
         ("nuovo-gruppo", "Sposta nel gruppo"),
         ("scorciatoia", "Crea scorciatoia sul desktop"),
         ("ordina", "Ordina"),
@@ -800,6 +799,10 @@ fn installa_azioni(g: &Rc<Gestore>) {
     {
         let g = g.clone();
         semplice("clona", Box::new(move || g.clona()));
+    }
+    {
+        let g = g.clone();
+        semplice("sposta", Box::new(move || g.sposta()));
     }
     {
         let g = g.clone();
@@ -911,6 +914,91 @@ impl Gestore {
         let d = gtk::MessageDialog::new(Some(&self.finestra()), gtk::DialogFlags::MODAL, tipo, gtk::ButtonsType::Ok, &tr(testo));
         d.connect_response(|d, _| d.close());
         d.present();
+    }
+
+    /// Macchina → Sposta: scelta della cartella di destinazione, poi
+    /// spostamento in un thread con la barra di avanzamento.
+    fn sposta(self: &Rc<Self>) {
+        let Some((percorso, vm)) = self.selezionata_vm() else { return };
+        if !matches!(vm.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata) {
+            self.messaggio(gtk::MessageType::Info, "La macchina deve essere spenta per spostarla.");
+            return;
+        }
+        let fc = gtk::FileChooserNative::new(
+            Some(&tr("Seleziona una cartella di destinazione per spostare la macchina virtuale selezionata")),
+            Some(&self.finestra()),
+            gtk::FileChooserAction::SelectFolder,
+            Some(&tr("_Scegli")),
+            Some(&tr("_Annulla")),
+        );
+        if let Some(sopra) = percorso.parent().and_then(|d| d.parent()) {
+            let _ = fc.set_current_folder(Some(&gio::File::for_path(sopra)));
+        }
+        let tieni = Rc::new(RefCell::new(None::<gtk::FileChooserNative>));
+        let (t2, g) = (tieni.clone(), self.clone());
+        fc.connect_response(move |fc, r| {
+            let scelta = if r == gtk::ResponseType::Accept { fc.file().and_then(|f| f.path()) } else { None };
+            t2.borrow_mut().take();
+            let Some(dest) = scelta else { return };
+            if let Err(e) = crate::spostamento::verifica(&vm, &percorso, &dest) {
+                g.messaggio(gtk::MessageType::Error, &e);
+                return;
+            }
+            g.esegui_spostamento(percorso.clone(), vm.clone(), dest);
+        });
+        fc.show();
+        *tieni.borrow_mut() = Some(fc);
+    }
+
+    fn esegui_spostamento(self: &Rc<Self>, percorso: PathBuf, vm: Vm, dest: PathBuf) {
+        let attesa = gtk::Window::builder()
+            .title(tr("Sposta macchina virtuale"))
+            .transient_for(&self.finestra())
+            .modal(true)
+            .deletable(false)
+            .resizable(false)
+            .default_width(420)
+            .build();
+        attesa.add_css_class("bisarca");
+        let b = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        b.set_margin_top(16);
+        b.set_margin_bottom(16);
+        b.set_margin_start(16);
+        b.set_margin_end(16);
+        let testo = gtk::Label::new(Some(&format!("{} «{}»...", tr("Spostamento della macchina virtuale"), vm.nome)));
+        testo.set_xalign(0.0);
+        let barra = gtk::ProgressBar::new();
+        b.append(&testo);
+        b.append(&barra);
+        attesa.set_child(Some(&b));
+        attesa.present();
+        let avanzamento = std::sync::Arc::new(std::sync::Mutex::new(0.0f64));
+        {
+            let (a, barra, w) = (avanzamento.clone(), barra.clone(), attesa.downgrade());
+            glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
+                let Some(_) = w.upgrade() else { return glib::ControlFlow::Break };
+                barra.set_fraction(*a.lock().unwrap());
+                glib::ControlFlow::Continue
+            });
+        }
+        let g = self.clone();
+        glib::spawn_future_local(async move {
+            let a = avanzamento.clone();
+            let r = gio::spawn_blocking(move || {
+                let mut glob = Globale::carica();
+                let r = crate::spostamento::sposta(&mut glob, &percorso, &dest, &move |x| *a.lock().unwrap() = x);
+                // il registro va salvato anche se qualche percorso non si è aggiornato
+                let salvato = glob.salva().map_err(|e| e.to_string());
+                r.and_then(|p| salvato.map(|_| p))
+            })
+            .await
+            .unwrap_or_else(|_| Err("errore interno".into()));
+            attesa.close();
+            g.ricarica_e_seleziona(&vm.uuid);
+            if let Err(e) = r {
+                g.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile spostare la macchina virtuale.")));
+            }
+        });
     }
 
     /// Macchina → Clona (Ctrl+O).

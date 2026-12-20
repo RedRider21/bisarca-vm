@@ -15,6 +15,7 @@ mod non_presidiata;
 mod qemu;
 mod ritocco;
 mod so;
+mod spostamento;
 mod supporti;
 mod udf;
 mod ui;
