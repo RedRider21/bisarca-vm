@@ -383,6 +383,30 @@ def icone():
         '<g fill="#c4c4c4"><circle cx="18" cy="62" r="2.5"/><circle cx="36" cy="62" r="2.5"/>'
         '<circle cx="74" cy="62" r="2.5"/><circle cx="114" cy="62" r="2.5"/></g></g>'
         '</svg>\n')
+    # --- sezioni delle Preferenze ---
+    I["pref-input"] = svg(
+        '<g transform="rotate(-35 16 16)"><rect x="2" y="10" width="28" height="12" rx="2" fill="url(#g)" stroke="#14508f"/>'
+        '<g fill="#fff"><rect x="5" y="12.5" width="3" height="3"/><rect x="9.5" y="12.5" width="3" height="3"/><rect x="14" y="12.5" width="3" height="3"/>'
+        '<rect x="18.5" y="12.5" width="3" height="3"/><rect x="23" y="12.5" width="3" height="3"/><rect x="8" y="17" width="16" height="2.5"/></g></g>',
+        grad("g", "blu"))
+    I["pref-aggiornamento"] = svg(
+        '<circle cx="16" cy="16" r="14" fill="url(#g)" stroke="#14508f"/>'
+        '<path d="M9 14 A7.5 7.5 0 0 1 22.5 12" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>'
+        '<path d="M24.5 7.5 L23.5 13.5 L18 11.5 Z" fill="#fff"/>'
+        '<path d="M23 18 A7.5 7.5 0 0 1 9.5 20" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>'
+        '<path d="M7.5 24.5 L8.5 18.5 L14 20.5 Z" fill="#fff"/>',
+        grad("g", "blu"))
+    I["pref-lingua"] = svg(
+        '<circle cx="16" cy="16" r="14" fill="url(#g)" stroke="#14508f"/>'
+        '<path d="M6 10 C10 8 11 12 14 11 C16 10 15 6 18 5 M5 19 C9 17 11 21 9 25 M20 27 C19 22 23 20 26 21 M28 13 C24 13 22 16 19 15" '
+        'fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>',
+        grad("g", "blu"))
+    I["pref-proxy"] = svg(
+        '<rect x="7" y="3" width="18" height="26" rx="1.5" fill="url(#g)" stroke="#14508f"/>'
+        '<g fill="#1e3550"><rect x="9.5" y="6" width="13" height="4"/><rect x="9.5" y="12" width="13" height="4"/><rect x="9.5" y="18" width="13" height="4"/></g>'
+        '<g fill="#7dff7d"><circle cx="20.5" cy="8" r="1"/><circle cx="20.5" cy="14" r="1"/><circle cx="20.5" cy="20" r="1"/></g>'
+        '<path d="M11 25.5 H21" stroke="#fff" stroke-width="1.4"/>',
+        grad("g", "blu"))
     # --- applicazione ---
     I["bisarca"] = svg(
         '<rect x="1" y="1" width="30" height="30" rx="6" fill="url(#g)" stroke="#14508f"/>'

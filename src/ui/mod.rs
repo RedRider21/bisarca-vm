@@ -8,6 +8,8 @@ pub mod icone;
 pub mod impostazioni;
 pub mod menu;
 pub mod nuova_vm;
+pub mod preferenze;
+pub mod scorciatoie;
 pub mod util;
 
 use gtk::gdk;

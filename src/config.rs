@@ -53,6 +53,68 @@ pub struct Globale {
     pub lingua: String,
     /// Sezioni dei Dettagli richiuse con la freccia (VirtualBox le ricorda).
     pub dettagli_chiusi: Vec<String>,
+    /// File → Preferenze.
+    pub preferenze: Preferenze,
+}
+
+/// Preferenze globali (File → Preferenze), le stesse di VirtualBox 7.2.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferenze {
+    /// Lingua dell'interfaccia ("" = predefinita, cioè quella del sistema).
+    pub lingua: String,
+    /// Generale: libreria di autenticazione del server di desktop remoto.
+    pub libreria_autenticazione: String,
+    /// Input: scorciatoie del gestore cambiate dall'utente (azione, tasti GTK;
+    /// tasti vuoti = nessuna scorciatoia).
+    pub scorciatoie_gestore: Vec<(String, String)>,
+    /// Input: scorciatoie della finestra della macchina (nome, tasto dopo Host).
+    pub scorciatoie_macchina: Vec<(String, String)>,
+    /// Tasto Host, come nome di tasto GDK (VirtualBox: Ctrl destro).
+    pub tasto_host: String,
+    pub acquisizione_tastiera: bool,
+    /// Aggiornamento: 0 versioni finali stabili, 1 tutti i nuovi rilasci,
+    /// 2 tutte le versioni finali e preliminari.
+    pub canale_aggiornamenti: u8,
+    pub controlla_aggiornamenti: bool,
+    pub frequenza_aggiornamenti: String,
+    /// Schermo: "Automatica", "Nessuna", "Consigliata".
+    pub dimensione_massima: String,
+    pub larghezza_massima: u32,
+    pub altezza_massima: u32,
+    pub fattore_scala: u32,
+    /// Ridimensionamento dei caratteri del gestore, in percentuale.
+    pub caratteri: u32,
+    pub alza_finestra_sotto_mouse: bool,
+    pub disabilita_salvaschermo: bool,
+    /// Proxy: 0 rileva dall'host, 1 connessione diretta, 2 manuale.
+    pub proxy: u8,
+    pub proxy_url: String,
+}
+
+impl Default for Preferenze {
+    fn default() -> Self {
+        Preferenze {
+            lingua: String::new(),
+            libreria_autenticazione: "Predefinita".into(),
+            scorciatoie_gestore: Vec::new(),
+            scorciatoie_macchina: Vec::new(),
+            tasto_host: "Control_R".into(),
+            acquisizione_tastiera: true,
+            canale_aggiornamenti: 0,
+            controlla_aggiornamenti: false,
+            frequenza_aggiornamenti: "1 giorno".into(),
+            dimensione_massima: "Automatica".into(),
+            larghezza_massima: 640,
+            altezza_massima: 480,
+            fattore_scala: 100,
+            caratteri: 100,
+            alza_finestra_sotto_mouse: false,
+            disabilita_salvaschermo: false,
+            proxy: 0,
+            proxy_url: String::new(),
+        }
+    }
 }
 
 impl Default for Globale {
@@ -63,8 +125,14 @@ impl Default for Globale {
             supporti: Vec::new(),
             lingua: "it".into(),
             dettagli_chiusi: Vec::new(),
+            preferenze: Preferenze::default(),
         }
     }
+}
+
+/// Cartella predefinita delle macchine quando l'utente non ne ha scelta una.
+pub fn cartella_macchine_predefinita() -> PathBuf {
+    cartella_home().join("Bisarca VMs")
 }
 
 fn cartella_home() -> PathBuf {

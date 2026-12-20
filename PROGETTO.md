@@ -45,7 +45,8 @@ comprese le schede nascoste.
   Archiviazione; Audio; Rete: Scheda 1-4; Porte seriali: Porta 1-4; USB; Cartelle condivise; Interfaccia utente).
 - **Nuova macchina virtuale**: pagina unica a sezioni richiudibili (Nome e SO, Installazione non presidiata,
   Hardware, Disco fisso), illustrazione a sinistra, Aiuto / Fine / Annulla.
-- **Preferenze**: Generale, Input, Aggiornamento, Lingua, Schermo, Proxy...
+- **Preferenze**: Generale, Input, Aggiornamento, Lingua, Schermo, Proxy (stessa struttura delle Impostazioni;
+  in Base solo Generale/cartella, Aggiornamento senza frequenza, Lingua, Schermo con fattore di scala e caratteri).
 - **Finestra VM**: menu File, Macchina, Visualizza, Inserimento, Dispositivi, Aiuto; barra di stato con icone
   dispositivi e "Ctrl destro" (tasto host); dialogo "nessun supporto di avvio" con scelta DVD.
 
@@ -182,6 +183,27 @@ comprese le schede nascoste.
   lettore a fine installazione.
 - Trovato nel collaudo: con VMSVGA = `vmware-svga` lo schermo di Fedora 45 (kernel 7.3) restava fermo
   (vmwgfx caricato, nessun framebuffer); ora VMSVGA usa `virtio-vga`.
+
+## Finestra Preferenze (dopo 0.3.1)
+
+- `ui/preferenze.rs`: la finestra usa lo stesso telaio delle Impostazioni (`impostazioni::telaio` + `vai_a`:
+  Base/Esperto, ricerca, elenco sezioni, pagina unica, Aiuto/Annulla/OK, Esc). Le scelte stanno in
+  `Globale.preferenze` (`config::Preferenze`, `#[serde(default)]`) e la cartella in `Globale.cartella_macchine`;
+  all'OK si rilegge `Bisarca.json` dal disco e si scrivono solo questi campi.
+- `ui/scorciatoie.rs`: le due tabelle di Input generate dalla lettura AT-SPI del VirtualBox vero
+  (`riferimenti/vbox72/70-preferenze-scorciatoie.txt`), stesso ordine e stessi valori predefiniti; tolte solo le
+  voci Oracle. Ogni voce del gestore ha l'azione GTK di Bisarca corrispondente (vuota = funzione non ancora
+  presente: la scelta resta salvata). `applica_scorciatoie` chiama `set_accels_for_action` all'avvio e dopo l'OK,
+  così le scorciatoie di VirtualBox che prima mancavano (Ctrl+P Cloud, Ctrl+T Estensioni, Ctrl+D Supporti,
+  Ctrl+H Rete, Ctrl+L Log) ora funzionano; F1 resta sempre sulla guida.
+- Modifica: doppio clic (o Invio) sulla riga, poi la combinazione; Esc annulla, Backspace/Canc cancella. Nella
+  tabella della macchina i tasti senza modificatori si intendono "Host+tasto"; il tasto Host si salva col nome GDK
+  (`Control_R` = «Ctrl destro»). I conflitti si controllano solo fra le voci che agiscono nello stesso posto
+  (le voci del gestore con un'azione, e la tabella della macchina): bloccano l'OK con «Rilevate impostazioni non
+  valide», come VirtualBox.
+- Ridimensionamento caratteri: `gtk-xft-dpi` delle impostazioni GTK rispetto al valore iniziale del sistema.
+- «Libreria di autenticazione VRDP»: con QEMU il desktop remoto è VNC e l'autenticazione è la password VNC della
+  sezione Schermo della VM; la libreria scelta viene salvata (da collegare a VNC+SASL quando servirà).
 
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".

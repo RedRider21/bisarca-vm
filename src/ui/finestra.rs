@@ -869,7 +869,6 @@ pub fn installa_azioni_app(app: &gtk::Application) {
     app.add_action(&info);
 
     for (nome, testo) in [
-        ("preferenze", "Preferenze"),
         ("importa", "Importa applicazione virtuale"),
         ("esporta", "Esporta applicazione virtuale"),
         ("aggiornamenti", "Controlla aggiornamenti"),
@@ -886,23 +885,20 @@ pub fn installa_azioni_app(app: &gtk::Application) {
         app.add_action(&a);
     }
 
-    // Scorciatoie da tastiera di VirtualBox 7.2 (verificate sul menu Macchina
-    // del programma originale: nel gestore ne hanno solo Nuova, Apri,
-    // Impostazioni, Clona e Cerca).
-    for (azione, tasti) in [
-        ("app.preferenze", &["<Control>g"][..]),
-        ("app.importa", &["<Control>i"]),
-        ("app.esporta", &["<Control>e"]),
-        ("app.esci", &["<Control>q"]),
-        ("app.guida", &["F1"]),
-        ("win.nuova", &["<Control>n"]),
-        ("win.apri", &["<Control>a"]),
-        ("win.impostazioni", &["<Control>s"]),
-        ("win.clona", &["<Control>o"]),
-        ("win.cerca", &["<Control>f"]),
-    ] {
-        app.set_accels_for_action(azione, tasti);
+    // File → Preferenze (Ctrl+G)
+    let pref = gio::SimpleAction::new("preferenze", None);
+    {
+        let app2 = app.clone();
+        pref.connect_activate(move |_, _| {
+            let padre = finestra_attiva(&app2);
+            super::preferenze::apri(&app2, padre.as_ref(), None, Rc::new(|| {}));
+        });
     }
+    app.add_action(&pref);
+
+    // Scorciatoie da tastiera: quelle di VirtualBox 7.2 (File → Preferenze →
+    // Input) o quelle scelte dall'utente; caratteri ridimensionati.
+    super::preferenze::applica_all_avvio(app);
 }
 
 // ------------------------------------------------------------------ esecuzione

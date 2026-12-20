@@ -19,6 +19,8 @@ VirtualBox è un marchio registrato di Oracle.
 | ![Finestra principale](docs/schermate/gestore.png) | ![Menu della macchina](docs/schermate/menu-tasto-destro.png) |
 | **Nuova macchina virtuale** | **Impostazioni** |
 | ![Procedura Nuova macchina virtuale](docs/schermate/nuova-macchina.png) | ![Finestra Impostazioni](docs/schermate/impostazioni.png) |
+| **Preferenze** | |
+| ![Finestra Preferenze](docs/schermate/preferenze.png) | |
 
 Schermate prese con macchine di prova.
 
@@ -46,7 +48,7 @@ Versione **0.3.1**, in sviluppo (tappa 1 di 4).
 | Tutte le impostazioni provate con QEMU vero (38 configurazioni): [VERIFICA-IMPOSTAZIONI.md](VERIFICA-IMPOSTAZIONI.md) | ✅ |
 | Rimuovi (solo dall'elenco o eliminando tutti i file, con i dischi non usati da altre macchine) e Apri una macchina esistente (`.bvm`) | ✅ |
 | Installazione non presidiata: Ubuntu dalla 20.04 (autoinstall), Debian dalla 10 (preseed), Fedora / Red Hat dalla 8 (kickstart), Windows 10/11/Server dal 2016 (Autounattend.xml), tutti a 64 bit; la macchina parte da sola dopo la procedura, si riavvia dal disco a installazione finita; password solo cifrate nei file di Linux, dati cancellati alla fine | ✅ collaudata con Debian 13.8 (anche con Secure Boot) e Fedora 45 Server; Ubuntu e Windows da collaudare |
-| Finestra Preferenze (cartella predefinita delle macchine, lingua, aggiornamenti…) | da fare |
+| Finestra Preferenze (File → Preferenze, Ctrl+G) come VirtualBox 7.2: Generale (cartella predefinita delle macchine, libreria di autenticazione), Input (tutte le scorciatoie del gestore e della finestra della macchina, modificabili con doppio clic, tasto Host, avviso se due voci hanno la stessa scorciatoia), Aggiornamento, Lingua, Schermo (dimensione massima dello schermo del guest, fattore di scala, ridimensionamento dei caratteri), Proxy; modalità Base/Esperto e ricerca | ✅ già attivi: cartella delle macchine, scorciatoie del gestore, ridimensionamento dei caratteri; le altre scelte vengono salvate e saranno usate dalla finestra della VM (tappa 2), dal controllo degli aggiornamenti e dalle traduzioni |
 | Istantanee, supporti, reti, finestra della VM | tappa 2 |
 | Importazione/esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |
 

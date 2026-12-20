@@ -87,6 +87,112 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
         altre::interfaccia(&m),
     ];
 
+    let Telaio { ok, annulla, aiuto, icona_avviso, testo_avviso, nav, id_sezioni } = telaio(&finestra, &sezioni);
+
+    // Avvisi aggiornati a ogni modifica (controllo leggero, ogni mezzo secondo).
+    {
+        let (m, ok, icona_avviso, testo_avviso, finestra) = (m.clone(), ok.clone(), icona_avviso.clone(), testo_avviso.clone(), finestra.downgrade());
+        let aggiorna = move || {
+            let (errori, avvisi) = verifica(&m.borrow());
+            ok.set_sensitive(errori.is_empty());
+            let tutti: Vec<String> = errori.iter().chain(avvisi.iter()).cloned().collect();
+            icona_avviso.set_visible(!tutti.is_empty());
+            testo_avviso.set_visible(!tutti.is_empty());
+            if let Some(primo) = tutti.first() {
+                let testo = if errori.is_empty() { tr("Attenzione") } else { tr("Rilevate impostazioni non valide") };
+                testo_avviso.set_text(&format!("{testo}: {primo}"));
+                testo_avviso.set_tooltip_text(Some(&tutti.join("\n")));
+            }
+        };
+        aggiorna();
+        glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
+            if finestra.upgrade().is_none() {
+                return glib::ControlFlow::Break;
+            }
+            aggiorna();
+            glib::ControlFlow::Continue
+        });
+    }
+
+    // Titolo che segue il nome.
+    {
+        let (m, f) = (m.clone(), finestra.downgrade());
+        glib::timeout_add_local(std::time::Duration::from_millis(400), move || {
+            let Some(f) = f.upgrade() else { return glib::ControlFlow::Break };
+            let t = format!("{} - {}", m.borrow().nome, tr("Impostazioni"));
+            if f.title().as_deref() != Some(t.as_str()) {
+                f.set_title(Some(&t));
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
+    {
+        let f = finestra.clone();
+        annulla.connect_clicked(move |_| f.close());
+    }
+    {
+        let f = finestra.clone();
+        aiuto.connect_clicked(move |_| crate::ui::util::non_disponibile(Some(&f), &tr("Guida")));
+    }
+    {
+        let (f, m, glob) = (finestra.clone(), m.clone(), glob.clone());
+        ok.connect_clicked(move |_| {
+            let mut vm = m.borrow().clone();
+            vm.nome = vm.nome.trim().to_string();
+            let mut g = glob.borrow_mut();
+            let risultato = config::rinomina_vm(&mut g, &percorso, &mut vm, &vecchio_nome)
+                .and_then(|nuovo| {
+                    if vm.sistema.ripristina_chiavi {
+                        // ricreato all'avvio dalle variabili OVMF con le chiavi Microsoft
+                        let _ = std::fs::remove_file(crate::esecuzione::file_nvram(&nuovo));
+                    }
+                    config::salva_vm(&vm, &nuovo)
+                })
+                .and_then(|_| g.salva());
+            drop(g);
+            match risultato {
+                Ok(()) => {
+                    f.close();
+                    salvato();
+                }
+                Err(e) => {
+                    let d = gtk::MessageDialog::new(
+                        Some(&f),
+                        gtk::DialogFlags::MODAL,
+                        gtk::MessageType::Error,
+                        gtk::ButtonsType::Ok,
+                        &format!("{}\n\n{e}", tr("Impossibile salvare le impostazioni della macchina virtuale.")),
+                    );
+                    d.connect_response(|d, _| d.close());
+                    d.present();
+                }
+            }
+        });
+    }
+    finestra.present();
+
+    // Sezione iniziale (es. aperta da un clic nei Dettagli).
+    if let Some(id) = sezione_iniziale {
+        vai_a(&finestra, &nav, &id_sezioni, id);
+    }
+}
+
+/// Parti della finestra a sezioni comuni a Impostazioni e Preferenze.
+pub struct Telaio {
+    pub ok: gtk::Button,
+    pub annulla: gtk::Button,
+    pub aiuto: gtk::Button,
+    pub icona_avviso: gtk::Image,
+    pub testo_avviso: gtk::Label,
+    pub nav: gtk::ListBox,
+    pub id_sezioni: Vec<&'static str>,
+}
+
+/// Costruisce dentro `finestra` la struttura di VirtualBox: Base/Esperto e
+/// ricerca in alto, sezioni a sinistra, una pagina a scorrimento con tutti i
+/// gruppi, Aiuto ... avvisi ... Annulla OK in basso; Esc chiude.
+pub fn telaio(finestra: &gtk::Window, sezioni: &[Sezione]) -> Telaio {
     let radice = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
     // --- in alto: Base | Esperto ... ricerca ---
@@ -116,7 +222,7 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
     nav.add_css_class("navigazione-impostazioni");
     nav.set_selection_mode(gtk::SelectionMode::Single);
     let mut righe_nav = Vec::new();
-    for s in &sezioni {
+    for s in sezioni {
         let h = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         h.append(&icone::immagine(s.icona, 24));
         h.append(&gtk::Label::new(Some(&tr(s.titolo))));
@@ -133,7 +239,7 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
     colonna.set_margin_end(10);
     colonna.set_margin_top(8);
     colonna.set_margin_bottom(8);
-    for s in &sezioni {
+    for s in sezioni {
         colonna.append(&s.corpo);
     }
     // spazio finale: permette di portare in cima anche l'ultima sezione
@@ -223,10 +329,12 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
     }
     applica();
     {
-        let ap = applica.clone();
+        let (ap, scorri) = (applica.clone(), scorri.clone());
         esperto.connect_toggled(move |b| {
             ESPERTO.with(|e| e.set(b.is_active()));
             ap();
+            // come VirtualBox: cambiando modalità la pagina riparte dall'inizio
+            scorri.vadjustment().set_value(0.0);
         });
     }
     {
@@ -272,87 +380,6 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
     }
     nav.select_row(nav.row_at_index(0).as_ref());
 
-    // Avvisi aggiornati a ogni modifica (controllo leggero, ogni mezzo secondo).
-    {
-        let (m, ok, icona_avviso, testo_avviso, finestra) = (m.clone(), ok.clone(), icona_avviso.clone(), testo_avviso.clone(), finestra.downgrade());
-        let aggiorna = move || {
-            let (errori, avvisi) = verifica(&m.borrow());
-            ok.set_sensitive(errori.is_empty());
-            let tutti: Vec<String> = errori.iter().chain(avvisi.iter()).cloned().collect();
-            icona_avviso.set_visible(!tutti.is_empty());
-            testo_avviso.set_visible(!tutti.is_empty());
-            if let Some(primo) = tutti.first() {
-                let testo = if errori.is_empty() { tr("Attenzione") } else { tr("Rilevate impostazioni non valide") };
-                testo_avviso.set_text(&format!("{testo}: {primo}"));
-                testo_avviso.set_tooltip_text(Some(&tutti.join("\n")));
-            }
-        };
-        aggiorna();
-        glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
-            if finestra.upgrade().is_none() {
-                return glib::ControlFlow::Break;
-            }
-            aggiorna();
-            glib::ControlFlow::Continue
-        });
-    }
-
-    // Titolo che segue il nome.
-    {
-        let (m, f) = (m.clone(), finestra.downgrade());
-        glib::timeout_add_local(std::time::Duration::from_millis(400), move || {
-            let Some(f) = f.upgrade() else { return glib::ControlFlow::Break };
-            let t = format!("{} - {}", m.borrow().nome, tr("Impostazioni"));
-            if f.title().as_deref() != Some(t.as_str()) {
-                f.set_title(Some(&t));
-            }
-            glib::ControlFlow::Continue
-        });
-    }
-
-    {
-        let f = finestra.clone();
-        annulla.connect_clicked(move |_| f.close());
-    }
-    {
-        let f = finestra.clone();
-        aiuto.connect_clicked(move |_| crate::ui::util::non_disponibile(Some(&f), &tr("Guida")));
-    }
-    {
-        let (f, m, glob) = (finestra.clone(), m.clone(), glob.clone());
-        ok.connect_clicked(move |_| {
-            let mut vm = m.borrow().clone();
-            vm.nome = vm.nome.trim().to_string();
-            let mut g = glob.borrow_mut();
-            let risultato = config::rinomina_vm(&mut g, &percorso, &mut vm, &vecchio_nome)
-                .and_then(|nuovo| {
-                    if vm.sistema.ripristina_chiavi {
-                        // ricreato all'avvio dalle variabili OVMF con le chiavi Microsoft
-                        let _ = std::fs::remove_file(crate::esecuzione::file_nvram(&nuovo));
-                    }
-                    config::salva_vm(&vm, &nuovo)
-                })
-                .and_then(|_| g.salva());
-            drop(g);
-            match risultato {
-                Ok(()) => {
-                    f.close();
-                    salvato();
-                }
-                Err(e) => {
-                    let d = gtk::MessageDialog::new(
-                        Some(&f),
-                        gtk::DialogFlags::MODAL,
-                        gtk::MessageType::Error,
-                        gtk::ButtonsType::Ok,
-                        &format!("{}\n\n{e}", tr("Impossibile salvare le impostazioni della macchina virtuale.")),
-                    );
-                    d.connect_response(|d, _| d.close());
-                    d.present();
-                }
-            }
-        });
-    }
     // Esc = Annulla
     {
         let tasti = gtk::EventControllerKey::new();
@@ -366,21 +393,20 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
         });
         finestra.add_controller(tasti);
     }
+    Telaio { ok, annulla, aiuto, icona_avviso, testo_avviso, nav, id_sezioni }
+}
 
-    finestra.present();
-
-    // Sezione iniziale (es. aperta da un clic nei Dettagli).
-    if let Some(id) = sezione_iniziale {
-        if let Some(i) = id_sezioni.iter().position(|s| *s == id) {
-            let (nav, f) = (nav.clone(), finestra.downgrade());
-            glib::idle_add_local_once(move || {
-                if f.upgrade().is_some() {
-                    if let Some(r) = nav.row_at_index(i as i32) {
-                        nav.select_row(Some(&r));
-                        r.emit_activate();
-                    }
+/// Porta la pagina sulla sezione `id` appena la finestra è visibile.
+pub fn vai_a(finestra: &gtk::Window, nav: &gtk::ListBox, id_sezioni: &[&'static str], id: &str) {
+    if let Some(i) = id_sezioni.iter().position(|s| *s == id) {
+        let (nav, f) = (nav.clone(), finestra.downgrade());
+        glib::idle_add_local_once(move || {
+            if f.upgrade().is_some() {
+                if let Some(r) = nav.row_at_index(i as i32) {
+                    nav.select_row(Some(&r));
+                    r.emit_activate();
                 }
-            });
-        }
+            }
+        });
     }
 }
