@@ -52,3 +52,27 @@ pub fn programma(nome: &'static str) -> &'static str {
 pub fn cartella_ovmf() -> Option<PathBuf> {
     cartella().map(|m| m.join("share").join("OVMF")).filter(|p| p.is_dir())
 }
+
+/// io_uring funziona davvero con questo QEMU su questo sistema (alcune
+/// distribuzioni lo spengono nel kernel: kernel.io_uring_disabled). Si prova
+/// una volta con qemu-img su un file di 1 MiB.
+pub fn io_uring() -> bool {
+    static R: OnceLock<bool> = OnceLock::new();
+    *R.get_or_init(|| {
+        if cfg!(windows) {
+            return false;
+        }
+        let f = std::env::temp_dir().join(format!("bisarca-io_uring-{}.raw", std::process::id()));
+        let ok = std::fs::File::create(&f).and_then(|h| h.set_len(1 << 20)).is_ok()
+            && std::process::Command::new(programma("qemu-img"))
+                .args(["bench", "-q", "-c", "16", "-f", "raw", "-i", "io_uring"])
+                .arg(&f)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+        let _ = std::fs::remove_file(&f);
+        ok
+    })
+}

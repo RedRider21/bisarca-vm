@@ -329,6 +329,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         qmp_eventi: prep.as_ref().map(|_| run.join("eventi.sock")),
         qga: Some(run.join("qga.sock")),
         virtiofsd: virtiofsd().is_some(),
+        io_uring: crate::motore::io_uring(),
     };
     let cmd = match qemu::comando(vm, &amb, &avvio) {
         Ok(c) => c,
@@ -1110,6 +1111,7 @@ mod test {
             qmp_eventi: Some(run.join("eventi.sock")),
             qga: None,
             virtiofsd: false,
+            io_uring: false,
         };
         let cmd = qemu::comando(&vm, &Ambiente::rileva(), &avvio).unwrap();
         let mut figlio = Command::new(qemu_sistema()).args(&cmd.argomenti).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();

@@ -6,12 +6,20 @@ Licenza GPL-3.0-or-later. Codice: https://github.com/RedRider21/bisarca-vm
 
 AVVIO
   1. Scompatta lo zip dove vuoi (es. nella tua cartella personale).
-  2. Installa QEMU dal tuo sistema, se non c'è già:
-       Debian, Ubuntu, Mint:  sudo apt install qemu-system-x86 qemu-utils swtpm ovmf
-       Fedora:                sudo dnf install qemu-kvm qemu-img swtpm edk2-ovmf
-       Arch:                  sudo pacman -S qemu-desktop swtpm edk2-ovmf
-  3. Avvia ./bisarca   — oppure ./installa.sh per controllare i componenti e
+  2. Avvia ./bisarca   — oppure ./installa.sh per controllare l'accelerazione e
      aggiungere «Bisarca VM» al menu delle applicazioni (senza sudo).
+  Non serve installare altro: QEMU e tutto il necessario sono nella cartella
+  motore/ (vedi COSA C'È DENTRO).
+
+COSA C'È DENTRO (motore/, elenco esatto in motore/VERSIONI.txt)
+  - QEMU 11.2.0 (qemu-system-x86_64, qemu-img, qemu-io), compilato per x86_64
+    con KVM, io_uring, USB, audio, cartelle condivise
+  - swtpm 0.10.2 e libtpms 0.10.3: il TPM 2.0 (Windows 11)
+  - virtiofsd 1.15.0: le cartelle condivise degli ospiti Windows
+  - firmware UEFI edk2 2026.11 con Secure Boot
+  - le librerie meno diffuse che servono a questi programmi
+  Licenze di ciascun componente in motore/licenze/. Se manca la cartella
+  motore/, Bisarca usa QEMU installato nel sistema.
 
 REQUISITI
   - Linux a 64 bit (x86_64) con GTK 4.6 o successivo e glibc 2.35 o successiva:
@@ -26,10 +34,8 @@ DATI
 
 CARTELLE CONDIVISE
   Ospiti Linux: virtio-9p, montate da sole in /media/sf_NOME se nell'ospite c'è
-  qemu-guest-agent. Ospiti Windows: virtiofs con il programma virtiofsd incluso
-  qui (https://gitlab.com/virtio-fs/virtiofsd, licenze Apache-2.0 e BSD-3-Clause
-  in licenze/virtiofsd/); in Windows vanno installati i driver virtio-win
-  (VirtIO-FS e WinFsp).
+  qemu-guest-agent. Ospiti Windows: virtiofs con il virtiofsd incluso nel
+  motore; in Windows vanno installati i driver virtio-win (VirtIO-FS e WinFsp).
 
 RIMUOVERE
   ./installa.sh --rimuovi   toglie la voce dal menu; poi si cancella la cartella.
@@ -43,7 +49,8 @@ STATO
 Bisarca VM @VERSIONE@ — Linux x86_64 (portable)
 
 Virtual machine manager with the VirtualBox 7.2 interface and QEMU as engine.
-Unzip, install QEMU from your distribution (commands above), run ./bisarca or
-./installa.sh to add it to the applications menu. Needs GTK >= 4.6 and
+Unzip and run ./bisarca (or ./installa.sh to add it to the applications menu):
+nothing else to install. QEMU 11.2, swtpm (TPM 2.0), virtiofsd and the UEFI
+firmware with Secure Boot are bundled in motore/ (licenses in motore/licenze/). Needs GTK >= 4.6 and
 glibc >= 2.35 (Ubuntu 22.04+, Mint 21+, Debian 12+, Fedora 36+). The interface
 is in Italian for now; translations are planned.

@@ -109,7 +109,7 @@ cp "$F/usr/share/OVMF/OVMF_CODE_4M.fd" "$F/usr/share/OVMF/OVMF_VARS_4M.fd" \
 # Librerie: si includono quelle che su altre distribuzioni possono mancare o
 # avere un altro nome; restano del sistema glibc, glib/GTK, X11/Wayland,
 # driver grafici (GL, gbm, drm), audio di base (ALSA, PulseAudio), udev, PAM.
-ESCLUSE='^(linux-vdso|ld-linux|libc\.|libm\.|libdl\.|libpthread|librt\.|libresolv|libgcc_s|libstdc\+\+|libglib-|libgobject-|libgio-|libgmodule-|libgthread-|libgtk-|libgdk-|libgdk_pixbuf|libcairo|libpango|libatk|libatspi|libharfbuzz|libfontconfig|libfreetype|libX|libxcb|libxkb|libwayland|libdecor|libGL|libEGL|libgbm|libdrm|libasound|libpulse|libsystemd|libudev|libpam|libaudit|libselinux|libapparmor|libdbus|libz\.|libexpat|libffi|libpcre|libmount|libblkid|libuuid|libcap\.|libgcrypt|libgpg-error|liblzma|liblz4|libzstd|libtinfo|libncurses)'
+ESCLUSE='^(linux-vdso|ld-linux|libc\.|libm\.|libdl\.|libpthread|librt\.|libresolv|libgcc_s|libstdc\+\+|libglib-|libgobject-|libgio-|libgmodule-|libgthread-|libgtk-|libgdk-|libgdk_pixbuf|libcairo|libpango|libatk|libatspi|libharfbuzz|libfontconfig|libfreetype|libX|libxcb|libxkb|libwayland|libGL|libEGL|libgbm|libdrm|libasound|libpulse|libsystemd|libudev|libpam|libaudit|libselinux|libapparmor|libdbus|libz\.|libexpat|libffi|libpcre|libmount|libblkid|libuuid|libcap\.|libgcrypt|libgpg-error|liblzma|liblz4|libzstd|libtinfo|libncurses)'
 aggiungi() {
     # solo le librerie chieste direttamente (NEEDED), non quelle che servono
     # alle librerie del sistema

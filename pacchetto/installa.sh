@@ -24,21 +24,21 @@ if [ "$1" = "--rimuovi" ]; then
     exit 0
 fi
 
-echo "== Componenti necessari"
+echo "== Componenti"
 manca=0
-for p in qemu-system-x86_64 qemu-img swtpm; do
-    if command -v "$p" >/dev/null; then
-        echo "  ok      $p"
+if [ -x "$QUI/motore/bin/qemu-system-x86_64" ]; then
+    echo "  ok      motore incluso: $(head -1 "$QUI/motore/VERSIONI.txt")"
+    if "$QUI/motore/bin/qemu-system-x86_64" --version >/dev/null 2>&1; then
+        echo "  ok      QEMU incluso si avvia"
     else
-        echo "  MANCA   $p"
+        echo "  ERRORE  QEMU incluso non si avvia:"
+        "$QUI/motore/bin/qemu-system-x86_64" --version 2>&1 | head -3 | sed 's/^/          /'
         manca=1
     fi
-done
-if ls /usr/share/OVMF/OVMF_CODE*.fd >/dev/null 2>&1 || ls /usr/share/edk2/ovmf/OVMF_CODE*.fd >/dev/null 2>&1 || ls /usr/share/edk2/x64/OVMF_CODE*.fd >/dev/null 2>&1; then
-    echo "  ok      firmware UEFI (OVMF)"
 else
-    echo "  MANCA   firmware UEFI (OVMF)"
-    manca=1
+    for p in qemu-system-x86_64 qemu-img swtpm; do
+        if command -v "$p" >/dev/null; then echo "  ok      $p (sistema)"; else echo "  MANCA   $p"; manca=1; fi
+    done
 fi
 if [ -w /dev/kvm ]; then
     echo "  ok      KVM (accelerazione)"
@@ -48,7 +48,8 @@ else
 fi
 if [ $manca = 1 ]; then
     echo
-    echo "Installa i componenti mancanti e rilancia questo script:"
+    echo "Manca la cartella motore/ o non funziona: scompatta di nuovo lo zip completo,"
+    echo "oppure installa QEMU dal sistema:"
     echo "  Debian, Ubuntu, Mint:  sudo apt install qemu-system-x86 qemu-utils swtpm ovmf"
     echo "  Fedora:                sudo dnf install qemu-kvm qemu-img swtpm edk2-ovmf"
     echo "  Arch:                  sudo pacman -S qemu-desktop swtpm edk2-ovmf"
