@@ -213,6 +213,8 @@ pub enum TipoBus {
     Ide,
     Sata,
     Scsi,
+    /// SAS (LsiLogic SAS), bus a sé come in VirtualBox.
+    Sas,
     Nvme,
     VirtioScsi,
     Floppy,
@@ -225,6 +227,7 @@ impl TipoBus {
             TipoBus::Ide => "IDE",
             TipoBus::Sata => "SATA",
             TipoBus::Scsi => "SCSI",
+            TipoBus::Sas => "SAS",
             TipoBus::Nvme => "NVMe",
             TipoBus::VirtioScsi => "VirtIO",
             TipoBus::Floppy => "Floppy",

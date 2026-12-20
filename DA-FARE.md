@@ -21,7 +21,7 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 - [x] Prova reale con Alpine (montaggio, scrittura, sola lettura, rimontaggio)
 
 ## 3. Archiviazione
-- [ ] Controller mancanti: PIIX3 (IDE), ICH6 (IDE), BusLogic (SCSI), LsiLogic SAS (SAS) — menu «Aggiungi controller» con gli 11 di VirtualBox nello stesso ordine
+- [x] Controller mancanti: PIIX3 (IDE), ICH6 (IDE), BusLogic (SCSI), LsiLogic SAS (SAS) — menu «Aggiungi controller» con gli 11 di VirtualBox nello stesso ordine; menu «Tipo» che converte il controller (provato: disco SAS visto da Alpine)
 - [ ] Lettore ottico del computer (lettore host) e casella «Passthrough»
 
 ## 4. Sistema e schermo

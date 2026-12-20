@@ -302,6 +302,16 @@ deve poter scrivere /dev/bus/usb/BBB/AAA; la regola `/etc/udev/rules.d/70-bisarc
 (20/12/2026) con Alpine 3.25 e la webcam: presa all'avvio, presa a caldo dopo il permesso, restituita quando il
 filtro si spegne e quando la macchina si spegne (driver uvcvideo di nuovo attivo).
 
+## Controller di archiviazione
+
+Verificato su VirtualBox 7.2 (20/12/2026): «Aggiungi controller» = AHCI (SATA), PIIX4 (IDE predefinito), PIIX3 (IDE),
+ICH6 (IDE), LsiLogic (SCSI predefinito), BusLogic (SCSI), I82078 (Floppy), LsiLogic SAS (SAS), USB, NVMe (PCIe),
+virtio-scsi; il controller nuovo prende il nome del modello (tranne Floppy e VirtIO); «Tipo» elenca prima i modelli
+dello stesso bus poi tutti gli altri (floppy escluso; il floppy ha solo I82078); SAS ha «Numero porte» (8).
+QEMU: SAS → `mptsas1068` (stesso chip) con `wwn=` su ogni disco (bug QEMU 1603693: senza WWN Linux non vede i
+dischi; provato con Alpine: `/dev/sda` compare solo col WWN); LsiLogic e BusLogic → `lsi53c895a` (BusLogic non
+esiste in QEMU: avviso all'avvio); IDE PIIX3/PIIX4/ICH6 → il controller IDE della macchina.
+
 ## Cartelle condivise
 
 virtio-9p (`-fsdev local,security_model=none[,readonly=on]` + `virtio-9p-pci,mount_tag=NOME`). Montaggio

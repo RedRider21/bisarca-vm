@@ -24,17 +24,71 @@ enum Selezione {
     Dispositivo(usize, usize),
 }
 
-/// Modelli selezionabili per ogni tipo di bus (dispositivi QEMU equivalenti).
-fn modelli(bus: TipoBus) -> &'static [&'static str] {
-    match bus {
-        TipoBus::Ide => &["PIIX3", "PIIX4", "ICH6"],
-        TipoBus::Sata => &["AHCI"],
-        TipoBus::Scsi => &["LsiLogic", "LsiLogic SAS", "MegaRAID SAS"],
-        TipoBus::Nvme => &["NVMe"],
-        TipoBus::VirtioScsi => &["VirtIO"],
-        TipoBus::Floppy => &["I82078"],
-        TipoBus::Usb => &["USB"],
+/// I modelli di controller di VirtualBox 7.2, nell'ordine del suo menu
+/// «Aggiungi controller»: (modello salvato, voce del menu, bus).
+const MODELLI: [(&str, &str, TipoBus); 11] = [
+    ("AHCI", "AHCI (SATA)", TipoBus::Sata),
+    ("PIIX4", "PIIX4 (IDE predefinito)", TipoBus::Ide),
+    ("PIIX3", "PIIX3 (IDE)", TipoBus::Ide),
+    ("ICH6", "ICH6 (IDE)", TipoBus::Ide),
+    ("LsiLogic", "LsiLogic (SCSI predefinito)", TipoBus::Scsi),
+    ("BusLogic", "BusLogic (SCSI)", TipoBus::Scsi),
+    ("I82078", "I82078 (Floppy)", TipoBus::Floppy),
+    ("LsiLogic SAS", "LsiLogic SAS (SAS)", TipoBus::Sas),
+    ("USB", "USB", TipoBus::Usb),
+    ("NVMe", "NVMe (PCIe)", TipoBus::Nvme),
+    ("VirtIO", "virtio-scsi", TipoBus::VirtioScsi),
+];
+
+fn bus_del_modello(modello: &str) -> Option<TipoBus> {
+    MODELLI.iter().find(|m| m.0 == modello).map(|m| m.2)
+}
+
+/// Voci del menu «Tipo» di un controller, come VirtualBox 7.2: prima i
+/// modelli dello stesso bus, poi tutti gli altri (il cambio converte il
+/// controller); il floppy ha solo I82078. Un modello di versioni vecchie che
+/// VirtualBox non ha (MegaRAID SAS) resta in cima finché non si cambia.
+fn voci_tipo(c: &Controller) -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = Vec::new();
+    if bus_del_modello(&c.modello).is_none() && c.modello == "MegaRAID SAS" {
+        v.push("MegaRAID SAS");
     }
+    if c.bus == TipoBus::Floppy {
+        return vec!["I82078"];
+    }
+    v.extend(MODELLI.iter().filter(|m| m.2 == c.bus).map(|m| m.0));
+    v.extend(MODELLI.iter().filter(|m| m.2 != c.bus && m.2 != TipoBus::Floppy).map(|m| m.0));
+    v
+}
+
+/// Testo mostrato nel menu «Tipo» (VirtualBox scrive «virtio-scsi»).
+fn testo_tipo(modello: &str) -> &str {
+    if modello == "VirtIO" {
+        "virtio-scsi"
+    } else {
+        modello
+    }
+}
+
+/// Converte il controller in un altro bus, come il menu «Tipo» di VirtualBox:
+/// i dispositivi restano, nelle prime posizioni libere del nuovo bus.
+fn converti(c: &Controller, bus: TipoBus, modello: &str) -> Result<Controller, String> {
+    let mut n = nuovo_controller_modello(bus, modello);
+    n.nome = c.nome.clone();
+    n.cache_host = c.cache_host;
+    let mut ordine = c.dispositivi.clone();
+    ordine.sort_by_key(|d| (d.porta, d.dispositivo));
+    if bus != TipoBus::Ide && bus != TipoBus::Floppy {
+        n.porte = n.porte.max(ordine.len() as u32);
+    }
+    let posti = posizioni(&n);
+    if ordine.len() > posti.len() {
+        return Err(format!("Il controller {} ha {} posizioni: non bastano per i {} dispositivi collegati.", testo_tipo(modello), posti.len(), ordine.len()));
+    }
+    for (d, (p, u)) in ordine.into_iter().zip(posti) {
+        n.dispositivi.push(Collegamento { porta: p, dispositivo: u, ..d });
+    }
+    Ok(n)
 }
 
 /// Tutte le posizioni (porta, dispositivo) di un controller.
@@ -50,17 +104,31 @@ fn prima_libera(c: &Controller) -> Option<(u32, u32)> {
     posizioni(c).into_iter().find(|(p, d)| !c.dispositivi.iter().any(|x| x.porta == *p && x.dispositivo == *d))
 }
 
+/// Controller nuovo dal menu «Aggiungi controller»: VirtualBox 7.2 gli dà
+/// il nome del modello (PIIX4, AHCI, BusLogic...), tranne Floppy e VirtIO.
+fn nuovo_controller_modello(bus: TipoBus, modello: &str) -> Controller {
+    let mut c = nuovo_controller(bus);
+    c.modello = modello.to_string();
+    c.nome = match modello {
+        "I82078" => "Floppy".into(),
+        m => m.into(),
+    };
+    c
+}
+
 fn nuovo_controller(bus: TipoBus) -> Controller {
     let (porte, cache) = match bus {
         TipoBus::Ide => (2, true),
         TipoBus::Sata => (30, false),
         TipoBus::Scsi => (16, false),
+        TipoBus::Sas => (8, false),
         TipoBus::Nvme => (1, false),
         TipoBus::VirtioScsi => (30, false),
         TipoBus::Floppy => (1, true),
         TipoBus::Usb => (8, false),
     };
-    Controller { nome: bus.etichetta().to_string(), bus, modello: modelli(bus)[0].to_string(), porte, cache_host: cache, dispositivi: vec![] }
+    let modello = MODELLI.iter().find(|m| m.2 == bus).map(|m| m.0).unwrap_or("");
+    Controller { nome: bus.etichetta().to_string(), bus, modello: modello.to_string(), porte, cache_host: cache, dispositivi: vec![] }
 }
 
 fn nome_file(p: &str) -> String {
@@ -139,6 +207,7 @@ struct Stato {
     btn_rimuovi_disp: gtk::Button,
     righe: RefCell<Vec<Selezione>>,
     blocco: Cell<bool>,
+    azioni_ctl: RefCell<Vec<(TipoBus, gio::SimpleAction)>>,
 }
 
 impl Stato {
@@ -169,6 +238,7 @@ impl Stato {
             }
         }
         drop(vm);
+        self.aggiorna_menu_controller();
         let sel = self.sel.get();
         let indice = righe.iter().position(|r| *r == sel).or(if righe.is_empty() { None } else { Some(0) });
         *self.righe.borrow_mut() = righe;
@@ -212,12 +282,18 @@ impl Stato {
         let g = griglia();
         let nome = campo_testo(&c.nome);
         riga(&g, 0, "_Nome", &nome);
-        let voci = modelli(c.bus);
-        let tipo = tendina_valore(voci, &c.modello);
+        let voci = voci_tipo(&c);
+        let testi: Vec<&str> = voci.iter().map(|v| testo_tipo(v)).collect();
+        let tipo = tendina_valore(&testi, testo_tipo(&c.modello));
+        tipo.set_sensitive(voci.len() > 1);
         riga(&g, 1, "_Tipo", &tipo);
         let mut r = 2;
-        if c.bus == TipoBus::Sata || c.bus == TipoBus::VirtioScsi || c.bus == TipoBus::Nvme {
-            let adj = gtk::Adjustment::new(c.porte as f64, 1.0, if c.bus == TipoBus::Nvme { 255.0 } else { 30.0 }, 1.0, 5.0, 0.0);
+        if matches!(c.bus, TipoBus::Sata | TipoBus::VirtioScsi | TipoBus::Nvme | TipoBus::Sas) {
+            let massimo = match c.bus {
+                TipoBus::Nvme | TipoBus::Sas => 255.0,
+                _ => 30.0,
+            };
+            let adj = gtk::Adjustment::new(c.porte as f64, 1.0, massimo, 1.0, 5.0, 0.0);
             let porte = gtk::SpinButton::new(Some(&adj), 1.0, 0);
             porte.set_halign(gtk::Align::Start);
             riga(&g, r, "Numero _porte", &porte);
@@ -249,8 +325,11 @@ impl Stato {
             });
         }
         {
-            let m = self.m.clone();
-            tipo.connect_selected_notify(move |d| m.borrow_mut().archiviazione[ci].modello = valore_tendina(voci, d));
+            let s = self.clone();
+            tipo.connect_selected_notify(move |d| {
+                let Some(&modello) = voci.get(d.selected() as usize) else { return };
+                s.cambia_tipo(ci, modello);
+            });
         }
         {
             let m = self.m.clone();
@@ -397,12 +476,50 @@ impl Stato {
         self.attributi.append(&gi);
     }
 
-    fn aggiungi_controller(self: &Rc<Self>, bus: TipoBus) {
+    /// Menu «Tipo»: stesso bus = cambia solo il modello; altro bus = il
+    /// controller viene convertito (un solo controller per bus).
+    fn cambia_tipo(self: &Rc<Self>, ci: usize, modello: &str) {
+        let Some(bus) = bus_del_modello(modello) else { return };
+        let esito = {
+            let mut vm = self.m.borrow_mut();
+            let c = vm.archiviazione[ci].clone();
+            if c.modello == modello {
+                return;
+            }
+            if bus == c.bus {
+                vm.archiviazione[ci].modello = modello.to_string();
+                return;
+            }
+            if vm.archiviazione.iter().enumerate().any(|(i, x)| i != ci && x.bus == bus) {
+                Err(format!("La macchina ha già un controller {}.", bus.etichetta()))
+            } else {
+                converti(&c, bus, modello).map(|n| vm.archiviazione[ci] = n)
+            }
+        };
+        if let Err(e) = esito {
+            avviso(self.finestra.borrow().as_ref(), &e);
+        }
+        // l'icona, le porte e le voci cambiano: si ridisegna fuori dal segnale
+        let s = self.clone();
+        glib::idle_add_local_once(move || s.ridisegna());
+    }
+
+    /// Le voci di «Aggiungi controller» di un bus già presente sono grigie,
+    /// come in VirtualBox (un controller per bus).
+    fn aggiorna_menu_controller(&self) {
+        let vm = self.m.borrow();
+        for (bus, a) in self.azioni_ctl.borrow().iter() {
+            a.set_enabled(!vm.archiviazione.iter().any(|c| c.bus == *bus));
+        }
+    }
+
+    fn aggiungi_controller(self: &Rc<Self>, modello: &str) {
+        let Some(bus) = bus_del_modello(modello) else { return };
         let mut vm = self.m.borrow_mut();
         if vm.archiviazione.iter().any(|c| c.bus == bus) {
             return; // un solo controller per tipo, come VirtualBox
         }
-        vm.archiviazione.push(nuovo_controller(bus));
+        vm.archiviazione.push(nuovo_controller_modello(bus, modello));
         let i = vm.archiviazione.len() - 1;
         drop(vm);
         self.sel.set(Selezione::Controller(i));
@@ -517,16 +634,10 @@ pub fn archiviazione(m: &Modello, glob: Rc<RefCell<Globale>>, finestra: Rc<RefCe
     agg_ctl.set_tooltip_text(Some(&tr("Aggiungi controller")));
     agg_ctl.add_css_class("flat");
     let menu_ctl = gio::Menu::new();
-    for (testo, id) in [
-        ("PIIX4 (IDE)", "ide"),
-        ("AHCI (SATA)", "sata"),
-        ("LsiLogic (SCSI)", "scsi"),
-        ("NVMe (PCIe)", "nvme"),
-        ("VirtIO SCSI", "virtio"),
-        ("I82078 (Floppy)", "floppy"),
-        ("USB", "usb"),
-    ] {
-        menu_ctl.append(Some(&tr(testo)), Some(&format!("arch-sez.controller::{id}")));
+    for (modello, testo, bus) in MODELLI {
+        let voce = gio::MenuItem::new(Some(&tr(testo)), None);
+        voce.set_action_and_target_value(Some(&format!("arch-sez.controller-{}", bus.etichetta().to_lowercase())), Some(&modello.to_variant()));
+        menu_ctl.append_item(&voce);
     }
     agg_ctl.set_menu_model(Some(&menu_ctl));
     let rim_ctl = pulsante_icona("rimuovi-controller", "Rimuovi controller");
@@ -563,26 +674,25 @@ pub fn archiviazione(m: &Modello, glob: Rc<RefCell<Globale>>, finestra: Rc<RefCe
         btn_rimuovi_disp: rim_disp.clone(),
         righe: RefCell::new(Vec::new()),
         blocco: Cell::new(false),
+        azioni_ctl: RefCell::new(Vec::new()),
     });
 
     let azioni = gio::SimpleActionGroup::new();
-    let a = gio::SimpleAction::new("controller", Some(glib::VariantTy::STRING));
-    {
+    // un'azione per bus: le voci dei bus già presenti diventano grigie
+    for (_, _, bus) in MODELLI {
+        if stato.azioni_ctl.borrow().iter().any(|(b, _)| *b == bus) {
+            continue;
+        }
+        let a = gio::SimpleAction::new(&format!("controller-{}", bus.etichetta().to_lowercase()), Some(glib::VariantTy::STRING));
         let s = stato.clone();
         a.connect_activate(move |_, p| {
-            let bus = match p.and_then(|v| v.get::<String>()).as_deref() {
-                Some("ide") => TipoBus::Ide,
-                Some("sata") => TipoBus::Sata,
-                Some("scsi") => TipoBus::Scsi,
-                Some("nvme") => TipoBus::Nvme,
-                Some("virtio") => TipoBus::VirtioScsi,
-                Some("floppy") => TipoBus::Floppy,
-                _ => TipoBus::Usb,
-            };
-            s.aggiungi_controller(bus);
+            if let Some(m) = p.and_then(|v| v.get::<String>()) {
+                s.aggiungi_controller(&m);
+            }
         });
+        azioni.add_action(&a);
+        stato.azioni_ctl.borrow_mut().push((bus, a));
     }
-    azioni.add_action(&a);
     let a = gio::SimpleAction::new("dispositivo", Some(glib::VariantTy::STRING));
     {
         let s = stato.clone();
@@ -636,5 +746,32 @@ mod test {
         assert_eq!(prima_libera(&c), Some((0, 1)));
         let s = nuovo_controller(TipoBus::Sata);
         assert_eq!(posizioni(&s).len(), 30);
+    }
+
+    #[test]
+    fn tipi_come_virtualbox() {
+        let ide = nuovo_controller_modello(TipoBus::Ide, "PIIX4");
+        assert_eq!(ide.nome, "PIIX4");
+        assert_eq!(voci_tipo(&ide), ["PIIX4", "PIIX3", "ICH6", "AHCI", "LsiLogic", "BusLogic", "LsiLogic SAS", "USB", "NVMe", "VirtIO"]);
+        let bl = nuovo_controller_modello(TipoBus::Scsi, "BusLogic");
+        assert_eq!(voci_tipo(&bl), ["LsiLogic", "BusLogic", "AHCI", "PIIX4", "PIIX3", "ICH6", "LsiLogic SAS", "USB", "NVMe", "VirtIO"]);
+        let sas = nuovo_controller_modello(TipoBus::Sas, "LsiLogic SAS");
+        assert_eq!(voci_tipo(&sas)[..2], ["LsiLogic SAS", "AHCI"]);
+        assert_eq!(sas.porte, 8);
+        assert_eq!(voci_tipo(&nuovo_controller_modello(TipoBus::Floppy, "I82078")), ["I82078"]);
+        assert_eq!(nuovo_controller_modello(TipoBus::Floppy, "I82078").nome, "Floppy");
+        assert_eq!(nuovo_controller_modello(TipoBus::VirtioScsi, "VirtIO").nome, "VirtIO");
+        // conversione: i dispositivi passano nelle prime posizioni del nuovo bus
+        let mut s = nuovo_controller_modello(TipoBus::Sata, "AHCI");
+        for p in [3, 7] {
+            s.dispositivi.push(Collegamento { porta: p, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: None, ssd: false, collegabile_a_caldo: false, live_cd: false });
+        }
+        let i = converti(&s, TipoBus::Ide, "PIIX4").unwrap();
+        assert_eq!(i.nome, "AHCI");
+        assert_eq!(i.dispositivi.iter().map(|d| (d.porta, d.dispositivo)).collect::<Vec<_>>(), [(0, 0), (0, 1)]);
+        for p in 0..3 {
+            s.dispositivi.push(Collegamento { porta: 10 + p, dispositivo: 0, tipo: TipoDispositivo::DiscoFisso, supporto: None, ssd: false, collegabile_a_caldo: false, live_cd: false });
+        }
+        assert!(converti(&s, TipoBus::Ide, "PIIX4").is_err(), "IDE ha 4 posizioni");
     }
 }

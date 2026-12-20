@@ -170,6 +170,18 @@ fn mac(m: &str) -> String {
     (0..6).map(|i| &m[i * 2..i * 2 + 2]).collect::<Vec<_>>().join(":").to_lowercase()
 }
 
+/// WWN (formato NAA 5, 64 bit) di un disco SAS: sempre lo stesso per la
+/// stessa macchina, lo stesso controller e la stessa porta.
+fn wwn(uuid: &str, controller: usize, porta: u32) -> String {
+    // FNV-1a: semplice e uguale su tutti i sistemi
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in uuid.bytes().chain((controller as u32).to_le_bytes()).chain(porta.to_le_bytes()) {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("0x5{:015x}", h & 0x0fff_ffff_ffff_ffff)
+}
+
 pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String> {
     let mut a: Vec<String> = Vec::new();
     let mut avvisi: Vec<String> = Vec::new();
@@ -407,12 +419,21 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                 let dev = if c.modello.contains("MegaRAID") {
                     "megasas"
                 } else if c.modello.contains("SAS") {
+                    // file di versioni vecchie: SAS stava sotto SCSI
                     "mptsas1068"
                 } else {
+                    if c.modello == "BusLogic" {
+                        avvisi.push(format!(
+                            "QEMU non emula il controller BusLogic: «{}» diventa un controller SCSI LSI 53C895A. Se il sistema ospite non lo riconosce, scegli il tipo LsiLogic o AHCI.",
+                            c.nome
+                        ));
+                    }
                     "lsi53c895a"
                 };
                 arg(&["-device", &format!("{dev},id={id}")]);
             }
+            // lo stesso chip di VirtualBox: LSI SAS 1068
+            TipoBus::Sas => arg(&["-device", &format!("mptsas1068,id={id}")]),
             TipoBus::VirtioScsi => arg(&["-device", &format!("virtio-scsi-pci,id={id}")]),
             TipoBus::Floppy => {
                 if q35 && !ha_fdc {
@@ -463,6 +484,13 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                 TipoBus::Ide if q35 => format!("{ata},drive={drive},bus=ide.{}", d.porta * 2 + d.dispositivo),
                 TipoBus::Ide => format!("{ata},drive={drive},bus=ide.{},unit={}", d.porta, d.dispositivo),
                 TipoBus::Sata => format!("{ata},drive={drive},bus={id}.{}", d.porta),
+                // Linux vede i dischi dietro mptsas1068 solo se hanno un WWN
+                // (Paolo Bonzini, qemu-devel, bug 1603693): uno fisso per
+                // macchina, controller e porta, come l'indirizzo SAS vero
+                TipoBus::Sas => format!("{scsi},drive={drive},bus={id}.0,scsi-id={},wwn={}", d.porta, wwn(&vm.uuid, ci, d.porta)),
+                TipoBus::Scsi if c.modello.contains("SAS") && !c.modello.contains("MegaRAID") => {
+                    format!("{scsi},drive={drive},bus={id}.0,scsi-id={},wwn={}", d.porta, wwn(&vm.uuid, ci, d.porta))
+                }
                 TipoBus::Scsi | TipoBus::VirtioScsi => format!("{scsi},drive={drive},bus={id}.0,scsi-id={}", d.porta),
                 TipoBus::Nvme if ottico => {
                     avvisi.push("I lettori ottici non si possono collegare a un controller NVMe: ignorato.".into());
@@ -812,6 +840,8 @@ mod test {
             });
         }
         vm.archiviazione[0].dispositivi.push(coll(1, TipoDispositivo::LettoreOttico, None));
+        vm.archiviazione.push(Controller { nome: "LsiLogic SAS".into(), bus: TipoBus::Sas, modello: "LsiLogic SAS".into(), porte: 8, cache_host: false, dispositivi: vec![coll(2, TipoDispositivo::DiscoFisso, Some(d.clone()))] });
+        vm.archiviazione.push(Controller { nome: "BusLogic".into(), bus: TipoBus::Scsi, modello: "BusLogic".into(), porte: 16, cache_host: false, dispositivi: vec![] });
         let c = comando(&vm, &amb(), &avvio()).unwrap();
         let esc_d = d.replace(',', ",,");
         assert!(ha(&c, ("-drive", &format!("if=none,id=d0_0,file={esc_d},format=qcow2,cache=writeback"))));
@@ -825,6 +855,12 @@ mod test {
         assert!(contiene(&c, "virtio-scsi-pci,id=ctl4"));
         assert!(contiene(&c, "floppy,drive=d5_0"));
         assert!(contiene(&c, "usb-storage,drive=d6_0"));
+        assert!(ha(&c, ("-device", "mptsas1068,id=ctl7")));
+        assert!(contiene(&c, "drive=d7_0,bus=ctl7.0,scsi-id=2,wwn=0x5"));
+        assert_eq!(wwn("a", 1, 2), wwn("a", 1, 2));
+        assert_ne!(wwn("a", 1, 2), wwn("a", 1, 3));
+        assert_eq!(wwn("a", 1, 2).len(), 18);
+        assert!(ha(&c, ("-device", "lsi53c895a,id=ctl8")));
         // un file mancante blocca l'avvio con un messaggio chiaro
         vm.archiviazione[1].dispositivi[0].supporto = Some("/non/esiste.vdi".into());
         assert!(comando(&vm, &amb(), &avvio()).unwrap_err().contains("non esiste"));
