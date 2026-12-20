@@ -1941,14 +1941,22 @@ impl Gestore {
         let interessate: Vec<_> = sessioni
             .into_iter()
             .filter_map(|(u, qmp)| vms.iter().find(|(_, v)| v.uuid == u).map(|(_, v)| (u, qmp, v.clone())))
-            .filter(|(_, _, v)| v.usb.abilitato && v.usb.filtri.iter().any(|f| f.attivo))
+            // anche quelle che hanno appena spento o tolto i filtri: i
+            // dispositivi già passati vanno restituiti al computer
+            // e, una volta, ogni macchina vista per la prima volta (gestore
+            // riaperto con la macchina accesa)
+            .filter(|(u, _, v)| (v.usb.abilitato && v.usb.filtri.iter().any(|f| f.attivo)) || passati.get(u).is_none_or(|x| !x.is_empty()))
             .collect();
         if interessate.is_empty() {
             return;
         }
         let disp = crate::usb::collegati();
         for (uuid, qmp, vm) in interessate {
-            let voluti: Vec<&crate::usb::Dispositivo> = crate::usb::scelti(&vm.usb.filtri, &disp).into_iter().filter(|d| d.accessibile).collect();
+            let voluti: Vec<&crate::usb::Dispositivo> = if vm.usb.abilitato {
+                crate::usb::scelti(&vm.usb.filtri, &disp).into_iter().filter(|d| d.accessibile).collect()
+            } else {
+                Vec::new()
+            };
             let mut id: Vec<String> = voluti.iter().map(|d| d.id_qemu()).collect();
             id.sort();
             if passati.get(&uuid) == Some(&id) {

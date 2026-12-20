@@ -5,15 +5,15 @@
 Confronto fatto il 20/12/2026 con VirtualBox 7.2.24 (Impostazioni vere + `VBoxManage modifyvm`).
 Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'alto in basso.
 
-## 1. USB (in corso)
-- [ ] Permesso di usare i dispositivi USB del computer (regola udev una tantum con pkexec, come `vboxusers` di VirtualBox); avviso nella pagina USB e all'avvio
-- [ ] Finestra «Dettagli filtro USB» con i 9 campi: Nome, ID venditore, ID prodotto, Revisione, Produttore, Prodotto, Num. di serie, Porta, Remoto
-- [ ] Pulsante «Modifica» e doppio clic sul filtro; elenco con casella + nome come VirtualBox
-- [ ] Filtri con campi vuoti = qualsiasi valore; caratteri jolly e intervalli
-- [ ] «Aggiungi da dispositivo» compila tutti i campi (anche revisione, produttore, prodotto, numero di serie)
-- [ ] All'avvio la macchina prende i dispositivi collegati che corrispondono ai filtri
-- [ ] A macchina accesa: dispositivo inserito → passa alla macchina; tolto → sparisce
-- [ ] Prova reale con Alpine
+## 1. USB — fatto
+- [x] Permesso di usare i dispositivi USB del computer (regola udev una tantum con pkexec, come `vboxusers` di VirtualBox); avviso nella pagina USB e all'avvio
+- [x] Finestra «Dettagli filtro USB» con i 9 campi: Nome, ID venditore, ID prodotto, Revisione, Produttore, Prodotto, Num. di serie, Porta, Remoto
+- [x] Pulsante «Modifica» e doppio clic sul filtro; elenco con casella + nome come VirtualBox
+- [x] Filtri con campi vuoti = qualsiasi valore; caratteri jolly e intervalli
+- [x] «Aggiungi da dispositivo» compila tutti i campi (anche revisione, produttore, prodotto, numero di serie)
+- [x] All'avvio la macchina prende i dispositivi collegati che corrispondono ai filtri
+- [x] A macchina accesa: dispositivo inserito → passa alla macchina; tolto → sparisce
+- [x] Prova reale con Alpine
 
 ## 2. Cartelle condivise
 - [ ] «Montaggio automatico» e «Punto di montaggio» davvero applicati (ospite Linux: `/media/sf_NOME` o il punto scelto, tramite l'agente ospite)
@@ -48,6 +48,7 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 - [ ] «Aggiorna» grigio per le macchine normali, come VirtualBox
 - [ ] Link della Home sottolineati come VirtualBox
 - [ ] Selezione di più macchine e trascinamento nei gruppi
+- [ ] Impostazioni a macchina accesa in modalità limitata, come VirtualBox (filtri USB, cartelle condivise, cavo di rete, supporti rimovibili)
 
 ## 7. Poi
 - [ ] Prove non presidiate di Ubuntu e Windows

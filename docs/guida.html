@@ -188,13 +188,15 @@ Arch:                  sudo pacman -S qemu-desktop swtpm edk2-ovmf</pre></li>
 <p>Le cartelle condivise arrivano all'ospite con virtio-9p. In un ospite Linux si montano così:</p>
 <pre>sudo mount -t 9p -o trans=virtio,version=9p2000.L NOME /punto/di/montaggio</pre>
 <h3>USB</h3>
-<p>I controller USB 1.1, 2.0 e 3.0 sono emulati. Per passare alla macchina un dispositivo vero del computer aggiungi un filtro (anche dall'elenco dei dispositivi collegati).</p></div>
+<p>I controller USB 1.1, 2.0 e 3.0 sono emulati. Per passare alla macchina un dispositivo vero del computer aggiungi un filtro: con l'icona USB lo scegli fra quelli collegati, con la matita ne modifichi i campi (ID venditore e prodotto, revisione, produttore, prodotto, numero di serie, porta). Un campo vuoto vale per qualsiasi valore; si possono usare <code>*</code>, <code>?</code>, intervalli <code>c500-c5ff</code> ed elenchi <code>a,b</code>.</p>
+<p>Il dispositivo passa alla macchina all'avvio, oppure appena lo colleghi se la macchina è accesa; quando la spegni torna al computer. La prima volta premi <b>Consenti l'accesso...</b> nella pagina USB: Bisarca chiede la password di amministratore e installa una regola che permette al tuo utente di usare i dispositivi USB (è ciò che VirtualBox fa con il gruppo <code>vboxusers</code>).</p></div>
 <div lang="en"><p><b>Machine → Settings</b> (<kbd>Ctrl+S</kbd>) has the VirtualBox pages, in <i>Basic</i> or <i>Expert</i> mode: General, System, Display, Storage, Audio, Network, Serial ports, USB, Shared folders, User interface. Every setting becomes a QEMU option; when QEMU cannot reproduce one, a warning at start-up explains it (nothing is silently ignored).</p>
 <h3>Shared folders</h3>
 <p>Shared folders reach the guest through virtio-9p. In a Linux guest mount them with:</p>
 <pre>sudo mount -t 9p -o trans=virtio,version=9p2000.L NAME /mount/point</pre>
 <h3>USB</h3>
-<p>USB 1.1, 2.0 and 3.0 controllers are emulated. To hand a real device of the computer to the machine add a filter (also from the list of connected devices).</p></div>
+<p>USB 1.1, 2.0 and 3.0 controllers are emulated. To hand a real device of the computer to the machine add a filter: the USB icon picks one of the connected devices, the pencil edits its fields (vendor and product ID, revision, manufacturer, product, serial number, port). An empty field matches any value; <code>*</code>, <code>?</code>, ranges <code>c500-c5ff</code> and lists <code>a,b</code> are allowed.</p>
+<p>The device goes to the machine at start-up, or as soon as you plug it in while the machine runs; it returns to the computer when you power the machine off. The first time, press <b>Allow access...</b> on the USB page: Bisarca asks for the administrator password and installs a rule that lets your user access USB devices (what VirtualBox does with the <code>vboxusers</code> group).</p></div>
 <h2 id="organizzare"><span lang="it">Gruppi, Ordina, Cerca</span><span lang="en">Groups, Sort, Search</span></h2>
 <div lang="it"><p><b>Sposta nel gruppo</b> (menu Macchina o tasto destro) mette la macchina in un gruppo nuovo, in un gruppo esistente o fuori dai gruppi. Con un gruppo selezionato il menu diventa <b>Gruppo</b>: Rinomina gruppo (direttamente nell'elenco), Separa gruppo, e Avvia/Pausa/Reset/Ferma su tutte le sue macchine. Le frecce <kbd>←</kbd> <kbd>→</kbd> chiudono e aprono i gruppi.</p>
 <p><b>Ordina</b> mette in ordine alfabetico il livello della macchina selezionata (o il contenuto del gruppo selezionato), prima i gruppi e poi le macchine.</p>

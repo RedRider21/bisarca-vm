@@ -290,6 +290,18 @@ Documentazione in linea, Sito web, Tracciamento bug (issues), Discussioni (GitHu
 con `gio::AppInfo::launch_default_for_uri`. Prova senza toccare il browser vero: mimeapps.list in una casa finta
 con un «browser» che scrive l'indirizzo su file.
 
+## USB (src/usb.rs)
+
+Verificato su VirtualBox 7.2: «Dettagli filtro USB» ha Nome, ID venditore, ID prodotto, Revisione, Produttore,
+Prodotto, Num. di serie, Porta, Remoto (Qualsiasi/Sì/No); sei pulsanti (aggiungi vuoto, da dispositivo, modifica,
+rimuovi, su, giù). In Bisarca i dispositivi vengono da /sys/bus/usb/devices (hub esclusi); QEMU li prende con
+`usb-host,hostbus=,hostaddr=,id=usbh-B-A`; `sincronizza_usb` (ogni secondo) allinea con QMP device_add/device_del
+i dispositivi della macchina accesa ai filtri, e una volta per ogni macchina vista dal gestore. Permesso: QEMU
+deve poter scrivere /dev/bus/usb/BBB/AAA; la regola `/etc/udev/rules.d/70-bisarca-vm-usb.rules`
+(`TAG+="uaccess"`) installata con pkexec dal pulsante «Consenti l'accesso...» della pagina USB. Provato
+(20/12/2026) con Alpine 3.25 e la webcam: presa all'avvio, presa a caldo dopo il permesso, restituita quando il
+filtro si spegne e quando la macchina si spegne (driver uvcvideo di nuovo attivo).
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con
