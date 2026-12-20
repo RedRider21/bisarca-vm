@@ -23,7 +23,16 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 ## 3. Archiviazione
 - [x] Controller mancanti: PIIX3 (IDE), ICH6 (IDE), BusLogic (SCSI), LsiLogic SAS (SAS) — menu «Aggiungi controller» con gli 11 di VirtualBox nello stesso ordine; menu «Tipo» che converte il controller (provato: disco SAS visto da Alpine)
 - [x] Lettore ottico del computer (lettore host) e casella «Passthrough» — scritto e coperto dai test; da provare con un lettore vero (questo PC non ne ha)
-- [ ] Salva lo stato con le cartelle 9p montate: prova dello smontaggio automatico con qemu-guest-agent nell'ospite (il caso senza agente è provato)
+- [ ] Salva lo stato con le cartelle 9p montate: prova dello smontaggio automatico con qemu-guest-agent nell'ospite (il caso senza agente è provato) — in corso
+
+## 3b. Pacchetto completo, ultime versioni (richiesto il 20/12/2026)
+Obiettivo: lo zip su GitHub contiene tutto, chi lo scarica non deve installare altro; componenti all'ultima versione stabile, compilati per la massima velocità.
+- [ ] Elenco dei componenti con versioni e dimensioni esatte dei download → ok dell'utente prima di scaricare
+- [ ] Linux: QEMU 11.2 (KVM, virtiofs, usb-host, audio PipeWire/PulseAudio, GTK/SDL), qemu-img, swtpm + libtpms, OVMF con Secure Boot, virtiofsd 1.15, librerie incluse; compilati su una base vecchia perché girino su tutte le distribuzioni recenti
+- [ ] Bisarca usa i componenti del pacchetto (poi quelli di sistema); rileva la versione di QEMU e abilita ciò che le versioni nuove permettono (es. «Salva lo stato» con virtiofs da QEMU 8.2)
+- [ ] Prestazioni: KVM, CPU host, virtio dove l'ospite lo supporta, cache e I/O dei dischi (io_uring/aio), memoria e hugepages dove possibile — misurate, non a tentativi
+- [ ] Windows: QEMU 11.2 per Windows (WHPX), swtpm, OVMF, nello stesso zip/installatore (si collega alla tappa 3)
+- [ ] Prova completa del pacchetto su un sistema pulito (senza QEMU installato)
 
 ## 4. Sistema e schermo
 - [ ] Limite di esecuzione della CPU (cgroup)
@@ -54,7 +63,7 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 ## 7. Poi
 - [ ] Prove non presidiate di Ubuntu e Windows (con Windows provare anche le cartelle condivise virtiofs + virtio-win)
 - [ ] Tappa 2: finestra della macchina, istantanee, gestore dei supporti e delle reti
-- [ ] Tappa 3: versione Windows con QEMU incluso
+- [ ] Tappa 3: versione Windows (Bisarca per Windows; il QEMU per Windows è nel punto 3b)
 - [ ] Tappa 4: traduzioni, riga di comando
 
 ## Fatto (dal 20/12/2026)

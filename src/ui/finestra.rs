@@ -2011,8 +2011,12 @@ impl Gestore {
             let ferma = std::sync::Arc::new(AtomicBool::new(false));
             montatori.insert(uuid, ferma.clone());
             std::thread::spawn(move || {
-                while !ferma.load(Ordering::Relaxed) && qga.exists() {
-                    esecuzione::monta_cartelle(&qga, &script);
+                // si ferma solo con la sessione: il socket dell'agente può non
+                // esistere ancora (QEMU appena partito, ripresa da stato salvato)
+                while !ferma.load(Ordering::Relaxed) {
+                    if qga.exists() {
+                        esecuzione::monta_cartelle(&qga, &script);
+                    }
                     for _ in 0..15 {
                         if ferma.load(Ordering::Relaxed) {
                             return;
