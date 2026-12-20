@@ -23,7 +23,7 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 ## 3. Archiviazione
 - [x] Controller mancanti: PIIX3 (IDE), ICH6 (IDE), BusLogic (SCSI), LsiLogic SAS (SAS) — menu «Aggiungi controller» con gli 11 di VirtualBox nello stesso ordine; menu «Tipo» che converte il controller (provato: disco SAS visto da Alpine)
 - [x] Lettore ottico del computer (lettore host) e casella «Passthrough» — scritto e coperto dai test; da provare con un lettore vero (questo PC non ne ha)
-- [ ] Salva lo stato con le cartelle 9p montate: prova dello smontaggio automatico con qemu-guest-agent nell'ospite (il caso senza agente è provato) — in corso
+- [x] Salva lo stato con le cartelle 9p montate: provato con qemu-guest-agent (cartelle smontate, stato salvato, ripresa con la memoria intatta, cartelle rimontate da sole) e senza agente (messaggio, macchina accesa)
 
 ## 3b. Pacchetto completo, ultime versioni (richiesto il 20/12/2026)
 Obiettivo: lo zip su GitHub contiene tutto, chi lo scarica non deve installare altro; componenti all'ultima versione stabile, compilati per la massima velocità.

@@ -326,7 +326,7 @@ sviluppo non ha un lettore: verificati solo argomenti e interfaccia.
 Provato il 20/12/2026: senza cartelle lo stato si salva e riprende (file in RAM conservato). Con virtio-9p
 montato nell'ospite QEMU rifiuta («Migration is disabled when VirtFS export path ... is mounted»): Bisarca
 riprende la macchina, smonta le cartelle 9p con l'agente ospite (guest-exec + guest-exec-status) e ritenta;
-senza agente spiega cosa fare. Con virtiofs (ospiti Windows) QEMU 7.0 rifiuta sempre (vhost-user-fs non
+senza agente spiega cosa fare. Provato con l'agente: stato salvato con 2 cartelle montate, alla ripresa memoria intatta e cartelle rimontate (il «montatore» aspetta il socket dell'agente invece di arrendersi se QEMU non l'ha ancora creato). Con virtiofs (ospiti Windows) QEMU 7.0 rifiuta sempre (vhost-user-fs non
 migrabile): messaggio chiaro, la macchina continua.
 
 ## Cartelle condivise
