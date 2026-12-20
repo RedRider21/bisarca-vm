@@ -15,6 +15,11 @@ thread_local! {
     static CACHE: RefCell<HashMap<(String, i32), gdk::Texture>> = RefCell::new(HashMap::new());
 }
 
+/// File SVG dell'icona `nome`, così come è incorporato.
+pub fn dati(nome: &str) -> Option<&'static [u8]> {
+    dati_icona(nome)
+}
+
 /// Texture dell'icona `nome` a `px` pixel (moltiplicati per il fattore di scala dello schermo).
 pub fn texture(nome: &str, px: i32) -> Option<gdk::Texture> {
     let scala = gdk::Display::default()

@@ -270,6 +270,17 @@ suo gruppo; non trovate in grigio; nessun risultato = campo rosso «0/0»; Esc c
 `util::proteggi_campo`: finché un campo ha il fuoco toglie le scorciatoie Ctrl+A/C/V/X/Z/Y dell'applicazione e
 poi le rimette (usato da Cerca, Rinomina gruppo e Nome nei Dettagli).
 
+## Crea scorciatoia sul desktop
+
+Verificato su VirtualBox 7.2 (Linux): scrive `<cartella Desktop XDG>/<nome>.desktop`, permessi 764, con
+`Exec=/usr/lib/virtualbox/VirtualBoxVM --comment "<nome>" --startvm "{uuid}"`, nessun messaggio se va bene.
+Bisarca (`src/scorciatoia.rs`): stesso file con il proprio eseguibile; icona salvata nella cartella utente
+(funziona anche con la versione portatile); su Windows un `.lnk` creato con WScript.Shell da PowerShell.
+`bisarca --startvm <uuid|{uuid}|nome>` (accetta e ignora `--comment`): l'applicazione è unica
+(HANDLES_COMMAND_LINE), quindi con il gestore aperto la riga arriva a lui; altrimenti il gestore è costruito
+ma non mostrato e `controlla_sessioni` chiude il programma quando non ci sono più macchine né finestre aperte.
+Aprire Bisarca dal menu nel frattempo mostra quel gestore (non ne crea un secondo).
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con

@@ -360,6 +360,19 @@ impl Gestore {
         self.cambia_gruppi(&|p| p.to_string(), Some(uuid), Chiave::Vm(uuid.to_string()));
     }
 
+    /// Macchina/Gruppo → Crea scorciatoia sul desktop: come VirtualBox, una
+    /// per ogni macchina selezionata (o del gruppo), senza messaggi se va bene.
+    fn crea_scorciatoie(&self) {
+        let errori: Vec<String> = self
+            .bersagli()
+            .into_iter()
+            .filter_map(|(_, vm)| crate::scorciatoia::crea(&vm.nome, &vm.uuid, icone::dati("bisarca")).err().map(|e| format!("«{}»: {e}", vm.nome)))
+            .collect();
+        if !errori.is_empty() {
+            self.messaggio(gtk::MessageType::Error, &format!("{}\n\n{}", tr("Impossibile creare la scorciatoia sul desktop."), errori.join("\n")));
+        }
+    }
+
     /// Macchina → Cerca (Ctrl+F): mostra la barra in fondo all'elenco.
     fn apri_cerca(&self) {
         let w = self.w();
@@ -933,7 +946,48 @@ fn pagina_scheda_segnaposto(testo: &str) -> gtk::Widget {
     l.upcast()
 }
 
-pub fn costruisci(app: &gtk::Application) {
+thread_local! {
+    /// Il gestore, per la riga di comando (`--startvm`).
+    static GESTORE: RefCell<std::rc::Weak<Gestore>> = RefCell::new(std::rc::Weak::new());
+}
+
+/// Mostra il gestore, creandolo se non c'è ancora.
+pub fn mostra(app: &gtk::Application) {
+    match GESTORE.with(|g| g.borrow().upgrade()) {
+        Some(g) => g.finestra().present(),
+        None => {
+            costruisci(app, true);
+        }
+    }
+}
+
+/// `bisarca --startvm <uuid o nome>`: avvia la macchina. Con il gestore già
+/// aperto la avvia lui; altrimenti il gestore resta nascosto (come
+/// VirtualBoxVM, che apre solo la macchina) e il programma finisce quando la
+/// macchina si spegne.
+pub fn avvia_da_riga(app: &gtk::Application, chiave: &str) {
+    let g = match GESTORE.with(|g| g.borrow().upgrade()) {
+        Some(g) => g,
+        None => costruisci(app, false),
+    };
+    let chiave_min = chiave.to_lowercase();
+    let trovata = {
+        let vms = g.vm.borrow();
+        vms.iter().find(|(_, v)| v.uuid.to_lowercase() == chiave_min).or_else(|| vms.iter().find(|(_, v)| v.nome == chiave)).cloned()
+    };
+    match trovata {
+        Some((percorso, vm)) => {
+            if !matches!(vm.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata) || g.sessioni.borrow().contains_key(&vm.uuid) {
+                // già accesa: se è nostra, basta portarla davanti (finestra di QEMU)
+                return;
+            }
+            g.avvia_vm(&percorso, Schermata::Finestra, true);
+        }
+        None => g.messaggio(gtk::MessageType::Error, &format!("{} «{chiave}».", tr("Non esiste nessuna macchina virtuale registrata con questo nome o UUID:"))),
+    }
+}
+
+pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     let g = Rc::new(Gestore {
         glob: RefCell::new(Globale::carica()),
         vm: RefCell::new(Vec::new()),
@@ -1326,7 +1380,11 @@ pub fn costruisci(app: &gtk::Application) {
     let iniziale = if g.vm.borrow().is_empty() { "home" } else { "macchine" };
     g.mostra_strumento(iniziale);
     g.mostra_scheda("dettagli");
-    finestra.present();
+    GESTORE.with(|x| *x.borrow_mut() = Rc::downgrade(&g));
+    if mostra {
+        finestra.present();
+    }
+    g
 }
 
 fn installa_azioni(g: &Rc<Gestore>) {
@@ -1428,11 +1486,9 @@ fn installa_azioni(g: &Rc<Gestore>) {
         let g = g.clone();
         semplice("cerca", Box::new(move || g.apri_cerca()));
     }
-    for (nome, testo) in [
-        ("scorciatoia", "Crea scorciatoia sul desktop"),
-    ] {
+    {
         let g = g.clone();
-        semplice(nome, Box::new(move || super::util::non_disponibile(Some(&g.finestra()), &tr(testo))));
+        semplice("scorciatoia", Box::new(move || g.crea_scorciatoie()));
     }
 
     // editor rapidi dei Dettagli: la modifica si salva come dalle Impostazioni
@@ -1820,6 +1876,13 @@ impl Gestore {
 
     /// Ogni secondo: aggiorna lo stato delle VM in esecuzione.
     fn controlla_sessioni(self: &Rc<Self>) {
+        // avviata da una scorciatoia (gestore nascosto): finita la macchina e
+        // chiusi i messaggi, il programma termina
+        if !self.finestra().is_visible() && self.sessioni.borrow().is_empty() && !gtk::Window::list_toplevels().iter().any(|w| w.is_visible()) {
+            if let Some(app) = self.finestra().application() {
+                app.quit();
+            }
+        }
         let uuid: Vec<String> = self.sessioni.borrow().keys().cloned().collect();
         for u in uuid {
             let mut sessioni = self.sessioni.borrow_mut();

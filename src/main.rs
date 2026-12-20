@@ -15,6 +15,7 @@ mod iso9660;
 mod non_presidiata;
 mod qemu;
 mod ritocco;
+mod scorciatoia;
 mod so;
 mod spostamento;
 mod supporti;
@@ -28,18 +29,40 @@ use gtk::prelude::*;
 const ID_APP: &str = "io.github.redrider21.BisarcaVM";
 
 fn main() -> glib::ExitCode {
-    let app = gtk::Application::builder().application_id(ID_APP).build();
+    let app = gtk::Application::builder().application_id(ID_APP).flags(gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
     app.connect_startup(|app| {
         ui::carica_stile();
         ui::finestra::installa_azioni_app(app);
     });
     app.connect_activate(|app| {
-        // Una sola finestra del gestore, come VirtualBox.
-        if let Some(w) = app.active_window() {
-            w.present();
-            return;
+        // Una sola finestra del gestore, come VirtualBox (anche se era nascosta
+        // perché una macchina è partita da una scorciatoia).
+        ui::finestra::mostra(app);
+    });
+    // `bisarca --startvm <uuid o nome>` (anche con --comment, come
+    // VirtualBoxVM): usato dalle scorciatoie sul desktop. Se il gestore è già
+    // aperto la riga arriva a lui; altrimenti si avvia solo la macchina.
+    app.connect_command_line(|app, riga| {
+        let argomenti: Vec<String> = riga.arguments().iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        let mut startvm = None;
+        let mut i = 1;
+        while i < argomenti.len() {
+            match argomenti[i].as_str() {
+                "--startvm" | "-startvm" => {
+                    startvm = argomenti.get(i + 1).cloned();
+                    i += 1;
+                }
+                a if a.starts_with("--startvm=") => startvm = Some(a["--startvm=".len()..].to_string()),
+                "--comment" | "-comment" => i += 1,
+                _ => {}
+            }
+            i += 1;
         }
-        ui::finestra::costruisci(app);
+        match startvm {
+            Some(chiave) => ui::finestra::avvia_da_riga(app, &scorciatoia::chiave_startvm(&chiave)),
+            None => app.activate(),
+        }
+        glib::ExitCode::SUCCESS
     });
     app.run()
 }
