@@ -873,6 +873,17 @@ fn pagina_home() -> gtk::Box {
     let titolo = etichetta(&tr("Inizia a usare Bisarca VM"));
     titolo.add_css_class("titolo-home");
     testi.append(&titolo);
+    // i link «azione:…» eseguono un comando del programma (come in VirtualBox)
+    let collega = |l: &gtk::Label| {
+        l.connect_activate_link(|l, uri| {
+            if let Some(azione) = uri.strip_prefix("azione:") {
+                let nome = if matches!(azione, "preferenze" | "importa" | "guida" | "sito") { format!("app.{azione}") } else { format!("win.{azione}") };
+                let _ = l.activate_action(&nome, None);
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+    };
     for (testo, link) in [
         ("Configura Bisarca VM per funzionare con il tuo computer", "azione:preferenze"),
         ("Crea una nuova macchina virtuale (VM)", "azione:nuova"),
@@ -880,19 +891,17 @@ fn pagina_home() -> gtk::Box {
         ("Importa una VM da VirtualBox o da formati di virtualizzazione aperti", "azione:importa"),
     ] {
         let l = etichetta_markup(&format!("<a href=\"{link}\">{}</a>", glib::markup_escape_text(&tr(testo))));
-        l.connect_activate_link(|l, uri| {
-            if let Some(azione) = uri.strip_prefix("azione:") {
-                let nome = if azione == "preferenze" || azione == "importa" { format!("app.{azione}") } else { format!("win.{azione}") };
-                let _ = l.activate_action(&nome, None);
-                return glib::Propagation::Stop;
-            }
-            glib::Propagation::Proceed
-        });
+        collega(&l);
         testi.append(&l);
     }
-    testi.append(&etichetta_markup(&tr(
+    for riga in [
         "Fai riferimento alla <a href=\"azione:guida\">documentazione di Bisarca VM</a> o premi F1 per assistenza.",
-    )));
+        "Visita il <a href=\"azione:sito\">sito di Bisarca VM</a> per scaricare le nuove versioni, accedere al codice sorgente e altro ancora.",
+    ] {
+        let l = etichetta_markup(&tr(riga));
+        collega(&l);
+        testi.append(&l);
+    }
     corpo.append(&testi);
     let illustrazione = icone::immagine("home-illustrazione", 200);
     illustrazione.set_valign(gtk::Align::Start);
@@ -1575,6 +1584,36 @@ fn installa_azioni(g: &Rc<Gestore>) {
     win.add_action(&nd);
 }
 
+/// Indirizzi del progetto (menu Aiuto, Home, Informazioni).
+pub const SITO: &str = "https://redrider21.github.io/bisarca-vm/";
+pub const SITO_GUIDA: &str = "https://redrider21.github.io/bisarca-vm/guida.html";
+const SITO_BUG: &str = "https://github.com/RedRider21/bisarca-vm/issues";
+const SITO_DISCUSSIONI: &str = "https://github.com/RedRider21/bisarca-vm/discussions";
+
+/// Apre un indirizzo nel browser predefinito (Linux e Windows).
+fn apri_indirizzo(finestra: Option<&gtk::Window>, uri: &str) {
+    if let Err(e) = gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>) {
+        let d = gtk::MessageDialog::new(finestra, gtk::DialogFlags::MODAL, gtk::MessageType::Error, gtk::ButtonsType::Ok, &format!("{} {uri}\n\n{e}", tr("Impossibile aprire")));
+        d.connect_response(|d, _| d.close());
+        d.present();
+    }
+}
+
+/// Aiuto → Contenuto (F1): la guida che sta accanto al programma (zip
+/// portatile: guida.html), così funziona anche senza Internet; altrimenti
+/// quella in linea.
+fn indirizzo_guida() -> String {
+    let vicino = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("guida.html")));
+    // in sviluppo: target/release/bisarca → docs/guida.html del progetto
+    let progetto = std::env::current_exe().ok().and_then(|e| e.ancestors().nth(3).map(|p| p.join("docs/guida.html")));
+    for f in [vicino, progetto].into_iter().flatten() {
+        if f.is_file() {
+            return gio::File::for_path(&f).uri().to_string();
+        }
+    }
+    SITO_GUIDA.to_string()
+}
+
 /// Azioni a livello di applicazione (menu File e Aiuto).
 pub fn installa_azioni_app(app: &gtk::Application) {
     let finestra_attiva = |app: &gtk::Application| app.active_window();
@@ -1596,6 +1635,8 @@ pub fn installa_azioni_app(app: &gtk::Application) {
                 .comments(tr("Gestore di macchine virtuali basato su QEMU, con l'interfaccia familiare a chi usa VirtualBox."))
                 .license_type(gtk::License::Gpl30)
                 .copyright("© 2026 RedRider21")
+                .website(SITO)
+                .website_label(tr("Sito web di Bisarca VM"))
                 .modal(true)
                 .build();
             if let Some(t) = icone::texture("bisarca", 128) {
@@ -1614,15 +1655,27 @@ pub fn installa_azioni_app(app: &gtk::Application) {
         ("esporta", "Esporta applicazione virtuale"),
         ("aggiornamenti", "Controlla aggiornamenti"),
         ("ripristina-avvisi", "Ripristina tutti gli avvisi"),
-        ("guida", "Guida"),
-        ("documentazione", "Documentazione in linea"),
-        ("sito", "Sito web"),
-        ("bug", "Tracciamento bug"),
-        ("discussioni", "Discussioni"),
     ] {
         let a = gio::SimpleAction::new(nome, None);
         let app2 = app.clone();
         a.connect_activate(move |_, _| super::util::non_disponibile(finestra_attiva(&app2).as_ref(), &tr(testo)));
+        app.add_action(&a);
+    }
+
+    // Aiuto: guida, documentazione in linea, sito, segnalazioni, discussioni
+    for (nome, indirizzo) in [
+        ("guida", None),
+        ("documentazione", Some(SITO_GUIDA)),
+        ("sito", Some(SITO)),
+        ("bug", Some(SITO_BUG)),
+        ("discussioni", Some(SITO_DISCUSSIONI)),
+    ] {
+        let a = gio::SimpleAction::new(nome, None);
+        let app2 = app.clone();
+        a.connect_activate(move |_, _| {
+            let uri = indirizzo.map(str::to_string).unwrap_or_else(indirizzo_guida);
+            apri_indirizzo(finestra_attiva(&app2).as_ref(), &uri);
+        });
         app.add_action(&a);
     }
 

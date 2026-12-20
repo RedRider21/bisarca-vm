@@ -16,6 +16,8 @@ cp data/icons/bisarca.svg "dist/$NOME/"
 cp pacchetto/installa.sh "dist/$NOME/"
 sed "s/@VERSIONE@/$V/g" pacchetto/LEGGIMI.txt > "dist/$NOME/LEGGIMI.txt"
 cp README.md LICENSE "dist/$NOME/"
+# guida consultabile senza Internet (Aiuto → Contenuto, F1); i link al sito restano in linea
+sed 's|href="index.html|href="https://redrider21.github.io/bisarca-vm/|g' docs/guida.html > "dist/$NOME/guida.html"
 chmod +x "dist/$NOME/bisarca" "dist/$NOME/installa.sh"
 (cd dist && zip -qr "$NOME.zip" "$NOME" && sha256sum "$NOME.zip" > SHA256SUMS && rm -rf "$NOME")
 ls -l dist

@@ -281,6 +281,15 @@ Bisarca (`src/scorciatoia.rs`): stesso file con il proprio eseguibile; icona sal
 ma non mostrato e `controlla_sessioni` chiude il programma quando non ci sono più macchine né finestre aperte.
 Aprire Bisarca dal menu nel frattempo mostra quel gestore (non ne crea un secondo).
 
+## Aiuto e guida
+
+`docs/guida.html` (IT/EN, stesso stile del sito) è la guida: in linea su Pages e copiata nello zip da
+`crea-pacchetto.sh` (i link interni al sito diventano assoluti). Aiuto → Contenuto/F1 apre `guida.html` accanto
+all'eseguibile, poi `docs/guida.html` del progetto (eseguibile in target/), altrimenti la guida in linea.
+Documentazione in linea, Sito web, Tracciamento bug (issues), Discussioni (GitHub Discussions) aprono il browser
+con `gio::AppInfo::launch_default_for_uri`. Prova senza toccare il browser vero: mimeapps.list in una casa finta
+con un «browser» che scrive l'indirizzo su file.
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con

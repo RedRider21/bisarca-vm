@@ -14,7 +14,8 @@ VirtualBox è un marchio registrato di Oracle.
 
 ## Scarica
 
-**Sito:** https://redrider21.github.io/bisarca-vm/ (italiano e inglese)
+**Sito:** https://redrider21.github.io/bisarca-vm/ (italiano e inglese) ·
+**Guida:** https://redrider21.github.io/bisarca-vm/guida.html (anche nello zip, si apre con Aiuto → Contenuto o F1)
 
 Versione portatile per Linux x86_64 (non serve installarla):
 [bisarca-vm-0.4.2-linux-x86_64.zip](https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.2/bisarca-vm-0.4.2-linux-x86_64.zip)
@@ -69,6 +70,7 @@ Versione **0.4.2**, in sviluppo (tappa 1 di 4).
 | Rimuovi (solo dall'elenco o eliminando tutti i file, con i dischi non usati da altre macchine) e Apri una macchina esistente (`.bvm`) | ✅ |
 | Installazione non presidiata: Ubuntu dalla 20.04 (autoinstall), Debian dalla 10 (preseed), Fedora / Red Hat dalla 8 (kickstart), Windows 10/11/Server dal 2016 (Autounattend.xml), tutti a 64 bit; la macchina parte da sola dopo la procedura, si riavvia dal disco a installazione finita; password solo cifrate nei file di Linux, dati cancellati alla fine | ✅ collaudata con Debian 13.8 (anche con Secure Boot) e Fedora 45 Server; Ubuntu e Windows da collaudare |
 | Clona (Macchina → Clona, Ctrl+O) come VirtualBox 7.2: nome e percorso, clone completo (copia dei dischi con qemu-img, anche da VDI/VMDK/VHD) o collegato (dischi differenziali QCOW2 sopra i dischi della macchina d'origine, che diventano di sola lettura), criterio degli indirizzi MAC, «Mantieni i nomi dei dischi», «Mantieni UUID hardware»; copia anche NVRAM UEFI e TPM; eliminando le macchine le basi in comune restano finché qualcuno le usa | ✅ |
+| Menu Aiuto come VirtualBox: Contenuto/F1 apre la guida (copia locale nello zip, altrimenti quella in linea), Documentazione in linea, Sito web, Tracciamento bug, Discussioni; link alla guida e al sito anche nella Home e in Informazioni; `bisarca --version` e `--help` | ✅ |
 | Crea scorciatoia sul desktop come VirtualBox 7.2 (anche per tutto un gruppo): Linux `<Desktop>/<nome>.desktop`, Windows collegamento `.lnk`; il doppio clic esegue `bisarca --startvm "{uuid}"` e apre solo la macchina (il gestore resta nascosto e il programma termina quando la macchina si spegne); se il gestore è già aperto, la avvia lui | ✅ |
 | Cerca (Ctrl+F) come VirtualBox 7.2: barra in fondo all'elenco con chiudi, campo, precedente e successivo; cerca nei nomi delle macchine senza distinguere maiuscole e minuscole, contatore «n/totale», le altre macchine diventano grigie, il gruppo della trovata si apre, campo rosso se non trova nulla, Invio = successiva, Esc chiude | ✅ |
 | Nei campi di testo della finestra principale Ctrl+A/C/V/X/Z/Y servono per scrivere anche se sono scorciatoie del programma (Ctrl+A = Apri) | ✅ |

@@ -29,6 +29,24 @@ use gtk::prelude::*;
 const ID_APP: &str = "io.github.redrider21.BisarcaVM";
 
 fn main() -> glib::ExitCode {
+    // opzioni che rispondono e basta, senza aprire finestre
+    for a in std::env::args().skip(1) {
+        match a.as_str() {
+            "--version" | "-v" => {
+                println!("Bisarca VM {}", env!("CARGO_PKG_VERSION"));
+                return glib::ExitCode::SUCCESS;
+            }
+            "--help" | "-h" => {
+                println!(
+                    "Bisarca VM {}\n\nUso:\n  bisarca                         apre il gestore\n  bisarca --startvm <nome|uuid>   avvia solo quella macchina (come VirtualBoxVM --startvm)\n  bisarca --version               mostra la versione\n\nGuida: {}",
+                    env!("CARGO_PKG_VERSION"),
+                    ui::finestra::SITO_GUIDA
+                );
+                return glib::ExitCode::SUCCESS;
+            }
+            _ => {}
+        }
+    }
     let app = gtk::Application::builder().application_id(ID_APP).flags(gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
     app.connect_startup(|app| {
         ui::carica_stile();
