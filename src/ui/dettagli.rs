@@ -220,24 +220,25 @@ fn righe_rete(vm: &Vm) -> Vec<Riga> {
     righe
 }
 
-/// Costruisce il contenuto completo della scheda Dettagli per `vm`.
-pub fn costruisci(vm: &Vm, glob: &Globale) -> gtk::Widget {
-    ATTUALE.with(|a| *a.borrow_mut() = Some(vm.clone()));
-    CHIUSE.with(|c| *c.borrow_mut() = glob.dettagli_chiusi.clone());
+/// Riga superiore dei Dettagli: Generale e Sistema a sinistra, Anteprima a destra.
+fn parte_alta(vm: &Vm) -> gtk::Box {
     let tipo = vm.tipo();
-    let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    col.add_css_class("dettagli");
-
     // --- riga superiore: Generale + Sistema a sinistra, Anteprima a destra ---
     let alto = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     let sinistra = gtk::Box::new(gtk::Orientation::Vertical, 0);
     sinistra.set_hexpand(true);
     sinistra.add_css_class("sezione-sinistra");
 
+    let mut righe_generale = vec![rm("Nome", vm.nome.clone(), "nome"), rm("Sistema operativo", tipo.descrizione, "tipo")];
+    // come VirtualBox: la riga «Gruppi» c'è solo per una macchina in un gruppo
+    let gruppo = crate::gruppi::normalizza(&vm.gruppo);
+    if gruppo != "/" {
+        righe_generale.push(r("Gruppi", crate::gruppi::etichetta(&gruppo).to_string()));
+    }
     sinistra.append(&sezione(
         "sez-generale",
         "Generale",
-        &[rm("Nome", vm.nome.clone(), "nome"), rm("Sistema operativo", tipo.descrizione, "tipo")],
+        &righe_generale,
     ));
 
     let ordine: Vec<String> = vm
@@ -299,7 +300,33 @@ pub fn costruisci(vm: &Vm, glob: &Globale) -> gtk::Widget {
     cornice.append(&schermo);
     anteprima.append(&cornice);
     alto.append(&anteprima);
-    col.append(&alto);
+    alto
+}
+
+/// Dettagli di un gruppo selezionato: come VirtualBox, per ogni macchina del
+/// gruppo (sottogruppi compresi) solo Generale, Sistema e Anteprima.
+pub fn gruppo(vms: &[&Vm]) -> gtk::Widget {
+    ATTUALE.with(|a| *a.borrow_mut() = None);
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    col.add_css_class("dettagli");
+    for vm in vms {
+        col.append(&parte_alta(vm));
+    }
+    let scorri = gtk::ScrolledWindow::new();
+    scorri.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scorri.set_vexpand(true);
+    scorri.set_child(Some(&col));
+    scorri.upcast()
+}
+
+/// Costruisce il contenuto completo della scheda Dettagli per `vm`.
+pub fn costruisci(vm: &Vm, glob: &Globale) -> gtk::Widget {
+    ATTUALE.with(|a| *a.borrow_mut() = Some(vm.clone()));
+    CHIUSE.with(|c| *c.borrow_mut() = glob.dettagli_chiusi.clone());
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    col.add_css_class("dettagli");
+
+    col.append(&parte_alta(vm));
 
     // --- sezioni a tutta larghezza ---
     let sch = &vm.schermo;

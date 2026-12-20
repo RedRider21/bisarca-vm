@@ -53,6 +53,8 @@ pub struct Globale {
     pub lingua: String,
     /// Sezioni dei Dettagli richiuse con la freccia (VirtualBox le ricorda).
     pub dettagli_chiusi: Vec<String>,
+    /// Gruppi dell'elenco delle macchine: ordine e stato aperto/chiuso.
+    pub gruppi: Vec<crate::gruppi::GruppoSalvato>,
     /// File → Preferenze.
     pub preferenze: Preferenze,
 }
@@ -125,6 +127,7 @@ impl Default for Globale {
             supporti: Vec::new(),
             lingua: "it".into(),
             dettagli_chiusi: Vec::new(),
+            gruppi: Vec::new(),
             preferenze: Preferenze::default(),
         }
     }

@@ -9,6 +9,7 @@ mod config;
 mod clonazione;
 mod cripta;
 mod esecuzione;
+mod gruppi;
 mod host;
 mod iso9660;
 mod non_presidiata;

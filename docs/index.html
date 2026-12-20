@@ -165,6 +165,11 @@
           <p lang="en">Full or linked clone (differencing disks), MAC address policy, disk names and hardware UUID, just like the original. Move takes the machine to another folder, even on another drive, updating every path.</p>
         </div>
         <div class="scheda">
+          <h3 lang="it">Gruppi</h3><h3 lang="en">Groups</h3>
+          <p lang="it">Gruppi e sottogruppi di macchine come in VirtualBox: Sposta nel gruppo, Rinomina, Separa, e Avvia o Ferma tutte le macchine di un gruppo insieme.</p>
+          <p lang="en">Machine groups and subgroups as in VirtualBox: Move to Group, Rename, Ungroup, and start or stop every machine of a group at once.</p>
+        </div>
+        <div class="scheda">
           <h3 lang="it">Preferenze</h3><h3 lang="en">Preferences</h3>
           <p lang="it">Cartella delle macchine, tutte le scorciatoie modificabili, tasto Host, dimensione dei caratteri, aggiornamenti e proxy.</p>
           <p lang="en">Machine folder, fully editable shortcuts, Host key, font scaling, updates and proxy.</p>
@@ -183,6 +188,7 @@
         <figure><img src="schermate/impostazioni.png" alt="Impostazioni" loading="lazy"><figcaption><span lang="it">Impostazioni, modalità Esperto</span><span lang="en">Settings, Expert mode</span></figcaption></figure>
         <figure><img src="schermate/clona.png" alt="Clona" loading="lazy"><figcaption><span lang="it">Clona macchina virtuale</span><span lang="en">Clone virtual machine</span></figcaption></figure>
         <figure><img src="schermate/preferenze.png" alt="Preferenze" loading="lazy"><figcaption><span lang="it">Preferenze, con le scorciatoie</span><span lang="en">Preferences, with the shortcuts</span></figcaption></figure>
+        <figure><img src="schermate/gruppi.png" alt="Gruppi" loading="lazy"><figcaption><span lang="it">Gruppi di macchine e «Sposta nel gruppo»</span><span lang="en">Machine groups and «Move to Group»</span></figcaption></figure>
       </div>
       <p class="nota" lang="it">Schermate prese con macchine di prova. L'interfaccia per ora è in italiano; le traduzioni sono previste.</p>
       <p class="nota" lang="en">Screenshots taken with test machines. The interface is in Italian for now; translations are planned.</p>
@@ -235,8 +241,8 @@ sudo pacman -S qemu-desktop swtpm edk2-ovmf</code></pre></li>
       <table>
         <tr><th><span lang="it">Tappa</span><span lang="en">Stage</span></th><th><span lang="it">Contenuto</span><span lang="en">Content</span></th><th><span lang="it">Stato</span><span lang="en">Status</span></th></tr>
         <tr><td>1</td>
-            <td><span lang="it">Gestore, Dettagli, Impostazioni, Nuova macchina, installazione non presidiata, avvio con QEMU, Rimuovi/Apri, Clona, Sposta, Preferenze</span>
-                <span lang="en">Manager, Details, Settings, New machine, unattended install, running with QEMU, Remove/Add, Clone, Move, Preferences</span></td>
+            <td><span lang="it">Gestore, Dettagli, Impostazioni, Nuova macchina, installazione non presidiata, avvio con QEMU, Rimuovi/Apri, Clona, Sposta, Gruppi, Preferenze</span>
+                <span lang="en">Manager, Details, Settings, New machine, unattended install, running with QEMU, Remove/Add, Clone, Move, Groups, Preferences</span></td>
             <td class="si"><span lang="it">in gran parte fatta</span><span lang="en">mostly done</span></td></tr>
         <tr><td>2</td>
             <td><span lang="it">Finestra della macchina, istantanee, gestore dei supporti e delle reti</span>

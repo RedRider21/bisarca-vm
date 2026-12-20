@@ -236,6 +236,26 @@ comprese le schede nascoste.
   Ctrl+Maiusc+R); ora è la terza, senza scorciatoia come in VirtualBox. Un test controlla che nessuna azione del
   gestore abbia scorciatoie con Maiusc.
 
+## Gruppi (dopo 0.4.1)
+
+Comportamento rilevato sul VirtualBox 7.2 vero (VBoxManage modifyvm --groups + prove nel gestore):
+- a ogni livello prima i gruppi, poi le macchine; un gruppo mai visto parte chiuso; contatori (sottogruppi,
+  macchine) solo sul gruppo selezionato e su quelli che contengono la riga selezionata;
+- gruppo selezionato: menu «Gruppo» (Nuova macchina, Apri macchina | Rinomina gruppo, Separa gruppo, Sposta nel
+  gruppo | Avvia, Pausa, Reset, Ferma | Strumenti | Scarta, Aggiorna | Mostra nel gestore file, Crea scorciatoia |
+  Ordina, Cerca), col tasto destro lo stesso senza «Strumenti»; il pulsante Impostazioni sparisce; i Dettagli
+  mostrano Generale, Sistema e Anteprima di ogni macchina (con una sola macchina i Dettagli completi);
+- «Sposta nel gruppo» di una macchina: Nuovo gruppo, Nessun gruppo (solo se è in un gruppo), poi gli altri gruppi
+  col percorso; per un gruppo il sottomenu è vuoto (anche in VirtualBox);
+- «Nuovo gruppo» crea SEMPRE «/Nuovo gruppo N» al primo livello (primo N libero), aperto, macchina selezionata;
+- «Rinomina gruppo» si fa nell'intestazione; «Separa gruppo» porta tutto un livello più su.
+
+Implementazione: `gruppi.rs` (logica pura, con test), `Globale.gruppi` (ordine + aperto/chiuso), `Vm.gruppo`
+nel `.bvm`. Durante la rinomina le azioni della finestra sono sospese, altrimenti Ctrl+A apre «Apri macchina».
+Differenze rimaste: dopo «Separa» VirtualBox seleziona tutti gli elementi usciti (Bisarca non ha ancora la
+selezione multipla, ne seleziona uno); trascinamento delle macchine nei gruppi non ancora fatto; la stessa
+precedenza delle scorciatoie vale negli editor rapidi dei Dettagli (da sistemare).
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con

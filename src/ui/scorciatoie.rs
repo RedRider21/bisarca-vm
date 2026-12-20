@@ -124,7 +124,7 @@ pub const GESTORE: &[(&str, &str, &str, &str)] = &[
     ("Reset#1", "Reset", "", "win.reset"),
     ("Rete#1", "Rete", "<Control>h", "win.strumento::rete"),
     ("Rimuovi...#3", "Rimuovi...", "", "win.rimuovi"),
-    ("Rinomina gruppo...#1", "Rinomina gruppo...", "", ""),
+    ("Rinomina gruppo...#1", "Rinomina gruppo...", "", "win.rinomina-gruppo"),
     ("Ripristina tutti gli avvisi#1", "Ripristina tutti gli avvisi", "", "app.ripristina-avvisi"),
     ("Risorse#1", "Risorse", "", "win.strumento::risorse"),
     ("Utilizzo delle risorse#1", "Utilizzo delle risorse", "", "win.scheda::risorse"),

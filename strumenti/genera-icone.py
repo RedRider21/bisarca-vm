@@ -383,6 +383,14 @@ def icone():
         '<g fill="#c4c4c4"><circle cx="18" cy="62" r="2.5"/><circle cx="36" cy="62" r="2.5"/>'
         '<circle cx="74" cy="62" r="2.5"/><circle cx="114" cy="62" r="2.5"/></g></g>'
         '</svg>\n')
+    # contatori dell'intestazione di un gruppo (sottogruppi, macchine), scuri e
+    # bianchi per la riga selezionata
+    for suff, col in (("", "#3c3c3c"), ("-b", "#ffffff")):
+        I["conta-gruppi" + suff] = svg(
+            f'<rect x="10" y="4" width="17" height="17" rx="2" fill="none" stroke="{col}" stroke-width="2.4"/>'
+            f'<rect x="5" y="11" width="17" height="17" rx="2" fill="none" stroke="{col}" stroke-width="2.4"/>')
+        I["conta-macchine" + suff] = svg(
+            f'<rect x="5" y="5" width="22" height="22" rx="3" fill="none" stroke="{col}" stroke-width="2.4"/>')
     # illustrazione di «Clona macchina virtuale»: prato verde e due macchine
     # virtuali identiche, l'originale e la sua copia tratteggiata
     I["clona-illustrazione"] = (

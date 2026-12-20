@@ -475,3 +475,25 @@ label.grassetto {
     background: #f3f3f3;
     padding: 10px;
 }
+
+/* gruppi dell'elenco delle macchine, come VirtualBox 7.2 */
+.elenco-macchine row.riga-gruppo {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+.elenco-macchine row.riga-gruppo.sottogruppo {
+  background-color: #efeeed;
+}
+.elenco-macchine row.riga-gruppo:selected {
+  background-color: #3484e4;
+}
+.elenco-macchine row.riga-gruppo .freccia-gruppo {
+  -gtk-icon-size: 14px;
+}
+.elenco-macchine row.riga-gruppo .contatori-gruppo label {
+  margin-right: 4px;
+}
+.elenco-macchine row entry.modifica-gruppo {
+  font-weight: bold;
+  min-height: 24px;
+}
