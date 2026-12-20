@@ -747,7 +747,6 @@ fn installa_azioni(g: &Rc<Gestore>) {
         );
     }
     for (nome, testo) in [
-        ("clona", "Clona"),
         ("sposta", "Sposta"),
         ("nuovo-gruppo", "Sposta nel gruppo"),
         ("scorciatoia", "Crea scorciatoia sul desktop"),
@@ -797,6 +796,10 @@ fn installa_azioni(g: &Rc<Gestore>) {
     {
         let g = g.clone();
         semplice("rimuovi", Box::new(move || g.rimuovi()));
+    }
+    {
+        let g = g.clone();
+        semplice("clona", Box::new(move || g.clona()));
     }
     {
         let g = g.clone();
@@ -908,6 +911,13 @@ impl Gestore {
         let d = gtk::MessageDialog::new(Some(&self.finestra()), gtk::DialogFlags::MODAL, tipo, gtk::ButtonsType::Ok, &tr(testo));
         d.connect_response(|d, _| d.close());
         d.present();
+    }
+
+    /// Macchina → Clona (Ctrl+O).
+    fn clona(self: &Rc<Self>) {
+        let Some((percorso, vm)) = self.selezionata_vm() else { return };
+        let g = self.clone();
+        super::clona::apri(&self.finestra(), percorso, vm, Rc::new(move |uuid| g.ricarica_e_seleziona(&uuid)));
     }
 
     fn selezionata_vm(&self) -> Option<(PathBuf, Vm)> {

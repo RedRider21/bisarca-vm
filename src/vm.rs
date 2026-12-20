@@ -656,6 +656,9 @@ pub struct NonPresidiata {
 #[serde(default)]
 pub struct Vm {
     pub uuid: String,
+    /// UUID visto dal sistema ospite (SMBIOS); vuoto = uguale a `uuid`. Un clone
+    /// con «Mantieni UUID hardware» tiene quello della macchina d'origine.
+    pub uuid_hardware: String,
     pub nome: String,
     pub tipo_so: String,
     pub gruppo: String,
@@ -689,6 +692,7 @@ impl Default for Vm {
             cifrario: "AES-XTS256-PLAIN64".into(),
             interfaccia: Interfaccia::default(),
             uuid: String::new(),
+            uuid_hardware: String::new(),
             nome: String::new(),
             tipo_so: "Other_64".into(),
             gruppo: "/".into(),
@@ -782,6 +786,11 @@ impl Vm {
             }
         }
         vm
+    }
+
+    /// UUID hardware effettivo (quello passato a QEMU con -uuid).
+    pub fn uuid_hw(&self) -> &str {
+        if self.uuid_hardware.is_empty() { &self.uuid } else { &self.uuid_hardware }
     }
 
     pub fn tipo(&self) -> &'static crate::so::TipoSo {

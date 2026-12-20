@@ -142,6 +142,33 @@ pub fn info(p: &Path) -> InfoSupporto {
     info
 }
 
+/// Formato del file per qemu-img ("qcow2", "vdi", "vpc", "vmdk", "raw").
+pub fn formato_qemu(p: &Path) -> String {
+    let uscita = Command::new(qemu_img()).args(["info", "--output=json", "-U"]).arg(p).output();
+    if let Ok(o) = uscita {
+        if let Ok(j) = serde_json::from_slice::<serde_json::Value>(&o.stdout) {
+            if let Some(f) = j.get("format").and_then(|v| v.as_str()) {
+                return f.to_string();
+            }
+        }
+    }
+    match formato_da_estensione(p).as_str() {
+        "VHD" => "vpc".into(),
+        f => f.to_lowercase(),
+    }
+}
+
+/// File di base da cui dipende un disco differenziale (il disco escluso), dal
+/// più vicino al più lontano. Vuoto per un disco senza base.
+pub fn catena(p: &Path) -> Vec<std::path::PathBuf> {
+    let uscita = Command::new(qemu_img()).args(["info", "--output=json", "-U", "--backing-chain"]).arg(p).output();
+    let Ok(o) = uscita else { return Vec::new() };
+    let Ok(j) = serde_json::from_slice::<serde_json::Value>(&o.stdout) else { return Vec::new() };
+    j.as_array()
+        .map(|v| v.iter().skip(1).filter_map(|x| x.get("filename").and_then(|f| f.as_str())).map(std::path::PathBuf::from).collect())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod test {
     use super::*;

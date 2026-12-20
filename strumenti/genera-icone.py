@@ -383,6 +383,29 @@ def icone():
         '<g fill="#c4c4c4"><circle cx="18" cy="62" r="2.5"/><circle cx="36" cy="62" r="2.5"/>'
         '<circle cx="74" cy="62" r="2.5"/><circle cx="114" cy="62" r="2.5"/></g></g>'
         '</svg>\n')
+    # illustrazione di «Clona macchina virtuale»: prato verde e due macchine
+    # virtuali identiche, l'originale e la sua copia tratteggiata
+    I["clona-illustrazione"] = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="145" height="500" viewBox="0 0 145 500">'
+        '<defs><linearGradient id="prato" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0" stop-color="#9cc47a"/><stop offset="1" stop-color="#6f9e52"/></linearGradient></defs>'
+        '<rect width="145" height="500" fill="url(#prato)"/>'
+        '<g fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="2">'
+        '<circle cx="20" cy="40" r="30"/><circle cx="20" cy="40" r="18"/><circle cx="120" cy="420" r="36"/><circle cx="120" cy="420" r="22"/></g>'
+        # originale
+        '<g transform="translate(18 120)" stroke="#14508f" stroke-width="2">'
+        '<rect x="0" y="0" width="70" height="52" rx="4" fill="#5aa9ee"/>'
+        '<rect x="6" y="6" width="58" height="34" fill="#1e3550"/>'
+        '<path d="M24 52 V62 M46 52 V62 M14 62 H56" stroke-linecap="round"/></g>'
+        # copia
+        '<g transform="translate(58 230)" stroke="#ffffff" stroke-width="2" stroke-dasharray="5 3">'
+        '<rect x="0" y="0" width="70" height="52" rx="4" fill="#5aa9ee" fill-opacity=".55"/>'
+        '<rect x="6" y="6" width="58" height="34" fill="#1e3550" fill-opacity=".55"/>'
+        '<path d="M24 52 V62 M46 52 V62 M14 62 H56" stroke-linecap="round"/></g>'
+        # freccia curva dall'originale alla copia
+        '<path d="M52 192 C52 222 70 232 86 222" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>'
+        '<path d="M82 214 L92 220 L82 228 Z" fill="#ffffff"/>'
+        '</svg>\n')
     # --- sezioni delle Preferenze ---
     I["pref-input"] = svg(
         '<g transform="rotate(-35 16 16)"><rect x="2" y="10" width="28" height="12" rx="2" fill="url(#g)" stroke="#14508f"/>'

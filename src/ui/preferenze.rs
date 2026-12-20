@@ -378,56 +378,6 @@ fn conflitti(p: &Preferenze) -> Option<String> {
 
 // ------------------------------------------------------------ sezioni
 
-/// Tendina "percorso | Altro... | Ripristina" di VirtualBox.
-fn tendina_percorso(
-    valore: &str,
-    cartella: bool,
-    predefinito: String,
-    padre: Rc<RefCell<Option<gtk::Window>>>,
-    cambiato: Rc<dyn Fn(String)>,
-) -> gtk::DropDown {
-    let d = gtk::DropDown::from_strings(&[valore, &tr("Altro..."), &tr("Ripristina")]);
-    d.set_hexpand(true);
-    let attuale = Rc::new(RefCell::new(valore.to_string()));
-    let imposta = {
-        let (d, attuale, cambiato) = (d.clone(), attuale.clone(), cambiato.clone());
-        Rc::new(move |v: String| {
-            if let Some(m) = d.model().and_downcast::<gtk::StringList>() {
-                m.splice(0, 1, &[v.as_str()]);
-            }
-            d.set_selected(0);
-            *attuale.borrow_mut() = v.clone();
-            cambiato(v);
-        })
-    };
-    d.connect_selected_notify(move |d| match d.selected() {
-        1 => {
-            d.set_selected(0);
-            let titolo = if cartella { tr("Scegli la cartella predefinita delle macchine") } else { tr("Scegli la libreria di autenticazione") };
-            let azione = if cartella { gtk::FileChooserAction::SelectFolder } else { gtk::FileChooserAction::Open };
-            let fc = gtk::FileChooserNative::new(Some(&titolo), padre.borrow().as_ref(), azione, Some(&tr("_Scegli")), Some(&tr("_Annulla")));
-            if cartella {
-                let _ = fc.set_current_folder(Some(&gtk::gio::File::for_path(attuale.borrow().as_str())));
-            }
-            let tieni = Rc::new(RefCell::new(None::<gtk::FileChooserNative>));
-            let (t2, imposta) = (tieni.clone(), imposta.clone());
-            fc.connect_response(move |fc, r| {
-                if r == gtk::ResponseType::Accept {
-                    if let Some(p) = fc.file().and_then(|f| f.path()) {
-                        imposta(p.to_string_lossy().to_string());
-                    }
-                }
-                t2.borrow_mut().take();
-            });
-            fc.show();
-            *tieni.borrow_mut() = Some(fc);
-        }
-        2 => imposta(predefinito.clone()),
-        _ => {}
-    });
-    d
-}
-
 fn generale(stato: &Stato, padre: Rc<RefCell<Option<gtk::Window>>>) -> Sezione {
     let g = griglia();
     let (cartella, libreria) = {

@@ -205,6 +205,19 @@ comprese le schede nascoste.
 - «Libreria di autenticazione VRDP»: con QEMU il desktop remoto è VNC e l'autenticazione è la password VNC della
   sezione Schermo della VM; la libreria scelta viene salvata (da collegare a VNC+SASL quando servirà).
 
+## Clona (dopo 0.3.1)
+
+- `clonazione.rs` (senza GTK, con test): `prepara` costruisce il piano (nuova VM con UUID nuovo, stato Spenta, niente
+  dati non presidiati, MAC secondo il criterio, `uuid_hardware` se si mantiene l'UUID), `esegui` lo esegue in un thread
+  e `registra` aggiorna `Bisarca.json`. Nomi dei dischi come VirtualBox: «<clone>.<ext>», poi «<clone>-disk1.<ext>»…
+- Clone completo «Stato corrente»: `qemu-img convert -p -O <formato d'origine>` (unisce le eventuali basi); «Tutto»
+  (solo se la macchina ha istantanee, gruppo nascosto altrimenti): copia del file, che tiene le istantanee interne.
+- Clone collegato = l'equivalente QEMU di quello di VirtualBox: per ogni disco si crea un differenziale QCOW2 per il
+  clone (`<clone>/Snapshots/{uuid}.qcow2`) e uno per l'origine (`<origine>/Snapshots/{uuid}.qcow2`), entrambi con
+  la stessa base; la base diventa sola lettura e nel registro «Immutabile». `config::elimina_vm` considera usate
+  anche le basi (via `qemu-img info --backing-chain`) e cancella una base «Immutabile» solo quando non serve più.
+- `Vm.uuid_hardware` (vuoto = uguale a `uuid`): è quello passato a QEMU con `-uuid`.
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 RedRider21
 //! Interfaccia grafica GTK4 di Bisarca VM.
 
+pub mod clona;
 pub mod dettagli;
 pub mod finestra;
 pub mod icone;

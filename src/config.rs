@@ -287,7 +287,17 @@ fn dischi_di(vm: &Vm) -> Vec<PathBuf> {
 /// cancellare.
 pub fn elimina_vm(glob: &mut Globale, percorso: &Path, vm: &Vm) -> Vec<(PathBuf, String)> {
     rimuovi_dall_elenco(glob, &vm.uuid);
-    let usati_da_altre: Vec<PathBuf> = glob.carica_macchine().iter().flat_map(|(_, v)| dischi_di(v)).collect();
+    // anche le basi dei dischi differenziali (cloni collegati) sono «usate»
+    let usati_da_altre: Vec<PathBuf> = glob
+        .carica_macchine()
+        .iter()
+        .flat_map(|(_, v)| dischi_di(v))
+        .flat_map(|d| {
+            let mut c = crate::supporti::catena(&d);
+            c.insert(0, d);
+            c
+        })
+        .collect();
     let mut errori = Vec::new();
     let mut cancella = |f: &Path| {
         let r = if f.is_dir() { fs::remove_dir_all(f) } else { fs::remove_file(f) };
@@ -301,9 +311,19 @@ pub fn elimina_vm(glob: &mut Globale, percorso: &Path, vm: &Vm) -> Vec<(PathBuf,
         if usati_da_altre.contains(&d) {
             continue;
         }
+        // basi create da un clone collegato che nessuno usa più
+        let basi: Vec<PathBuf> = crate::supporti::catena(&d)
+            .into_iter()
+            .filter(|b| !usati_da_altre.contains(b) && glob.supporto(&b.to_string_lossy()).map(|s| s.tipo == "Immutabile").unwrap_or(false))
+            .collect();
         cancella(&d);
         glob.supporti.retain(|s| s.percorso != d);
+        for b in basi {
+            cancella(&b);
+            glob.supporti.retain(|s| s.percorso != b);
+        }
     }
+    let _ = fs::remove_dir(percorso.parent().unwrap_or(Path::new(".")).join(&vm.cartella_istantanee));
     let dir = percorso.parent().unwrap_or(Path::new(".")).to_path_buf();
     for f in [
         crate::esecuzione::file_stato(percorso),

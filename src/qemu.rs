@@ -177,8 +177,8 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     // ---------------- Generale ----------------
     arg(&["-nodefaults", "-no-user-config"]);
     arg(&["-name", &format!("{},process=bisarca-vm", esc(&vm.nome))]);
-    if uuid_valido(&vm.uuid) {
-        arg(&["-uuid", &vm.uuid]);
+    if uuid_valido(vm.uuid_hw()) {
+        arg(&["-uuid", vm.uuid_hw()]);
     }
 
     // ---------------- Sistema: acceleratore e processore ----------------
