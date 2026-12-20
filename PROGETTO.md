@@ -327,7 +327,32 @@ Provato il 20/12/2026: senza cartelle lo stato si salva e riprende (file in RAM 
 montato nell'ospite QEMU rifiuta («Migration is disabled when VirtFS export path ... is mounted»): Bisarca
 riprende la macchina, smonta le cartelle 9p con l'agente ospite (guest-exec + guest-exec-status) e ritenta;
 senza agente spiega cosa fare. Provato con l'agente: stato salvato con 2 cartelle montate, alla ripresa memoria intatta e cartelle rimontate (il «montatore» aspetta il socket dell'agente invece di arrendersi se QEMU non l'ha ancora creato). Con virtiofs (ospiti Windows) QEMU 7.0 rifiuta sempre (vhost-user-fs non
-migrabile): messaggio chiaro, la macchina continua.
+migrabile): messaggio chiaro, la macchina continua. Con il motore incluso (QEMU 11.2 + virtiofsd 1.15, che
+trasferiscono lo stato di virtiofsd con VHOST_USER_PROTOCOL_F_DEVICE_STATE) funziona: provato il 20/12/2026 con
+Alpine dichiarata Windows 10, stato da 154 MB, alla ripresa memoria intatta, cartella virtiofs ancora montata,
+file creato sull'host durante il salvataggio visibile, scrittura dall'ospite.
+
+## Motore incluso nel pacchetto (0.5.0)
+
+`strumenti/costruisci-motore.sh` → `target/terzi/motore/` (bin, lib, share/qemu, share/OVMF, licenze,
+VERSIONI.txt), copiato nello zip come `motore/`. Componenti: QEMU 11.2.0 (solo x86_64-softmmu, KVM, GTK, SDL,
+slirp, libusb, usbredir, Linux AIO, io_uring, PulseAudio, ALSA, virtfs, vhost-user, seccomp, cap-ng, zstd, NUMA,
+OpenGL, TPM; niente debug né documentazione), swtpm 0.10.2 + libtpms 0.10.3, virtiofsd 1.15.0, OVMF edk2
+2026.11 dai pacchetti Debian (CODE/VARS 4M, secboot, VARS.ms). Download controllati con SHA-256 (e firma GPG di
+QEMU, chiave CEACC9E1…F108B584 di Michael Roth). QEMU 11 vuole Python ≥ 3.12 per compilare: si usa
+python-build-standalone 3.12.16 solo durante la compilazione. PipeWire nativo escluso (serve ≥ 0.3.60, Ubuntu
+22.04 ha 0.3.48): audio via PulseAudio. Librerie: si copiano solo le dipendenze dirette (NEEDED) non presenti
+su ogni desktop; restano del sistema glibc, GLib/GTK3, X11/Wayland, GL/gbm/drm, ALSA/PulseAudio, udev, PAM,
+ncurses. rpath `$ORIGIN/../lib` con patchelf. Provato su Debian 12 e 13 pulite (container): mancano solo
+librerie del desktop. `src/motore.rs`: cartella del motore ($BISARCA_MOTORE, `motore/` accanto
+all'eseguibile, `../terzi/motore` in sviluppo); `programma()` per qemu-system-x86_64, qemu-img, qemu-io, swtpm;
+OVMF e virtiofsd cercati prima lì.
+
+Prestazioni dei dischi (misurate il 20/12/2026 con `qemu-img bench`, qcow2 da 1 GiB su NVMe, 2 giri):
+io_uring batte threads del 25-30% in scrittura 4K casuale e del 25-35% in scrittura sequenziale 1M, e del 25%
+in lettura con cache writeback; native (Linux AIO) più lento di threads. Bisarca aggiunge `aio=io_uring` ai
+dischi quando `motore::io_uring()` (una prova con qemu-img all'avvio: alcune distribuzioni lo spengono con
+kernel.io_uring_disabled) lo conferma; i lettori ottici restano come prima.
 
 ## Cartelle condivise
 
@@ -338,8 +363,8 @@ Agent risponde, esegue con guest-exec uno script idempotente (`esecuzione::scrip
 `/media/sf_NOME` come VirtualBox. Provato (20/12/2026) con Alpine 3.25 + qemu-guest-agent: montaggio, scrittura
 verso il computer, sola lettura rifiutata, rimontaggio dopo umount. Windows non ha 9p: virtiofs. Il virtiofsd in C
 di QEMU 7.0 richiede root (provato: «setgroups() failed»); si usa quello in Rust (1.15.0, compilato da
-`strumenti/prendi-virtiofsd.sh`, nel pacchetto accanto a `bisarca`, licenze in `licenze/virtiofsd/`). Bisarca
-lo cerca accanto all'eseguibile, nel PATH, in /usr/libexec e /usr/lib/qemu, e lo riconosce dall'opzione
+`strumenti/prendi-virtiofsd.sh`, nel pacchetto in `motore/bin/`, licenze in `motore/licenze/`). Bisarca
+lo cerca nel motore, accanto all'eseguibile, nel PATH, in /usr/libexec e /usr/lib/qemu, e lo riconosce dall'opzione
 `--shared-dir`; uno per cartella (`--sandbox=none --cache=auto [--readonly]`), avviato prima di QEMU e chiuso
 con la sessione. QEMU: `-object memory-backend-memfd,share=on` + `-machine memory-backend=mem`,
 `-chardev socket` + `vhost-user-fs-pci,tag=NOME`. Solo per ospiti Windows (i Linux restano su 9p con il
@@ -369,7 +394,7 @@ riprende la macchina e spiega il limite.
 - Esporta .ova/.ovf standard, reimportabili in VirtualBox/VMware.
 
 ## Ambiente di sviluppo
-- Rust 1.98.1, GTK 4.6.9 (`libgtk-4-dev`), QEMU 7.0, quickemu/quickget in /usr/local/bin.
+- Rust 1.98.1, GTK 4.6.9 (`libgtk-4-dev`), QEMU 7.0 di sistema (usato solo se manca il motore), quickemu/quickget in /usr/local/bin.
 - VirtualBox 7.2.24 installato come riferimento (copia di sicurezza della 6.1: `~/VirtualBox-backup-6.1-2026-12-15`).
 - Per nuove schermate: Xephyr `:5` + VirtualBox con `VBOX_USER_HOME` isolato (MAI la configurazione reale)
   e `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`; pilotaggio XTest + AT-SPI.

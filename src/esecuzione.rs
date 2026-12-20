@@ -687,7 +687,7 @@ fn salva_stato_una_volta(sock: &Path, file: &Path) -> Result<(), String> {
         let _ = q.esegui("cont", json!({}));
         let _ = fs::remove_file(&tmp);
         if e.contains("vhost-user-fs") {
-            return Err("Con le cartelle condivise di Windows (virtiofs) questa versione di QEMU non sa salvare lo stato: la macchina continua a funzionare. Per fermarla usa «Spegnimento ACPI», oppure togli le cartelle condivise.".into());
+            return Err("Con le cartelle condivise di Windows (virtiofs) il QEMU in uso non sa salvare lo stato (serve QEMU 8.2 o successivo con virtiofsd 1.10 o successivo, come quelli inclusi nel pacchetto di Bisarca): la macchina continua a funzionare. Per fermarla usa «Spegnimento ACPI», oppure togli le cartelle condivise.".into());
         }
         return Err(e);
     }

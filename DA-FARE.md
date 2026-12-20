@@ -27,12 +27,14 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 
 ## 3b. Pacchetto completo, ultime versioni (richiesto il 20/12/2026)
 Obiettivo: lo zip su GitHub contiene tutto, chi lo scarica non deve installare altro; componenti all'ultima versione stabile, compilati per la massima velocità.
-- [ ] Elenco dei componenti con versioni e dimensioni esatte dei download → ok dell'utente prima di scaricare
-- [ ] Linux: QEMU 11.2 (KVM, virtiofs, usb-host, audio PipeWire/PulseAudio, GTK/SDL), qemu-img, swtpm + libtpms, OVMF con Secure Boot, virtiofsd 1.15, librerie incluse; compilati su una base vecchia perché girino su tutte le distribuzioni recenti
-- [ ] Bisarca usa i componenti del pacchetto (poi quelli di sistema); rileva la versione di QEMU e abilita ciò che le versioni nuove permettono (es. «Salva lo stato» con virtiofs da QEMU 8.2)
-- [ ] Prestazioni: KVM, CPU host, virtio dove l'ospite lo supporta, cache e I/O dei dischi (io_uring/aio), memoria e hugepages dove possibile — misurate, non a tentativi
+- [x] Elenco dei componenti con versioni e dimensioni esatte dei download → ok dell'utente prima di scaricare (20/12)
+- [x] Linux: QEMU 11.2.0 (KVM, virtiofs, usb-host, usbredir, io_uring, audio PulseAudio/ALSA, GTK/SDL), qemu-img, qemu-io, swtpm 0.10.2 + libtpms 0.10.3, OVMF edk2 2026.11 con Secure Boot, virtiofsd 1.15.0, librerie non comuni incluse (rpath relativo); compilati su Ubuntu 22.04 (base minima di Bisarca) — `strumenti/costruisci-motore.sh`; zip 0.5.0 da 21 MB. PipeWire nativo escluso: QEMU 11 vuole PipeWire ≥ 0.3.60, Ubuntu 22.04 ha 0.3.48 (l'audio passa da PulseAudio, che PipeWire offre comunque)
+- [x] Bisarca usa i componenti del pacchetto (poi quelli di sistema) — `src/motore.rs`; «Salva lo stato» con virtiofs provato con QEMU 11.2 + virtiofsd 1.15 (memoria intatta, cartella ancora montata e scrivibile); con un QEMU di sistema vecchio resta il messaggio chiaro
+- [x] Prestazioni dei dischi misurate con `qemu-img bench` (2 giri): io_uring scritture 4K +25-30% e 1M +25-35%, letture con cache +25% rispetto ad aio=threads; native più lento → `aio=io_uring` se il sistema lo permette (prova al primo avvio)
+- [ ] Prestazioni: CPU host già usata (`-cpu host`); da valutare hugepages e iothread per i dischi virtio (misurare)
 - [ ] Windows: QEMU 11.2 per Windows (WHPX), swtpm, OVMF, nello stesso zip/installatore (si collega alla tappa 3)
-- [ ] Prova completa del pacchetto su un sistema pulito (senza QEMU installato)
+- [x] Prova del pacchetto: su Debian 12 e 13 pulite (container) mancano solo librerie di qualunque desktop (GTK3, X11, audio); dallo zip scompattato Alpine parte col QEMU incluso
+- [ ] Prova su una distribuzione desktop pulita diversa da Mint (es. Fedora o Debian in una VM)
 
 ## 4. Sistema e schermo
 - [ ] Limite di esecuzione della CPU (cgroup)

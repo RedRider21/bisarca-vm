@@ -20,18 +20,24 @@ VirtualBox è un marchio registrato di Oracle.
 **Guida:** https://redrider21.github.io/bisarca-vm/guida.html (anche nello zip, si apre con Aiuto → Contenuto o F1)
 
 Versione portatile per Linux x86_64 (non serve installarla):
-[bisarca-vm-0.4.2-linux-x86_64.zip](https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.2/bisarca-vm-0.4.2-linux-x86_64.zip)
-([SHA256SUMS](https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.2/SHA256SUMS), tutte le versioni in
+[bisarca-vm-0.5.0-linux-x86_64.zip](https://github.com/RedRider21/bisarca-vm/releases/download/v0.5.0/bisarca-vm-0.5.0-linux-x86_64.zip)
+([SHA256SUMS](https://github.com/RedRider21/bisarca-vm/releases/download/v0.5.0/SHA256SUMS), tutte le versioni in
 [Releases](https://github.com/RedRider21/bisarca-vm/releases)).
 
 1. Scompatta lo zip dove vuoi.
-2. Installa QEMU dal sistema: `sudo apt install qemu-system-x86 qemu-utils swtpm ovmf` (Debian, Ubuntu, Mint),
-   `sudo dnf install qemu-kvm qemu-img swtpm edk2-ovmf` (Fedora), `sudo pacman -S qemu-desktop swtpm edk2-ovmf` (Arch).
-3. Avvia `./bisarca`, oppure `./installa.sh` per controllare i componenti e aggiungere «Bisarca VM» al menu (senza sudo).
+2. Avvia `./bisarca`, oppure `./installa.sh` per controllare l'accelerazione KVM e aggiungere «Bisarca VM» al menu (senza sudo).
+
+**Non serve installare altro**: lo zip (21 MB) contiene nella cartella `motore/` QEMU 11.2.0, swtpm 0.10.2 con
+libtpms 0.10.3 (TPM 2.0 per Windows 11), virtiofsd 1.15.0 (cartelle condivise di Windows), il firmware UEFI
+edk2 2026.11 con Secure Boot e le librerie meno diffuse che servono, con le loro licenze. Se `motore/` manca,
+Bisarca usa il QEMU installato nel sistema. I dischi usano io_uring quando il sistema lo permette (misurato:
+scritture più veloci del 20-35% rispetto al modo classico).
 
 Requisiti: GTK 4.6 e glibc 2.35 o successive (Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 e successive).
 La versione per Windows arriverà con la tappa 3, con un installatore che comprende QEMU.
-Il pacchetto si crea con `strumenti/crea-pacchetto.sh` (in `dist/`).
+Il pacchetto si crea con `strumenti/crea-pacchetto.sh` (in `dist/`); il motore con
+`strumenti/costruisci-motore.sh` (download controllati con SHA-256 e firma GPG di QEMU, compilazione su Ubuntu 22.04
+o derivate perché giri su quella base e sulle successive).
 
 ## Schermate
 
@@ -56,7 +62,7 @@ aggiorna da sola a ogni modifica.
 
 ## Stato
 
-Versione **0.4.2**, in sviluppo (tappa 1 di 4).
+Versione **0.5.0**, in sviluppo (tappa 1 di 4).
 
 | Funzione | Stato |
 |---|---|
