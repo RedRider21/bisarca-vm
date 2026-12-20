@@ -74,6 +74,8 @@ comprese le schede nascoste.
   sezioni come VirtualBox (visibile al passaggio del mouse, «⌵» aperta / «‹» chiusa), sezioni chiuse in
   `Bisarca.json` (`dettagli_chiusi`). Il riquadro è un popover con barra del titolo disegnata: GTK 4 non
   permette di posizionare una finestra vera sopra il valore.
+- Menu col tasto destro: GTK 4.6 misura il PopoverMenu prima dello stile (352 px) e non lo ingrandisce
+  dopo (380 px): appena aperto si rimisura e si fa `present()` (`finestra.rs`).
 - `src/config.rs` `Bisarca.json` (VM registrate, supporti, cartella macchine) + file `.bvm` JSON per VM;
   `BISARCA_USER_HOME` per una configurazione isolata; scrittura atomica
 - `src/ui/` finestra principale (`finestra.rs`), barra menu dinamica per strumento (`menu.rs`),

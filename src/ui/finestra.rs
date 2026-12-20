@@ -534,19 +534,24 @@ pub fn costruisci(app: &gtk::Application) {
             pop.set_has_arrow(false);
             pop.set_halign(gtk::Align::Start);
             pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(rx as i32, ry as i32, 1, 1)));
-            // GTK lo apre qualche pixel più corto del contenuto e nasconde
-            // l'ultima voce dietro lo scorrimento: si toglie lo scorrimento
-            fn tutto_alto(w: &gtk::Widget) {
-                if let Some(s) = w.downcast_ref::<gtk::ScrolledWindow>() {
-                    s.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Never);
-                }
-                let mut c = w.first_child();
-                while let Some(f) = c {
-                    tutto_alto(&f);
-                    c = f.next_sibling();
-                }
+            // GTK 4.6 misura il menu prima di applicargli lo stile (352 pixel) e,
+            // una volta aperto, non ingrandisce la finestrella quando le voci ne
+            // occupano 380: l'ultima finirebbe sotto lo scorrimento. Appena aperto
+            // si misura di nuovo e si ridimensiona.
+            {
+                let p = pop.clone();
+                pop.connect_map(move |_| {
+                    let p = p.clone();
+                    glib::idle_add_local_once(move || {
+                        let Some(c) = p.child() else { return };
+                        let (_, alto, _, _) = c.measure(gtk::Orientation::Vertical, -1);
+                        if c.height() > 0 && c.height() < alto {
+                            p.set_size_request(-1, p.height() + alto - c.height());
+                            p.present();
+                        }
+                    });
+                });
             }
-            tutto_alto(pop.upcast_ref());
             pop.connect_closed(|p| {
                 let p = p.clone();
                 // si stacca dopo che l'azione scelta è partita
