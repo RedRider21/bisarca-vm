@@ -1,0 +1,42 @@
+Bisarca VM @VERSIONE@ — Linux x86_64 (versione portatile)
+==========================================================
+
+Gestore di macchine virtuali con l'interfaccia di VirtualBox 7.2 e QEMU come motore.
+Licenza GPL-3.0-or-later. Codice: https://github.com/RedRider21/bisarca-vm
+
+AVVIO
+  1. Scompatta lo zip dove vuoi (es. nella tua cartella personale).
+  2. Installa QEMU dal tuo sistema, se non c'è già:
+       Debian, Ubuntu, Mint:  sudo apt install qemu-system-x86 qemu-utils swtpm ovmf
+       Fedora:                sudo dnf install qemu-kvm qemu-img swtpm edk2-ovmf
+       Arch:                  sudo pacman -S qemu-desktop swtpm edk2-ovmf
+  3. Avvia ./bisarca   — oppure ./installa.sh per controllare i componenti e
+     aggiungere «Bisarca VM» al menu delle applicazioni (senza sudo).
+
+REQUISITI
+  - Linux a 64 bit (x86_64) con GTK 4.6 o successivo e glibc 2.35 o successiva:
+    Ubuntu 22.04 e successive, Linux Mint 21 e successive, Debian 12 e successive,
+    Fedora 36 e successive, Arch.
+  - Per le macchine veloci: KVM (/dev/kvm accessibile, gruppo «kvm»).
+
+DATI
+  - Configurazione: ~/.config/BisarcaVM (oppure la cartella in $BISARCA_USER_HOME).
+  - Macchine: ~/Bisarca VMs (si cambia in File → Preferenze).
+  - VirtualBox e le sue macchine non vengono toccati.
+
+RIMUOVERE
+  ./installa.sh --rimuovi   toglie la voce dal menu; poi si cancella la cartella.
+
+STATO
+  Versione in sviluppo (tappa 1 di 4): gestore, Impostazioni, Nuova macchina,
+  installazione non presidiata, avvio con QEMU, Clona, Preferenze.
+  La versione per Windows arriverà con la tappa 3 (installatore con QEMU incluso).
+
+---------------------------------------------------------------------------
+Bisarca VM @VERSIONE@ — Linux x86_64 (portable)
+
+Virtual machine manager with the VirtualBox 7.2 interface and QEMU as engine.
+Unzip, install QEMU from your distribution (commands above), run ./bisarca or
+./installa.sh to add it to the applications menu. Needs GTK >= 4.6 and
+glibc >= 2.35 (Ubuntu 22.04+, Mint 21+, Debian 12+, Fedora 36+). The interface
+is in Italian for now; translations are planned.

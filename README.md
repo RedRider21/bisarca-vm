@@ -12,6 +12,24 @@ dell'hypervisor di Oracle, lavora **QEMU** (con KVM su Linux e WHPX su Windows).
 Bisarca VM è un progetto indipendente: non è affiliato a Oracle né a VirtualBox.
 VirtualBox è un marchio registrato di Oracle.
 
+## Scarica
+
+**Sito:** https://redrider21.github.io/bisarca-vm/ (italiano e inglese)
+
+Versione portatile per Linux x86_64 (non serve installarla):
+[bisarca-vm-0.4.0-linux-x86_64.zip](https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.0/bisarca-vm-0.4.0-linux-x86_64.zip)
+([SHA256SUMS](https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.0/SHA256SUMS), tutte le versioni in
+[Releases](https://github.com/RedRider21/bisarca-vm/releases)).
+
+1. Scompatta lo zip dove vuoi.
+2. Installa QEMU dal sistema: `sudo apt install qemu-system-x86 qemu-utils swtpm ovmf` (Debian, Ubuntu, Mint),
+   `sudo dnf install qemu-kvm qemu-img swtpm edk2-ovmf` (Fedora), `sudo pacman -S qemu-desktop swtpm edk2-ovmf` (Arch).
+3. Avvia `./bisarca`, oppure `./installa.sh` per controllare i componenti e aggiungere «Bisarca VM» al menu (senza sudo).
+
+Requisiti: GTK 4.6 e glibc 2.35 o successive (Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 e successive).
+La versione per Windows arriverà con la tappa 3, con un installatore che comprende QEMU.
+Il pacchetto si crea con `strumenti/crea-pacchetto.sh` (in `dist/`).
+
 ## Schermate
 
 | Gestore | Menu col tasto destro |
@@ -19,8 +37,8 @@ VirtualBox è un marchio registrato di Oracle.
 | ![Finestra principale](docs/schermate/gestore.png) | ![Menu della macchina](docs/schermate/menu-tasto-destro.png) |
 | **Nuova macchina virtuale** | **Impostazioni** |
 | ![Procedura Nuova macchina virtuale](docs/schermate/nuova-macchina.png) | ![Finestra Impostazioni](docs/schermate/impostazioni.png) |
-| **Preferenze** | |
-| ![Finestra Preferenze](docs/schermate/preferenze.png) | |
+| **Preferenze** | **Clona** |
+| ![Finestra Preferenze](docs/schermate/preferenze.png) | ![Clona macchina virtuale](docs/schermate/clona.png) |
 
 Schermate prese con macchine di prova.
 
@@ -33,7 +51,7 @@ aggiorna da sola a ogni modifica.
 
 ## Stato
 
-Versione **0.3.1**, in sviluppo (tappa 1 di 4).
+Versione **0.4.0**, in sviluppo (tappa 1 di 4).
 
 | Funzione | Stato |
 |---|---|

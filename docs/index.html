@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 RedRider21 -->
+<html lang="it" data-lingua="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bisarca VM — l'interfaccia di VirtualBox, il motore di QEMU</title>
+<meta name="description" content="Bisarca VM: gestore di macchine virtuali open source con l'interfaccia di VirtualBox 7.2 e QEMU come motore. Rust + GTK4, GPL-3.0.">
+<link rel="icon" href="bisarca.svg" type="image/svg+xml">
+<script>
+  // tema e lingua prima del disegno, per non vedere lampi
+  (function () {
+    var t = localStorage.getItem("bisarca-tema");
+    if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "scuro" : "chiaro";
+    document.documentElement.dataset.tema = t;
+    var l = localStorage.getItem("bisarca-lingua");
+    if (!l) l = (navigator.language || "it").slice(0, 2) === "it" ? "it" : "en";
+    document.documentElement.dataset.lingua = l;
+    document.documentElement.lang = l;
+  })();
+</script>
+<style>
+  :root {
+    --sfondo: #f7f8fa; --carta: #ffffff; --testo: #1d2330; --tenue: #5b6475;
+    --bordo: #dde2ea; --accento: #2b7de0; --accento-2: #1f5fbf; --verde: #3f9c35;
+    --ombra: 0 6px 24px rgba(20, 40, 80, .08); --codice: #eef2f7;
+  }
+  [data-tema="scuro"] {
+    --sfondo: #12151b; --carta: #1b2029; --testo: #e6e9ef; --tenue: #9aa3b2;
+    --bordo: #2c3340; --accento: #5aa9ee; --accento-2: #8cc4ff; --verde: #6fcf62;
+    --ombra: 0 6px 24px rgba(0, 0, 0, .35); --codice: #232a35;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Ubuntu, Cantarell, sans-serif;
+         background: var(--sfondo); color: var(--testo); transition: background .2s, color .2s; }
+  [data-lingua="it"] [lang="en"], [data-lingua="en"] [lang="it"] { display: none !important; }
+  a { color: var(--accento); }
+  a:hover { color: var(--accento-2); }
+  .larga { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+
+  header.barra { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--carta) 88%, transparent);
+                 backdrop-filter: blur(8px); border-bottom: 1px solid var(--bordo); }
+  header.barra .larga { display: flex; align-items: center; gap: 18px; height: 60px; }
+  .marchio { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--testo); text-decoration: none; }
+  .marchio img { width: 32px; height: 32px; }
+  nav { display: flex; gap: 16px; margin-left: auto; flex-wrap: wrap; }
+  nav a { color: var(--tenue); text-decoration: none; font-size: 15px; }
+  nav a:hover { color: var(--accento); }
+  .comandi { display: flex; gap: 8px; }
+  .comandi button { border: 1px solid var(--bordo); background: var(--carta); color: var(--testo); border-radius: 8px;
+                    height: 34px; min-width: 40px; padding: 0 10px; cursor: pointer; font: inherit; font-size: 14px; }
+  .comandi button:hover { border-color: var(--accento); }
+
+  .apertura { padding: 64px 0 40px; text-align: center; }
+  .apertura img.logo { width: 96px; height: 96px; }
+  .apertura h1 { font-size: clamp(32px, 5vw, 50px); margin: 14px 0 6px; letter-spacing: -.5px; }
+  .apertura p.sotto { font-size: 20px; color: var(--tenue); margin: 0 auto 26px; max-width: 760px; }
+  .pulsanti { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .pulsante { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 10px; text-decoration: none;
+              font-weight: 600; border: 1px solid var(--bordo); background: var(--carta); color: var(--testo); }
+  .pulsante.primo { background: var(--accento); border-color: var(--accento); color: #fff; }
+  .pulsante.primo:hover { filter: brightness(1.08); color: #fff; }
+  .nota { font-size: 14px; color: var(--tenue); margin-top: 12px; }
+
+  section { padding: 46px 0; }
+  section h2 { font-size: 30px; margin: 0 0 18px; }
+  .griglia { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+  .scheda { background: var(--carta); border: 1px solid var(--bordo); border-radius: 12px; padding: 18px; box-shadow: var(--ombra); }
+  .scheda h3 { margin: 0 0 6px; font-size: 18px; }
+  .scheda p { margin: 0; color: var(--tenue); font-size: 15px; }
+
+  .galleria { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+  figure { margin: 0; background: var(--carta); border: 1px solid var(--bordo); border-radius: 12px; overflow: hidden; box-shadow: var(--ombra); }
+  figure img { width: 100%; display: block; cursor: zoom-in; }
+  figcaption { padding: 10px 14px; font-size: 14px; color: var(--tenue); }
+
+  table { width: 100%; border-collapse: collapse; background: var(--carta); border: 1px solid var(--bordo); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--bordo); vertical-align: top; font-size: 15px; }
+  th { background: color-mix(in srgb, var(--accento) 10%, var(--carta)); }
+  tr:last-child td { border-bottom: 0; }
+  .si { color: var(--verde); font-weight: 600; white-space: nowrap; }
+  .poi { color: var(--tenue); white-space: nowrap; }
+
+  pre { background: var(--codice); border: 1px solid var(--bordo); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 14px; }
+  code { font-family: ui-monospace, "DejaVu Sans Mono", monospace; }
+  ol.passi li { margin-bottom: 10px; }
+
+  footer { border-top: 1px solid var(--bordo); padding: 28px 0 60px; color: var(--tenue); font-size: 14px; }
+
+  #su { position: fixed; right: 22px; bottom: 22px; width: 46px; height: 46px; border-radius: 50%; border: 0;
+        background: var(--accento); color: #fff; font-size: 22px; cursor: pointer; box-shadow: var(--ombra);
+        opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity .2s, transform .2s; }
+  #su.visibile { opacity: 1; transform: none; pointer-events: auto; }
+  #su:hover { filter: brightness(1.1); }
+
+  #lente { position: fixed; inset: 0; background: rgba(0,0,0,.82); display: none; align-items: center; justify-content: center; z-index: 20; cursor: zoom-out; }
+  #lente.aperta { display: flex; }
+  #lente img { max-width: 94vw; max-height: 92vh; border-radius: 8px; }
+
+  @media (max-width: 760px) { nav { display: none; } }
+</style>
+</head>
+<body>
+
+<header class="barra">
+  <div class="larga">
+    <a class="marchio" href="#"><img src="bisarca.svg" alt="">Bisarca VM</a>
+    <nav>
+      <a href="#funzioni"><span lang="it">Funzioni</span><span lang="en">Features</span></a>
+      <a href="#schermate"><span lang="it">Schermate</span><span lang="en">Screenshots</span></a>
+      <a href="#scarica"><span lang="it">Scarica</span><span lang="en">Download</span></a>
+      <a href="#stato"><span lang="it">Stato</span><span lang="en">Status</span></a>
+      <a href="https://github.com/RedRider21/bisarca-vm">GitHub</a>
+    </nav>
+    <div class="comandi">
+      <button id="lingua" title="Lingua / Language"><span lang="it">EN</span><span lang="en">IT</span></button>
+      <button id="tema" title="Tema chiaro / scuro — Light / dark theme">◐</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="apertura larga">
+    <img class="logo" src="bisarca.svg" alt="Bisarca VM">
+    <h1>Bisarca VM</h1>
+    <p class="sotto" lang="it">Le macchine virtuali con l'interfaccia che conosci già: finestre, impostazioni e procedure di VirtualBox 7.2, con QEMU come motore. Open source.</p>
+    <p class="sotto" lang="en">Virtual machines with the interface you already know: the windows, settings and wizards of VirtualBox 7.2, with QEMU as the engine. Open source.</p>
+    <div class="pulsanti">
+      <a class="pulsante primo" href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.0/bisarca-vm-0.4.0-linux-x86_64.zip">⬇ <span lang="it">Scarica per Linux (zip, 1 MB)</span><span lang="en">Download for Linux (zip, 1 MB)</span></a>
+      <a class="pulsante" href="https://github.com/RedRider21/bisarca-vm">★ <span lang="it">Codice sorgente</span><span lang="en">Source code</span></a>
+    </div>
+    <p class="nota" lang="it">Versione 0.4.0 in sviluppo · Linux x86_64 · licenza GPL-3.0-or-later</p>
+    <p class="nota" lang="en">Version 0.4.0, in development · Linux x86_64 · GPL-3.0-or-later license</p>
+  </div>
+
+  <section id="funzioni">
+    <div class="larga">
+      <h2><span lang="it">Funzioni</span><span lang="en">Features</span></h2>
+      <div class="griglia">
+        <div class="scheda">
+          <h3 lang="it">Stessa interfaccia</h3><h3 lang="en">Same interface</h3>
+          <p lang="it">Gestore, Dettagli modificabili con un clic, menu, scorciatoie, Impostazioni Base/Esperto con le stesse sezioni: chi viene da VirtualBox si ritrova subito.</p>
+          <p lang="en">Manager, click-to-edit Details, menus, shortcuts, Basic/Expert Settings with the same sections: VirtualBox users feel at home right away.</p>
+        </div>
+        <div class="scheda">
+          <h3 lang="it">Motore QEMU</h3><h3 lang="en">QEMU engine</h3>
+          <p lang="it">Le macchine girano con QEMU e KVM: UEFI con Secure Boot, TPM 2.0, VirtIO, salvataggio dello stato, dischi QCOW2, VDI, VMDK, VHD e RAW.</p>
+          <p lang="en">Machines run on QEMU and KVM: UEFI with Secure Boot, TPM 2.0, VirtIO, saved state, QCOW2, VDI, VMDK, VHD and RAW disks.</p>
+        </div>
+        <div class="scheda">
+          <h3 lang="it">Installazione non presidiata</h3><h3 lang="en">Unattended install</h3>
+          <p lang="it">Ubuntu, Debian, Fedora / Red Hat e Windows si installano da soli: utente, password, nome host ed edizione si scelgono nella procedura «Nuova».</p>
+          <p lang="en">Ubuntu, Debian, Fedora / Red Hat and Windows install themselves: user, password, host name and edition are chosen in the «New» wizard.</p>
+        </div>
+        <div class="scheda">
+          <h3 lang="it">228 tipi di sistema</h3><h3 lang="en">228 OS types</h3>
+          <p lang="it">Tutti i tipi di VirtualBox 7.2, a 32 e 64 bit, con gli stessi valori consigliati e il riconoscimento automatico dal nome e dalla ISO.</p>
+          <p lang="en">Every VirtualBox 7.2 type, 32 and 64 bit, with the same recommended values and automatic detection from the name and the ISO.</p>
+        </div>
+        <div class="scheda">
+          <h3 lang="it">Clona</h3><h3 lang="en">Clone</h3>
+          <p lang="it">Clone completo o collegato (dischi differenziali), criterio degli indirizzi MAC, nomi dei dischi e UUID hardware, come nell'originale.</p>
+          <p lang="en">Full or linked clone (differencing disks), MAC address policy, disk names and hardware UUID, just like the original.</p>
+        </div>
+        <div class="scheda">
+          <h3 lang="it">Preferenze</h3><h3 lang="en">Preferences</h3>
+          <p lang="it">Cartella delle macchine, tutte le scorciatoie modificabili, tasto Host, dimensione dei caratteri, aggiornamenti e proxy.</p>
+          <p lang="en">Machine folder, fully editable shortcuts, Host key, font scaling, updates and proxy.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="schermate">
+    <div class="larga">
+      <h2><span lang="it">Schermate</span><span lang="en">Screenshots</span></h2>
+      <div class="galleria">
+        <figure><img src="schermate/gestore.png" alt="Gestore" loading="lazy"><figcaption><span lang="it">Il gestore con la scheda Dettagli</span><span lang="en">The manager with the Details tab</span></figcaption></figure>
+        <figure><img src="schermate/menu-tasto-destro.png" alt="Menu" loading="lazy"><figcaption><span lang="it">Il menu col tasto destro su una macchina</span><span lang="en">Right-click menu on a machine</span></figcaption></figure>
+        <figure><img src="schermate/nuova-macchina.png" alt="Nuova" loading="lazy"><figcaption><span lang="it">La procedura «Nuova macchina virtuale»</span><span lang="en">The «New virtual machine» wizard</span></figcaption></figure>
+        <figure><img src="schermate/impostazioni.png" alt="Impostazioni" loading="lazy"><figcaption><span lang="it">Impostazioni, modalità Esperto</span><span lang="en">Settings, Expert mode</span></figcaption></figure>
+        <figure><img src="schermate/clona.png" alt="Clona" loading="lazy"><figcaption><span lang="it">Clona macchina virtuale</span><span lang="en">Clone virtual machine</span></figcaption></figure>
+        <figure><img src="schermate/preferenze.png" alt="Preferenze" loading="lazy"><figcaption><span lang="it">Preferenze, con le scorciatoie</span><span lang="en">Preferences, with the shortcuts</span></figcaption></figure>
+      </div>
+      <p class="nota" lang="it">Schermate prese con macchine di prova. L'interfaccia per ora è in italiano; le traduzioni sono previste.</p>
+      <p class="nota" lang="en">Screenshots taken with test machines. The interface is in Italian for now; translations are planned.</p>
+    </div>
+  </section>
+
+  <section id="scarica">
+    <div class="larga">
+      <h2><span lang="it">Scarica e avvia</span><span lang="en">Download and run</span></h2>
+      <div lang="it">
+        <p>La versione per Linux è <b>portatile</b>: non serve installarla.</p>
+        <ol class="passi">
+          <li>Scarica <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.0/bisarca-vm-0.4.0-linux-x86_64.zip">bisarca-vm-0.4.0-linux-x86_64.zip</a> (con il <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.0/SHA256SUMS">codice di controllo SHA-256</a>) e scompattalo dove vuoi.</li>
+          <li>Installa QEMU dal tuo sistema, se non c'è già:
+<pre><code># Debian, Ubuntu, Mint
+sudo apt install qemu-system-x86 qemu-utils swtpm ovmf
+# Fedora
+sudo dnf install qemu-kvm qemu-img swtpm edk2-ovmf
+# Arch
+sudo pacman -S qemu-desktop swtpm edk2-ovmf</code></pre></li>
+          <li>Avvia <code>./bisarca</code>, oppure <code>./installa.sh</code> per controllare i componenti e aggiungere «Bisarca VM» al menu (senza sudo).</li>
+        </ol>
+        <p><b>Requisiti:</b> Linux a 64 bit con GTK 4.6 e glibc 2.35 o successive (Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 e successive, Arch). Per macchine veloci serve KVM.<br>
+        <b>Windows:</b> arriverà con la tappa 3, con un installatore che comprende già QEMU.<br>
+        VirtualBox e le sue macchine non vengono toccati: Bisarca VM usa la sua configurazione.</p>
+      </div>
+      <div lang="en">
+        <p>The Linux version is <b>portable</b>: no installation needed.</p>
+        <ol class="passi">
+          <li>Download <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.0/bisarca-vm-0.4.0-linux-x86_64.zip">bisarca-vm-0.4.0-linux-x86_64.zip</a> (with its <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.4.0/SHA256SUMS">SHA-256 checksum</a>) and unzip it anywhere.</li>
+          <li>Install QEMU from your distribution if it is not there yet:
+<pre><code># Debian, Ubuntu, Mint
+sudo apt install qemu-system-x86 qemu-utils swtpm ovmf
+# Fedora
+sudo dnf install qemu-kvm qemu-img swtpm edk2-ovmf
+# Arch
+sudo pacman -S qemu-desktop swtpm edk2-ovmf</code></pre></li>
+          <li>Run <code>./bisarca</code>, or <code>./installa.sh</code> to check the components and add «Bisarca VM» to the applications menu (no sudo).</li>
+        </ol>
+        <p><b>Requirements:</b> 64-bit Linux with GTK 4.6 and glibc 2.35 or newer (Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 and newer, Arch). KVM is needed for fast machines.<br>
+        <b>Windows:</b> coming with stage 3, with an installer that already includes QEMU.<br>
+        VirtualBox and its machines are left untouched: Bisarca VM uses its own configuration.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="stato">
+    <div class="larga">
+      <h2><span lang="it">A che punto siamo</span><span lang="en">Where we are</span></h2>
+      <table>
+        <tr><th><span lang="it">Tappa</span><span lang="en">Stage</span></th><th><span lang="it">Contenuto</span><span lang="en">Content</span></th><th><span lang="it">Stato</span><span lang="en">Status</span></th></tr>
+        <tr><td>1</td>
+            <td><span lang="it">Gestore, Dettagli, Impostazioni, Nuova macchina, installazione non presidiata, avvio con QEMU, Rimuovi/Apri, Clona, Preferenze</span>
+                <span lang="en">Manager, Details, Settings, New machine, unattended install, running with QEMU, Remove/Add, Clone, Preferences</span></td>
+            <td class="si"><span lang="it">in gran parte fatta</span><span lang="en">mostly done</span></td></tr>
+        <tr><td>2</td>
+            <td><span lang="it">Finestra della macchina, istantanee, gestore dei supporti e delle reti</span>
+                <span lang="en">Machine window, snapshots, media and network managers</span></td>
+            <td class="poi"><span lang="it">prossima</span><span lang="en">next</span></td></tr>
+        <tr><td>3</td>
+            <td><span lang="it">Importazione/esportazione OVA e macchine VirtualBox (.vbox), versione per Windows con QEMU incluso</span>
+                <span lang="en">OVA and VirtualBox (.vbox) import/export, Windows version with QEMU included</span></td>
+            <td class="poi"><span lang="it">in programma</span><span lang="en">planned</span></td></tr>
+        <tr><td>4</td>
+            <td><span lang="it">Traduzioni, riga di comando, rifiniture</span>
+                <span lang="en">Translations, command line, polishing</span></td>
+            <td class="poi"><span lang="it">in programma</span><span lang="en">planned</span></td></tr>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="larga">
+    <p lang="it">Bisarca VM · © 2026 RedRider21 · <a href="https://github.com/RedRider21/bisarca-vm/blob/main/LICENSE">GPL-3.0-or-later</a> · scritto in Rust con GTK4.<br>
+    VirtualBox è un marchio di Oracle; QEMU è un marchio di Fabrice Bellard. Bisarca VM è un progetto indipendente, non affiliato né approvato da Oracle o dal progetto QEMU.</p>
+    <p lang="en">Bisarca VM · © 2026 RedRider21 · <a href="https://github.com/RedRider21/bisarca-vm/blob/main/LICENSE">GPL-3.0-or-later</a> · written in Rust with GTK4.<br>
+    VirtualBox is a trademark of Oracle; QEMU is a trademark of Fabrice Bellard. Bisarca VM is an independent project, not affiliated with or endorsed by Oracle or the QEMU project.</p>
+  </div>
+</footer>
+
+<button id="su" aria-label="Torna su / Back to top" title="Torna su / Back to top">↑</button>
+<div id="lente"><img alt=""></div>
+
+<script>
+  var radice = document.documentElement;
+  document.getElementById("tema").onclick = function () {
+    var t = radice.dataset.tema === "scuro" ? "chiaro" : "scuro";
+    radice.dataset.tema = t;
+    localStorage.setItem("bisarca-tema", t);
+  };
+  document.getElementById("lingua").onclick = function () {
+    var l = radice.dataset.lingua === "it" ? "en" : "it";
+    radice.dataset.lingua = l;
+    radice.lang = l;
+    localStorage.setItem("bisarca-lingua", l);
+  };
+  var su = document.getElementById("su");
+  addEventListener("scroll", function () { su.classList.toggle("visibile", scrollY > 400); }, { passive: true });
+  su.onclick = function () { scrollTo({ top: 0, behavior: "smooth" }); };
+  var lente = document.getElementById("lente");
+  document.querySelectorAll("figure img").forEach(function (i) {
+    i.onclick = function () { lente.querySelector("img").src = i.src; lente.classList.add("aperta"); };
+  });
+  lente.onclick = function () { lente.classList.remove("aperta"); };
+  addEventListener("keydown", function (e) { if (e.key === "Escape") lente.classList.remove("aperta"); });
+</script>
+</body>
+</html>
