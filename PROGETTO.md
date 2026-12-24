@@ -354,6 +354,27 @@ in lettura con cache writeback; native (Linux AIO) più lento di threads. Bisarc
 dischi quando `motore::io_uring()` (una prova con qemu-img all'avvio: alcune distribuzioni lo spengono con
 kernel.io_uring_disabled) lo conferma; i lettori ottici restano come prima.
 
+iothread (24/12/2026, mini Linux con un programma O_DIRECT, 4 giri): con cache writeback e un accesso alla volta
+letture 4K da ~46.000 a ~81.000/s e scritture da ~34.000 a ~53.000/s; con 16 accessi insieme o senza cache nessuna
+differenza netta. Ogni controller virtio-scsi ha quindi il suo iothread (salvataggio e ripresa dello stato provati).
+Hugepages: quelle trasparenti sono già usate da QEMU (madvise), nulla da configurare.
+
+## Limite CPU, multitocco, password VNC (24/12/2026)
+
+- **Limite di esecuzione**: i cgroup non bastano (systemd 249 di Ubuntu 22.04 delega all'utente solo memory e
+  pids). QEMU ha un limitatore interno per le migrazioni: `strumenti/patch/qemu-11.2.0-limite-cpu.patch` (in C,
+  concordato con l'utente) lo rende comandabile con il comando QMP `bisarca-limite-cpu {percent}`.
+  `esecuzione::applica_limite_cpu` lo invia all'avvio; `motore::limite_cpu()` riconosce il motore modificato dalla
+  copia della patch in `licenze/modifiche-qemu/`. Misurato: 75→79%, 50→54%, 20→26%, 5→12% (il resto è il lavoro di
+  QEMU), ancora attivo dopo pausa e Salva lo stato.
+- **Multitocco**: `virtio-multitouch-pci` (QEMU ≥ 8.0) accanto alla tavoletta USB; Linux lo riconosce, Windows
+  richiede vioinput. Non provato con uno schermo a tocco vero.
+- **Password VNC**: `-object secret,file=` + `password-secret`; il file (0600) sta nella cartella di runtime, mai
+  nella riga di comando o nel registro. VNC usa al massimo 8 caratteri. Metodo «Password» senza password: la
+  macchina non parte e il messaggio dice dove scriverla.
+- Difetto di QEMU: «quit» mentre il firmware parla con il TPM a volte non chiude (7 prove su 64 con QEMU di Mint);
+  il gestore termina il processo dopo 10 s, controllando il PID (prima poteva chiudere la macchina appena riavviata).
+
 ## Cartelle condivise
 
 virtio-9p (`-fsdev local,security_model=none[,readonly=on]` + `virtio-9p-pci,mount_tag=NOME`). Montaggio

@@ -44,14 +44,14 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Ordine di avvio (floppy, ottico, disco, rete) | sì | `bootindex` sui dispositivi; per il floppy sul controller | ✅ (floppy corretto in questa versione) |
 | Chipset PIIX3 / ICH9 | sì | macchina `pc` / `q35` | ✅ entrambi |
 | TPM nessuno / 1.2 / 2.0 | sì | swtpm + `tpm-tis` / `tpm-crb` | ✅ (con 1.2 QEMU a volte non si chiude da solo: Bisarca lo termina dopo 10 s) |
-| Dispositivo di puntamento | sì | `usb-tablet` o mouse PS/2 | ✅ |
+| Dispositivo di puntamento | sì | `usb-tablet` o mouse PS/2; multitocco: anche `virtio-multitouch-pci` (in Windows serve il driver vioinput di virtio-win) | ✅ |
 | I/O APIC | sì | sempre attivo | ⚠️ non disattivabile |
 | Orologio in UTC | sì | `-rtc base=utc/localtime` | ✅ |
 | UEFI | sì | OVMF + NVRAM per macchina | ✅ |
 | Secure Boot | sì | OVMF secboot + chiavi Microsoft | ✅ |
 | Ripristina chiavi Secure Boot | sì (nuovo in 0.3.0) | ricrea la NVRAM con le chiavi predefinite | ⚙️ |
 | Processori | sì | `-smp` | ✅ |
-| Limite di esecuzione | sì | — | ⚠️ non supportato da QEMU |
+| Limite di esecuzione | sì | comando `bisarca-limite-cpu` del QEMU incluso (misurato: 50% → 54%, 20% → 26%) | ✅ (⚠️ avviso con un QEMU di sistema) |
 | PAE/NX | sì | `-cpu …,-nx` se disattivato | ⚙️ |
 | VT-x/AMD-V nidificata | sì | `-cpu host` con/senza `vmx`/`svm` | ✅ |
 | Paravirtualizzazione (Nessuna, Predefinita, Legacy, Minimale, Hyper-V, KVM) | sì | `kvm=off` / estensioni `hv_*` | ✅ tutte |
@@ -68,7 +68,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Scheda grafica: VBoxVGA, VMSVGA, VBoxSVGA | VGA standard, VMSVGA, VirtIO GPU, QXL, Cirrus, Nessuna | `VGA`, `virtio-vga` (anche per VMSVGA), `qxl-vga`, `cirrus-vga` | ✅ tutte (VBoxVGA/VBoxSVGA sono schede proprietarie di Oracle: si usano le equivalenti). VMSVGA non usa più `vmware-svga`: col driver vmwgfx dei kernel recenti lo schermo resta fermo (verificato con Fedora 45, kernel 7.3: nessun framebuffer); `virtio-vga` ha 3D e più monitor come la VMSVGA di VirtualBox |
 | Accelerazione 3D | sì | `virtio-vga-gl` + `gl=on` | ✅ su Linux con VirtIO GPU; ⚠️ con le altre schede |
 | Schermo remoto: abilita, porta | sì | `-vnc` (VNC al posto di RDP) | ✅ |
-| Metodo di autenticazione, tempo limite | sì | — | ⚠️ password VNC non ancora disponibile |
+| Metodo di autenticazione, password | sì | `password-secret` di VNC, da un file leggibile solo dall'utente | ✅ (il tempo limite non esiste in VNC) |
 | Connessioni multiple | sì | `share=force-shared` | ✅ |
 | Metodo di sicurezza (RDP, TLS, NEGOTIATE), modalità diretta | no | — | non pertinenti: sono opzioni del protocollo RDP |
 | Registrazione (file, risoluzione, frequenza, qualità, schermi, audio) | in parte (abilita, modalità, cartella) | — | ⚠️ 🔜 non ancora disponibile; le tendine di dettaglio arrivano con la funzione |
@@ -174,7 +174,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 Le voci ⚠️ hanno un avviso esplicito all'avvio: nessuna impostazione viene
 ignorata in silenzio. In ordine di utilità:
 
-1. password VNC, registrazione dello schermo;
+1. registrazione dello schermo;
 2. rete NAT condivisa, bridge e solo host senza configurazione manuale;
 3. cifratura dei dischi, virtiofs per Windows;
 4. lettore ottico dell'host e lettori ottici USB.

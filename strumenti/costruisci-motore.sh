@@ -55,6 +55,10 @@ if [ ! -x "$ST/bisarca-qemu/bin/qemu-system-x86_64" ]; then
     [ -x "$T/py312/python/bin/python3" ] || { mkdir -p "$T/py312"; tar xzf "$D/python312.tar.gz" -C "$T/py312"; }
     rm -rf "$T/qemu-$QEMU_V"
     tar xJf "$D/qemu-$QEMU_V.tar.xz" -C "$T"
+    # modifiche di Bisarca a QEMU (strumenti/patch, anche nel pacchetto)
+    for p in "$RADICE/strumenti/patch/qemu-$QEMU_V-"*.patch; do
+        patch -d "$T/qemu-$QEMU_V" -p1 < "$p"
+    done
     mkdir -p "$T/qemu-$QEMU_V/build"
     cd "$T/qemu-$QEMU_V/build"
     # solo x86_64, senza debug; tutto ciò che Bisarca usa
@@ -136,6 +140,8 @@ for f in "$M/lib/"*; do [ -L "$f" ] || patchelf --set-rpath '$ORIGIN' "$f"; done
 strip --strip-unneeded "$M/bin/"* "$M/lib/"* 2>/dev/null || true
 
 # licenze di tutto ciò che è incluso
+mkdir -p "$M/licenze/modifiche-qemu"
+cp "$RADICE/strumenti/patch/"*.patch "$M/licenze/modifiche-qemu/"
 cp "$T/qemu-$QEMU_V/COPYING" "$M/licenze/QEMU-COPYING"
 cp "$T/qemu-$QEMU_V/LICENSE" "$M/licenze/QEMU-LICENSE"
 cp "$T/libtpms-$LIBTPMS_V/LICENSE" "$M/licenze/libtpms-LICENSE"
@@ -149,7 +155,7 @@ for l in "$M/lib/"*; do
     [ -n "$p" ] && [ -f "/usr/share/doc/$p/copyright" ] && cp "/usr/share/doc/$p/copyright" "$M/licenze/$p-copyright"
 done
 cat > "$M/VERSIONI.txt" <<EOF
-QEMU $QEMU_V (qemu.org, firma GPG verificata al momento della costruzione)
+QEMU $QEMU_V (qemu.org, firma GPG verificata al momento della costruzione) con le modifiche di Bisarca in licenze/modifiche-qemu/
 libtpms $LIBTPMS_V, swtpm $SWTPM_V (github.com/stefanberger)
 virtiofsd 1.15.0 (gitlab.com/virtio-fs/virtiofsd)
 edk2/OVMF $EDK2_V (Debian)

@@ -95,18 +95,45 @@ pub fn schermo(m: &Modello) -> Sezione {
     let l1 = riga(&g, 1, "_Porta del server", &porta);
     let aut = tendina_valore(&AUTENTICAZIONE, &s.autenticazione_remota);
     let l2 = riga(&g, 2, "Metodo di au_tenticazione", &aut);
+    let pw = gtk::PasswordEntry::new();
+    pw.set_show_peek_icon(true);
+    pw.set_text(&s.password_remota);
+    // il protocollo VNC usa solo i primi 8 caratteri
+    if let Some(t) = pw.delegate().and_downcast::<gtk::Text>() {
+        t.set_max_length(8);
+    }
+    let lp = riga(&g, 3, "Pass_word (al massimo 8 caratteri)", &pw);
     let timeout = campo_testo(&s.timeout_autenticazione);
-    let l3 = riga(&g, 3, "_Timeout di autenticazione", &timeout);
-    let l4 = riga_titolo(&g, 4, "Funzionalità");
+    let l3 = riga(&g, 4, "_Timeout di autenticazione", &timeout);
+    let l4 = riga_titolo(&g, 5, "Funzionalità");
     let multiple = casella("Consenti connessioni _multiple", s.connessioni_multiple);
-    g.attach(&multiple, 1, 4, 1, 1);
-    g.attach(&nota("Il server usa il protocollo VNC: ci si collega con qualsiasi client VNC."), 1, 5, 1, 1);
+    g.attach(&multiple, 1, 5, 1, 1);
+    g.attach(&nota("Il server usa il protocollo VNC: ci si collega con qualsiasi client VNC."), 1, 6, 1, 1);
     let dip: Vec<gtk::Widget> = vec![
         porta.clone().upcast(), aut.clone().upcast(), timeout.clone().upcast(), multiple.clone().upcast(),
         l1.upcast(), l2.upcast(), l3.upcast(), l4.upcast(),
     ];
     let attiva = move |on: bool| dip.iter().for_each(|w| w.set_sensitive(on));
     attiva(s.desktop_remoto);
+    // la password serve solo con il metodo «Password»
+    let password_attiva = {
+        let (pw, lp, abil, aut) = (pw.clone(), lp.clone(), abil.clone(), aut.clone());
+        move || {
+            let on = abil.is_active() && valore_tendina(&AUTENTICAZIONE, &aut) != "Nessuna";
+            pw.set_sensitive(on);
+            lp.set_sensitive(on);
+        }
+    };
+    password_attiva();
+    {
+        let p = password_attiva.clone();
+        abil.connect_toggled(move |_| p());
+    }
+    aut.connect_selected_notify(move |_| password_attiva());
+    {
+        let m = m.clone();
+        pw.connect_changed(move |e| m.borrow_mut().schermo.password_remota = e.text().to_string());
+    }
     {
         let m = m.clone();
         abil.connect_toggled(move |c| {

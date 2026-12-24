@@ -173,6 +173,9 @@ pub struct Schermo {
     pub desktop_remoto: bool,
     pub porta_remota: String,
     pub autenticazione_remota: String,
+    /// Password VNC (il protocollo usa solo i primi 8 caratteri); il file
+    /// della macchina è leggibile solo dall'utente.
+    pub password_remota: String,
     pub timeout_autenticazione: String,
     pub connessioni_multiple: bool,
     pub registrazione: bool,
@@ -195,6 +198,7 @@ impl Default for Schermo {
             desktop_remoto: false,
             porta_remota: "5900".into(),
             autenticazione_remota: "Nessuna".into(),
+            password_remota: String::new(),
             timeout_autenticazione: "5000".into(),
             connessioni_multiple: false,
             registrazione: false,

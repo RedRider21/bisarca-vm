@@ -1918,6 +1918,7 @@ impl Gestore {
                             esecuzione::completa_ripristino(&qmp, &file_stato)?;
                         }
                         esecuzione::applica_cavi(&qmp, &vm2);
+                        esecuzione::applica_limite_cpu(&qmp, &vm2)?;
                         Ok::<(), String>(())
                     })
                     .await
@@ -2121,16 +2122,21 @@ impl Gestore {
         }
     }
 
-    /// Se dopo «Spegni» QEMU è ancora vivo dopo 10 secondi (succede ad esempio
-    /// con TPM 1.2), lo termina: è comunque «staccare la spina».
+    /// Se dopo «Spegni» QEMU è ancora vivo dopo 10 secondi (succede a volte se
+    /// il firmware sta parlando con il TPM), lo termina: è comunque «staccare
+    /// la spina». Vale solo per quel processo: la macchina può essere già
+    /// stata riavviata nel frattempo.
     fn termina_se_bloccata(self: &Rc<Self>) {
-        let uuid: Vec<String> = self.bersagli().into_iter().map(|(_, vm)| vm.uuid).collect();
+        let processi: Vec<(String, u32)> = {
+            let sessioni = self.sessioni.borrow();
+            self.bersagli().into_iter().filter_map(|(_, vm)| sessioni.get(&vm.uuid).map(|s| (vm.uuid, s.pid))).collect()
+        };
         let debole = Rc::downgrade(self);
         glib::timeout_add_local_once(std::time::Duration::from_secs(10), move || {
             if let Some(g) = debole.upgrade() {
-                for u in &uuid {
+                for (u, pid) in &processi {
                     if let Some(s) = g.sessioni.borrow_mut().get_mut(u) {
-                        if s.viva() {
+                        if s.pid == *pid && s.viva() {
                             s.termina();
                         }
                     }

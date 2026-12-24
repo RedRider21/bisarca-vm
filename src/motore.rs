@@ -53,6 +53,50 @@ pub fn cartella_ovmf() -> Option<PathBuf> {
     cartella().map(|m| m.join("share").join("OVMF")).filter(|p| p.is_dir())
 }
 
+/// Il motore incluso ha le modifiche di Bisarca a QEMU con questo nome
+/// (strumenti/patch, copiate in licenze/modifiche-qemu).
+fn ha_modifica(nome: &str) -> bool {
+    cartella()
+        .and_then(|m| std::fs::read_dir(m.join("licenze").join("modifiche-qemu")).ok())
+        .map(|d| d.flatten().any(|f| f.file_name().to_string_lossy().ends_with(&format!("-{nome}.patch"))))
+        .unwrap_or(false)
+}
+
+/// Il QEMU in uso sa limitare l'uso della CPU (comando «bisarca-limite-cpu»).
+pub fn limite_cpu() -> bool {
+    ha_modifica("limite-cpu")
+}
+
+/// Versione (principale, secondaria) da «QEMU emulator version 11.2.0…».
+fn leggi_versione(testo: &str) -> Option<(u32, u32)> {
+    let v = testo.split("version ").nth(1)?;
+    let mut n = v.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok());
+    Some((n.next()?, n.next()?))
+}
+
+/// Versione del QEMU in uso; (0, 0) se non si riesce a leggerla.
+pub fn versione_qemu() -> (u32, u32) {
+    static V: OnceLock<(u32, u32)> = OnceLock::new();
+    *V.get_or_init(|| {
+        std::process::Command::new(programma("qemu-system-x86_64"))
+            .arg("--version")
+            .output()
+            .ok()
+            .and_then(|o| leggi_versione(&String::from_utf8_lossy(&o.stdout)))
+            .unwrap_or((0, 0))
+    })
+}
+
+#[cfg(test)]
+mod test {
+    #[test]
+    fn versione() {
+        assert_eq!(super::leggi_versione("QEMU emulator version 11.2.0\nCopyright"), Some((11, 2)));
+        assert_eq!(super::leggi_versione("QEMU emulator version 6.2.0 (Debian 1:6.2+dfsg-2)"), Some((6, 2)));
+        assert_eq!(super::leggi_versione("boh"), None);
+    }
+}
+
 /// io_uring funziona davvero con questo QEMU su questo sistema (alcune
 /// distribuzioni lo spengono nel kernel: kernel.io_uring_disabled). Si prova
 /// una volta con qemu-img su un file di 1 MiB.

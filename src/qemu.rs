@@ -106,6 +106,12 @@ pub struct Avvio {
     /// Il sistema permette io_uring: I/O dei dischi più veloce (misurato:
     /// scritture +20-35% rispetto ad aio=threads).
     pub io_uring: bool,
+    /// Il QEMU in uso ha il comando «bisarca-limite-cpu» (motore incluso).
+    pub limite_cpu: bool,
+    /// Il QEMU in uso ha virtio-multitouch-pci (dalla 8.0).
+    pub multitocco: bool,
+    /// File con la password VNC, scritto all'avvio e leggibile solo dall'utente.
+    pub password_vnc: Option<PathBuf>,
 }
 
 /// Cosa aggiunge l'installazione non presidiata (vedi `non_presidiata.rs`).
@@ -269,8 +275,9 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         arg(&["-object", &format!("memory-backend-memfd,id=mem,size={}M,share=on", s.memoria_mb.max(4))]);
     }
     arg(&["-smp", &s.cpu.max(1).to_string()]);
-    if s.cap_esecuzione < 100 {
-        avvisi.push(format!("Il limite di esecuzione del processore ({}%) non è supportato da QEMU: la CPU viene usata senza limite.", s.cap_esecuzione));
+    // il limite si applica via QMP appena la macchina parte (applica_limite_cpu)
+    if s.cap_esecuzione < 100 && !avvio.limite_cpu {
+        avvisi.push(format!("Il limite di esecuzione del processore ({}%) richiede il QEMU incluso nel pacchetto di Bisarca: con quello del sistema la CPU viene usata senza limite.", s.cap_esecuzione));
     }
     if !s.io_apic {
         avvisi.push("In QEMU l'I/O APIC è sempre attivo.".into());
@@ -372,10 +379,17 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             return Err(format!("Porta dello schermo remoto {porta} non valida: per VNC servono porte da 5900 in su."));
         }
         let condivisione = if sc.connessioni_multiple { "force-shared" } else { "allow-exclusive" };
-        arg(&["-vnc", &format!(":{},share={condivisione}", porta - 5900)]);
+        let mut vnc = format!(":{},share={condivisione}", porta - 5900);
         if sc.autenticazione_remota != "Nessuna" {
-            avvisi.push("L'autenticazione con password dello schermo remoto non è ancora disponibile: accesso senza password, solo da questo computer conviene.".into());
+            // mai partire senza protezione se la password è richiesta
+            let file = match &avvio.password_vnc {
+                Some(f) if !sc.password_remota.is_empty() => f,
+                _ => return Err("Lo schermo remoto richiede una password, ma non è stata impostata: scrivila in Impostazioni → Schermo → Schermo remoto.".into()),
+            };
+            arg(&["-object", &format!("secret,id=vnc0,file={}", esc(&file.to_string_lossy()))]);
+            vnc.push_str(",password-secret=vnc0");
         }
+        arg(&["-vnc", &vnc]);
     }
     if sc.registrazione {
         avvisi.push("La registrazione dello schermo non è ancora disponibile.".into());
@@ -405,6 +419,16 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         }
         if tavoletta {
             arg(&["-device", "usb-tablet,bus=usb.0"]);
+        }
+        if s.puntamento.to_lowercase().contains("multito") || s.puntamento.contains("Multi-Touch") {
+            if avvio.multitocco {
+                arg(&["-device", "virtio-multitouch-pci"]);
+                if windows_ospite {
+                    avvisi.push("Il multitocco in Windows richiede il driver «vioinput» di virtio-win: finché non è installato il puntatore funziona come una normale tavoletta.".into());
+                }
+            } else {
+                avvisi.push("Il multitocco richiede QEMU 8.0 o successivo, come quello incluso nel pacchetto di Bisarca: il puntatore funziona come una normale tavoletta.".into());
+            }
         }
         if vm.usb.abilitato {
             // come VirtualBox: all'avvio la macchina prende i dispositivi
@@ -455,7 +479,12 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             }
             // lo stesso chip di VirtualBox: LSI SAS 1068
             TipoBus::Sas => arg(&["-device", &format!("mptsas1068,id={id}")]),
-            TipoBus::VirtioScsi => arg(&["-device", &format!("virtio-scsi-pci,id={id}")]),
+            TipoBus::VirtioScsi => {
+                // un thread dedicato ai dischi: misurato +50-75% sulle
+                // letture e scritture 4K un accesso alla volta
+                arg(&["-object", &format!("iothread,id=io{ci}")]);
+                arg(&["-device", &format!("virtio-scsi-pci,id={id},iothread=io{ci}")]);
+            }
             TipoBus::Floppy => {
                 if q35 && !ha_fdc {
                     arg(&["-device", "isa-fdc,id=fdc0"]);
@@ -794,7 +823,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, password_vnc: None }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -980,7 +1009,7 @@ mod test {
         assert!(contiene(&c, "bus=ctl1.0"));
         assert!(contiene(&c, "lsi53c895a,id=ctl2"));
         assert!(contiene(&c, "nvme,drive=d3_0"));
-        assert!(contiene(&c, "virtio-scsi-pci,id=ctl4"));
+        assert!(contiene(&c, "virtio-scsi-pci,id=ctl4,iothread=io4"));
         assert!(contiene(&c, "floppy,drive=d5_0"));
         assert!(contiene(&c, "usb-storage,drive=d6_0"));
         assert!(ha(&c, ("-device", "mptsas1068,id=ctl7")));

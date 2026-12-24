@@ -1,0 +1,89 @@
+Bisarca VM: comando QMP «bisarca-limite-cpu» (limite di esecuzione della CPU).
+SPDX-License-Identifier: GPL-2.0-or-later
+Copyright (C) 2026 RedRider21
+
+Rende comandabile il limitatore di CPU che QEMU usa per le migrazioni:
+{"execute":"bisarca-limite-cpu","arguments":{"percent":50}}
+Resta attivo dopo una migrazione (Salva lo stato) e si può cambiare a
+macchina accesa. Applicata da strumenti/costruisci-motore.sh.
+
+--- a/migration/cpu-throttle.c
++++ b/migration/cpu-throttle.c
+@@ -30,11 +30,15 @@
+ #include "system/cpu-throttle.h"
+ #include "migration.h"
+ #include "migration-stats.h"
++#include "qapi/error.h"
++#include "qapi/qapi-commands-migration.h"
+ #include "trace.h"
+ 
+ /* vcpu throttling controls */
+ static QEMUTimer *throttle_timer, *throttle_dirty_sync_timer;
+ static unsigned int throttle_percentage;
++/* Bisarca VM: permanent throttle set with bisarca-limite-cpu (0 = none) */
++static unsigned int throttle_base;
+ static bool throttle_dirty_sync_timer_active;
+ static uint64_t throttle_dirty_sync_count_prev;
+ 
+@@ -52,6 +56,8 @@
+     int64_t sleeptime_ns, endtime_ns;
+ 
+     if (!cpu_throttle_get_percentage()) {
++        /* let throttling be enabled again later */
++        qatomic_set(&cpu->throttle_thread_scheduled, 0);
+         return;
+     }
+ 
+@@ -118,7 +124,7 @@
+ 
+ void cpu_throttle_stop(void)
+ {
+-    qatomic_set(&throttle_percentage, 0);
++    qatomic_set(&throttle_percentage, throttle_base);
+     cpu_throttle_dirty_sync_timer(false);
+ }
+ 
+@@ -197,3 +203,17 @@
+         timer_new_ms(QEMU_CLOCK_VIRTUAL_RT,
+                      cpu_throttle_dirty_sync_timer_tick, NULL);
+ }
++
++void qmp_bisarca_limite_cpu(int64_t percent, Error **errp)
++{
++    if (percent < 1 || percent > 100) {
++        error_setg(errp, "percent must be between 1 and 100");
++        return;
++    }
++    throttle_base = 100 - percent;
++    if (throttle_base) {
++        cpu_throttle_set(throttle_base);
++    } else {
++        cpu_throttle_stop();
++    }
++}
+--- a/qapi/migration.json
++++ b/qapi/migration.json
+@@ -2199,3 +2199,23 @@
+   'data': { 'job-id': 'str',
+             'tag': 'str',
+             'devices': ['str'] } }
++
++##
++# @bisarca-limite-cpu:
++#
++# Limit the host CPU time that each virtual CPU may use (added by
++# Bisarca VM, not part of upstream QEMU).
++#
++# @percent: share of a host CPU for each virtual CPU, from 1 to 100;
++#     100 removes the limit
++#
++# Since: 11.2
++#
++# .. qmp-example::
++#
++#     -> { "execute": "bisarca-limite-cpu",
++#          "arguments": { "percent": 50 } }
++#     <- { "return": {} }
++##
++{ 'command': 'bisarca-limite-cpu',
++  'data': { 'percent': 'int' } }

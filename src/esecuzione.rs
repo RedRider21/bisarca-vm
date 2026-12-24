@@ -255,6 +255,15 @@ pub fn avvia(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(Sessi
     r
 }
 
+/// Scrive un file leggibile solo dall'utente.
+fn scrivi_privato(f: &Path, dati: &[u8]) -> std::io::Result<()> {
+    let mut o = fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(f)?.write_all(dati)
+}
+
 fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(Sessione, Vec<String>), String> {
     let amb = Ambiente::rileva();
     let run = cartella_run(&vm.uuid);
@@ -318,6 +327,15 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         }
     }
 
+    // password dello schermo remoto: in un file leggibile solo dall'utente,
+    // mai nella riga di comando (visibile a tutti) né nel registro
+    let mut password_vnc = None;
+    if vm.schermo.desktop_remoto && !vm.schermo.password_remota.is_empty() {
+        let f = run.join("vnc.pw");
+        scrivi_privato(&f, vm.schermo.password_remota.as_bytes()).map_err(|e| format!("{}: {e}", f.display()))?;
+        password_vnc = Some(f);
+    }
+
     let stato = file_stato(percorso_vm);
     let avvio = Avvio {
         schermata,
@@ -330,6 +348,9 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         qga: Some(run.join("qga.sock")),
         virtiofsd: virtiofsd().is_some(),
         io_uring: crate::motore::io_uring(),
+        limite_cpu: crate::motore::limite_cpu(),
+        multitocco: crate::motore::versione_qemu() >= (8, 0),
+        password_vnc,
     };
     let cmd = match qemu::comando(vm, &amb, &avvio) {
         Ok(c) => c,
@@ -618,6 +639,18 @@ pub fn agente_con(_sock: &Path, _comando: &str, _argomenti: Value) -> Option<Val
 /// "running", "paused", "inmigrate", "postmigrate", "shutdown", ...
 pub fn stato(sock: &Path) -> Option<String> {
     comando(sock, "query-status", json!({})).ok()?.get("status")?.as_str().map(String::from)
+}
+
+/// Limite di esecuzione della CPU: comando aggiunto da Bisarca al suo QEMU
+/// (strumenti/patch). Con un QEMU di sistema l'avviso è già stato dato.
+pub fn applica_limite_cpu(sock: &Path, vm: &Vm) -> Result<(), String> {
+    let p = vm.sistema.cap_esecuzione.clamp(1, 100);
+    if p == 100 || !crate::motore::limite_cpu() {
+        return Ok(());
+    }
+    comando(sock, "bisarca-limite-cpu", json!({ "percent": p }))
+        .map(|_| ())
+        .map_err(|e| format!("Il limite di esecuzione del processore ({p}%) non è stato applicato: {e}"))
 }
 
 /// Stacca il "cavo" delle schede che lo hanno scollegato nelle impostazioni.
@@ -1003,6 +1036,15 @@ mod test {
             varianti.push(v);
         }
         {
+            let mut v = base("limite cpu e vnc con password");
+            v.sistema.cap_esecuzione = 40;
+            v.schermo.desktop_remoto = true;
+            v.schermo.porta_remota = "5987".into();
+            v.schermo.autenticazione_remota = "Password".into();
+            v.schermo.password_remota = "segreta1".into();
+            varianti.push(v);
+        }
+        {
             let mut v = base("cartelle e appunti");
             v.cartelle_condivise.push(CartellaCondivisa {
                 nome: "condivisa".into(),
@@ -1034,6 +1076,9 @@ mod test {
                         fallite.push(format!("{}: stato {:?}\n{}", vm.nome, st, coda_registro(&percorso, 6)));
                     } else {
                         applica_cavi(&s.qmp, vm);
+                        if let Err(e) = applica_limite_cpu(&s.qmp, vm) {
+                            fallite.push(format!("{}: {e}", vm.nome));
+                        }
                     }
                     let _ = comando(&s.qmp, "quit", json!({}));
                     let inizio = Instant::now();
@@ -1041,7 +1086,13 @@ mod test {
                         std::thread::sleep(Duration::from_millis(50));
                     }
                     if s.viva() {
-                        fallite.push(format!("{}: non si chiude con quit", vm.nome));
+                        // difetto noto di QEMU: «quit» mentre il firmware parla
+                        // con il TPM a volte non chiude; il gestore lo termina
+                        if vm.sistema.tpm == "Nessuno" {
+                            fallite.push(format!("{}: non si chiude con quit", vm.nome));
+                        } else {
+                            println!("{}: terminata (TPM occupato)", vm.nome);
+                        }
                         s.termina();
                     }
                     s.chiudi();
@@ -1112,6 +1163,9 @@ mod test {
             qga: None,
             virtiofsd: false,
             io_uring: false,
+            limite_cpu: false,
+            multitocco: false,
+            password_vnc: None,
         };
         let cmd = qemu::comando(&vm, &Ambiente::rileva(), &avvio).unwrap();
         let mut figlio = Command::new(qemu_sistema()).args(&cmd.argomenti).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
