@@ -18,7 +18,8 @@ COSA C'È DENTRO (motore/, elenco esatto in motore/VERSIONI.txt)
   - virtiofsd 1.15.0: le cartelle condivise degli ospiti Windows
   - firmware UEFI edk2 2026.11 con Secure Boot
   - le librerie meno diffuse che servono a questi programmi
-  Licenze di ciascun componente in motore/licenze/. Se manca la cartella
+  Licenze di ciascun componente in motore/licenze/ (sorgenti: SORGENTI.txt nella
+  stessa cartella; librerie Rust di Bisarca: LICENZE-LIBRERIE-RUST.txt). Se manca la cartella
   motore/, Bisarca usa QEMU installato nel sistema.
 
 REQUISITI
@@ -31,6 +32,11 @@ DATI
   - Configurazione: ~/.config/BisarcaVM (oppure la cartella in $BISARCA_USER_HOME).
   - Macchine: ~/Bisarca VMs (si cambia in File → Preferenze).
   - VirtualBox e le sue macchine non vengono toccati.
+
+REGISTRAZIONE DELLO SCHERMO
+  Impostazioni → Schermo → Registrazione: filmato .webm (AV1 + Opus) nella
+  cartella della macchina. Il puntatore del mouse non compare nel filmato e si
+  registra solo il primo monitor.
 
 CARTELLE CONDIVISE
   Ospiti Linux: virtio-9p, montate da sole in /media/sf_NOME se nell'ospite c'è

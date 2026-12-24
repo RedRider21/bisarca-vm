@@ -1,0 +1,20 @@
+Sorgenti dei componenti inclusi — Source code of the bundled components
+======================================================================
+
+Bisarca VM @VERSIONE@ (GPL-3.0-or-later)
+  https://github.com/RedRider21/bisarca-vm (etichetta/tag v@VERSIONE@)
+
+Compilati da noi; sorgenti allegati alla stessa release dello zip
+(built by us; sources attached to the same release as the zip):
+https://github.com/RedRider21/bisarca-vm/releases/tag/v@VERSIONE@
+  sorgenti-qemu-11.2.0.tar.xz       QEMU, SeaBIOS, iPXE e le altre ROM
+  qemu-11.2.0-limite-cpu.patch      la nostra modifica a QEMU (anche in modifiche-qemu/)
+  sorgenti-swtpm-0.10.2.tar.gz
+  sorgenti-libtpms-0.10.3.tar.gz
+Come si compilano (how to build): strumenti/costruisci-motore.sh nel repository.
+
+virtiofsd 1.15.0: https://crates.io/crates/virtiofsd/1.15.0
+Firmware UEFI edk2 2026.11+ds-1: https://tracker.debian.org/pkg/edk2
+
+Librerie copiate senza modifiche da Ubuntu 22.04
+(libraries copied unmodified from Ubuntu 22.04):

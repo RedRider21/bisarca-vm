@@ -338,7 +338,7 @@ trasferiscono lo stato di virtiofsd con VHOST_USER_PROTOCOL_F_DEVICE_STATE) funz
 Alpine dichiarata Windows 10, stato da 154 MB, alla ripresa memoria intatta, cartella virtiofs ancora montata,
 file creato sull'host durante il salvataggio visibile, scrittura dall'ospite.
 
-## Motore incluso nel pacchetto (0.5.0)
+## Motore incluso nel pacchetto (dalla 0.5.0)
 
 `strumenti/costruisci-motore.sh` → `target/terzi/motore/` (bin, lib, share/qemu, share/OVMF, licenze,
 VERSIONI.txt), copiato nello zip come `motore/`. Componenti: QEMU 11.2.0 (solo x86_64-softmmu, KVM, GTK, SDL,

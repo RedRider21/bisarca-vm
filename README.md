@@ -20,16 +20,17 @@ VirtualBox è un marchio registrato di Oracle.
 **Guida:** https://redrider21.github.io/bisarca-vm/guida.html (anche nello zip, si apre con Aiuto → Contenuto o F1)
 
 Versione portatile per Linux x86_64 (non serve installarla):
-[bisarca-vm-0.5.0-linux-x86_64.zip](https://github.com/RedRider21/bisarca-vm/releases/download/v0.5.0/bisarca-vm-0.5.0-linux-x86_64.zip)
-([SHA256SUMS](https://github.com/RedRider21/bisarca-vm/releases/download/v0.5.0/SHA256SUMS), tutte le versioni in
+[bisarca-vm-0.6.0-linux-x86_64.zip](https://github.com/RedRider21/bisarca-vm/releases/download/v0.6.0/bisarca-vm-0.6.0-linux-x86_64.zip)
+([SHA256SUMS](https://github.com/RedRider21/bisarca-vm/releases/download/v0.6.0/SHA256SUMS), tutte le versioni in
 [Releases](https://github.com/RedRider21/bisarca-vm/releases)).
 
 1. Scompatta lo zip dove vuoi.
 2. Avvia `./bisarca`, oppure `./installa.sh` per controllare l'accelerazione KVM e aggiungere «Bisarca VM» al menu (senza sudo).
 
-**Non serve installare altro**: lo zip (21 MB) contiene nella cartella `motore/` QEMU 11.2.0, swtpm 0.10.2 con
+**Non serve installare altro**: lo zip (22 MB) contiene nella cartella `motore/` QEMU 11.2.0, swtpm 0.10.2 con
 libtpms 0.10.3 (TPM 2.0 per Windows 11), virtiofsd 1.15.0 (cartelle condivise di Windows), il firmware UEFI
-edk2 2026.11 con Secure Boot e le librerie meno diffuse che servono, con le loro licenze. Se `motore/` manca,
+edk2 2026.11 con Secure Boot e le librerie meno diffuse che servono, con le loro licenze. I sorgenti dei componenti
+compilati da noi sono allegati a ogni release, gli altri sono elencati in `motore/licenze/SORGENTI.txt`. Se `motore/` manca,
 Bisarca usa il QEMU installato nel sistema. I dischi usano io_uring quando il sistema lo permette (misurato:
 scritture più veloci del 20-35% rispetto al modo classico).
 
@@ -62,7 +63,7 @@ aggiorna da sola a ogni modifica.
 
 ## Stato
 
-Versione **0.5.0**, in sviluppo (tappa 1 di 4).
+Versione **0.6.0**, in sviluppo (tappa 1 di 4).
 
 | Funzione | Stato |
 |---|---|

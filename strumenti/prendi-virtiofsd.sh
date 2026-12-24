@@ -20,4 +20,5 @@ if [ ! -f "target/terzi/virtiofsd-$V.crate" ]; then
         "https://static.crates.io/crates/virtiofsd/virtiofsd-$V.crate"
 fi
 tar xzf "target/terzi/virtiofsd-$V.crate" -C target/terzi
-(cd "$D" && cargo build --release --locked)
+# niente percorsi del computer di chi compila dentro il programma
+(cd "$D" && RUSTFLAGS="--remap-path-prefix=$HOME=/bisarca" cargo build --release --locked)

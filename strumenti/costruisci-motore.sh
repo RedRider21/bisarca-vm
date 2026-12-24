@@ -26,6 +26,8 @@ D=$T/scarichi
 ST=$T/stage
 M=$T/motore
 mkdir -p "$D"
+# niente percorsi del computer di chi compila dentro i programmi
+export CFLAGS="-O2 -ffile-prefix-map=$RADICE=/bisarca"
 
 QEMU_V=11.2.0
 LIBTPMS_V=0.10.3
@@ -66,6 +68,7 @@ if [ ! -x "$ST/bisarca-qemu/bin/qemu-system-x86_64" ]; then
         --enable-kvm --enable-gtk --enable-sdl --enable-slirp --enable-libusb --enable-usb-redir \
         --enable-linux-aio --enable-linux-io-uring --enable-pa --enable-alsa --enable-virtfs \
         --enable-vhost-user --enable-seccomp --enable-cap-ng --enable-zstd --enable-numa \
+        --extra-cflags="-ffile-prefix-map=$RADICE=/bisarca" \
         --enable-opengl --enable-tpm --enable-tools --disable-docs --disable-debug-info --disable-werror
     make -j"$(nproc)"
     make install DESTDIR="$ST"
