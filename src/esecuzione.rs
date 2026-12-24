@@ -351,8 +351,9 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         limite_cpu: crate::motore::limite_cpu(),
         multitocco: crate::motore::versione_qemu() >= (8, 0),
         password_vnc,
+        registrazione: vm.schermo.registrazione.then(|| run.join("registra.sock")),
     };
-    let cmd = match qemu::comando(vm, &amb, &avvio) {
+    let mut cmd = match qemu::comando(vm, &amb, &avvio) {
         Ok(c) => c,
         Err(e) => {
             if let Some(mut t) = tpm {
@@ -410,6 +411,16 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         })?;
     let pid = figlio.id();
     let _ = fs::write(run.join("pid"), pid.to_string());
+    if let Some(sock) = &avvio.registrazione {
+        let adesso = gtk::glib::DateTime::now_local().and_then(|d| d.format("%Y-%m-%dT%H-%M-%S")).map(|s| s.to_string()).unwrap_or_default();
+        if let Some(p) = crate::registrazione::Parametri::da_vm(vm, percorso_vm, sock, &adesso) {
+            if !p.video && !p.audio {
+                cmd.avvisi.push("Registrazione «Solo audio», ma l'audio della macchina è disattivato: non viene registrato nulla.".into());
+            } else if let Err(e) = crate::registrazione::avvia(&p, &run, &registro.with_file_name("Registrazione.log")) {
+                cmd.avvisi.push(format!("La registrazione non è partita: {e}"));
+            }
+        }
+    }
     let eventi = Arc::new(Mutex::new(Vec::new()));
     if let Some(p) = &prep {
         let _ = fs::write(run.join("installazione"), format!("{:?}", p.metodo));
@@ -1166,6 +1177,7 @@ mod test {
             limite_cpu: false,
             multitocco: false,
             password_vnc: None,
+            registrazione: None,
         };
         let cmd = qemu::comando(&vm, &Ambiente::rileva(), &avvio).unwrap();
         let mut figlio = Command::new(qemu_sistema()).args(&cmd.argomenti).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();

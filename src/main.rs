@@ -14,6 +14,7 @@ mod host;
 mod iso9660;
 mod non_presidiata;
 mod qemu;
+mod registrazione;
 mod ritocco;
 mod motore;
 mod scorciatoia;
@@ -48,6 +49,17 @@ fn main() -> glib::ExitCode {
             }
             _ => {}
         }
+    }
+    // processo che registra lo schermo di una macchina (lo avvia Bisarca)
+    let arg: Vec<String> = std::env::args().collect();
+    if arg.get(1).map(String::as_str) == Some("--registra") {
+        return match registrazione::da_riga(arg.get(2).map(String::as_str).unwrap_or_default()) {
+            Ok(()) => glib::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                glib::ExitCode::FAILURE
+            }
+        };
     }
     let app = gtk::Application::builder().application_id(ID_APP).flags(gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
     app.connect_startup(|app| {

@@ -45,7 +45,7 @@ Obiettivo: lo zip su GitHub contiene tutto, chi lo scarica non deve installare a
 - [x] Limite di esecuzione della CPU (comando aggiunto al QEMU incluso, `strumenti/patch/`) — misurato
 - [x] Puntatori multitocco (virtio-multitouch; riconosciuto da Linux, da provare con uno schermo a tocco vero e con Windows)
 - [x] Password del desktop remoto (VNC): giusta accettata, sbagliata rifiutata
-- [ ] Registrazione video dello schermo: tutta in Rust (rav1e AV1 + opus-rs + contenitore WebM nostro, immagini e audio presi da QEMU via VNC locale); da scaricare 52 pacchetti Rust, 5.293.358 byte → serve l'ok
+- [ ] Registrazione video dello schermo — `src/registrazione.rs` (AV1 + Opus in WebM, tutto in Rust) FUNZIONA: filmato vero letto da ffmpeg senza errori, nota a 440 Hz esatta, audio e video in sincronia. MANCA la velocità: 4-5 fotogrammi/s se cambia tutto lo schermo (a schermo quasi fermo va bene) → compilare rav1e con «asm»: nasm (apt, 375.168 byte) e nasm-rs 0.3.2 (12.158 byte), serve l'ok. Poi: prova dall'interfaccia, documentazione
 
 ## 5. Rete e generale
 - [ ] «Rete con NAT» condivisa fra più macchine

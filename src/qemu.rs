@@ -112,6 +112,8 @@ pub struct Avvio {
     pub multitocco: bool,
     /// File con la password VNC, scritto all'avvio e leggibile solo dall'utente.
     pub password_vnc: Option<PathBuf>,
+    /// Socket del server VNC locale da cui si registra lo schermo.
+    pub registrazione: Option<PathBuf>,
 }
 
 /// Cosa aggiunge l'installazione non presidiata (vedi `non_presidiata.rs`).
@@ -391,8 +393,13 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         }
         arg(&["-vnc", &vnc]);
     }
-    if sc.registrazione {
-        avvisi.push("La registrazione dello schermo non è ancora disponibile.".into());
+    if let Some(sock) = &avvio.registrazione {
+        // separato dallo schermo remoto: niente rete, solo questo utente
+        let audio = if vm.audio.abilitato && (vm.audio.uscita || vm.audio.ingresso) { ",audiodev=snd0" } else { "" };
+        arg(&["-vnc", &format!("unix:{},id=registra,share=ignore{audio}", esc(&sock.to_string_lossy()))]);
+        if monitor > 1 {
+            avvisi.push("La registrazione riprende solo il primo monitor.".into());
+        }
     }
 
     // ---------------- USB (prima dei dischi USB, che ci si collegano) ----------------
@@ -823,7 +830,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, password_vnc: None }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, password_vnc: None, registrazione: None }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
