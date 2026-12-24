@@ -183,6 +183,9 @@
 <h3>Limite CPU, multitocco, schermo remoto</h3>
 <p><b>Sistema → Processore → Limite di esecuzione</b> stabilisce quanta CPU può usare ogni processore della macchina (con il QEMU incluso nel pacchetto). <b>Sistema → Dispositivo di puntamento</b> offre anche i puntatori <i>multitocco</i>: Linux li riconosce da solo, Windows richiede il driver <i>vioinput</i> di virtio-win.</p>
 <p><b>Schermo → Schermo remoto</b>: ci si collega con un client VNC. Scegli il metodo <i>Password</i> e scrivi una password (al massimo 8 caratteri, limite del protocollo VNC). VNC non cifra lo schermo: su reti non fidate usalo dentro una VPN o un tunnel SSH.</p>
+<h3>Registrare lo schermo</h3>
+<p>In <b>Schermo → Registrazione</b> attiva <b>Abilita registrazione</b> e scegli <i>Video/Audio</i>, <i>Solo video</i> o <i>Solo audio</i>. La registrazione parte all'avvio della macchina e termina quando la spegni, anche se nel frattempo chiudi Bisarca. Il filmato <code>.webm</code> si trova nella cartella della macchina, con data e ora nel nome, e si apre con i browser e i lettori video recenti (formato AV1).</p>
+<p>Il puntatore del mouse non compare nel filmato e viene registrato solo il primo monitor. Il testo che scorre veloce può risultare sgranato finché lo schermo non si ferma.</p>
 <h3>Archiviazione</h3>
 <p>Il pulsante <b>Aggiungi controller</b> ha gli stessi 11 controller di VirtualBox; quelli di un tipo già presente sono grigi. Con il menu <b>Tipo</b> puoi trasformare un controller in un altro (per esempio da AHCI a LsiLogic SAS): i dischi restano collegati. BusLogic non esiste in QEMU: la macchina vede un controller SCSI LSI 53C895A e all'avvio compare un avviso.</p>
 <h3>Lettore ottico del computer</h3>
@@ -199,6 +202,9 @@
 <h3>CPU cap, multi-touch, remote display</h3>
 <p><b>System → Processor → Execution cap</b> sets how much host CPU each virtual processor may use (with the QEMU bundled in the package). <b>System → Pointing device</b> also offers <i>multi-touch</i> pointers: Linux detects them by itself, Windows needs the <i>vioinput</i> driver from virtio-win.</p>
 <p><b>Display → Remote display</b>: connect with any VNC client. Choose the <i>Password</i> method and type a password (8 characters at most, a VNC protocol limit). VNC does not encrypt the screen: on untrusted networks use it inside a VPN or an SSH tunnel.</p>
+<h3>Recording the screen</h3>
+<p>In <b>Display → Recording</b> turn on <b>Enable recording</b> and choose <i>Video/Audio</i>, <i>Video only</i> or <i>Audio only</i>. Recording starts with the machine and ends when you power it off, even if you close Bisarca in the meantime. The <code>.webm</code> file is in the machine folder, with date and time in its name, and opens in recent browsers and video players (AV1 format).</p>
+<p>The mouse pointer does not appear in the recording and only the first monitor is recorded. Fast scrolling text may look blocky until the screen stops moving.</p>
 <h3>Storage</h3>
 <p>The <b>Add controller</b> button has the same 11 controllers as VirtualBox; those of a type already present are greyed out. The <b>Type</b> menu turns a controller into another one (for example from AHCI to LsiLogic SAS): the disks stay attached. BusLogic does not exist in QEMU: the machine sees an LSI 53C895A SCSI controller and a warning appears at start-up.</p>
 <h3>Host optical drive</h3>

@@ -71,7 +71,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Metodo di autenticazione, password | sì | `password-secret` di VNC, da un file leggibile solo dall'utente | ✅ (il tempo limite non esiste in VNC) |
 | Connessioni multiple | sì | `share=force-shared` | ✅ |
 | Metodo di sicurezza (RDP, TLS, NEGOTIATE), modalità diretta | no | — | non pertinenti: sono opzioni del protocollo RDP |
-| Registrazione (file, risoluzione, frequenza, qualità, schermi, audio) | in parte (abilita, modalità, cartella) | — | ⚠️ 🔜 non ancora disponibile; le tendine di dettaglio arrivano con la funzione |
+| Registrazione (modalità, file, dimensioni, frequenza, qualità video e audio) | sì, tranne la scelta degli schermi | secondo server VNC locale (socket privato), letto da `src/registrazione.rs`: WebM con AV1 e Opus | ✅ provata con una macchina vera e controllata con ffmpeg (audio a 440 Hz esatti, 23 fotogrammi/s con tutto lo schermo che scorre a 1024x768). Limiti: il puntatore del mouse non compare nel filmato (QEMU non ne comunica la posizione), si registra solo il primo monitor, il testo che scorre veloce risulta sgranato finché lo schermo non si ferma |
 
 ## Archiviazione
 
@@ -166,18 +166,17 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 - **Suggerimenti dei pulsanti** («Aggiungi filtro vuoto», «Sposta filtro in
   alto», «Commuta il menu …») sono scritti in modo leggermente diverso: da
   allineare con le traduzioni (tappa 4).
-- **Valori di dettaglio della registrazione** (risoluzioni, frequenza):
-  arrivano con la funzione.
+- **Registrazione**: manca la scelta degli schermi da registrare (solo il primo) e il puntatore del
+  mouse non compare nel filmato.
 
 ## Cosa resta da fare
 
 Le voci ⚠️ hanno un avviso esplicito all'avvio: nessuna impostazione viene
 ignorata in silenzio. In ordine di utilità:
 
-1. registrazione dello schermo;
-2. rete NAT condivisa, bridge e solo host senza configurazione manuale;
-3. cifratura dei dischi, virtiofs per Windows;
-4. lettore ottico dell'host e lettori ottici USB.
+1. rete NAT condivisa, bridge e solo host senza configurazione manuale;
+2. cifratura dei dischi;
+3. registrazione: puntatore del mouse e schermi oltre il primo.
 
 Su **Windows** vanno ancora provati: WHPX, audio `dsound`, pipe con nome per
 le porte seriali, assenza di `virtio-9p` (si userà SMB integrato o virtiofs).

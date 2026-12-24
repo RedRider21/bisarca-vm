@@ -1055,6 +1055,16 @@ mod test {
             v.schermo.password_remota = "segreta1".into();
             varianti.push(v);
         }
+        for (nome, modo, audio) in [("registrazione completa", "Video/Audio", true), ("registrazione solo video", "Solo video", false), ("registrazione solo audio", "Solo audio", true)] {
+            let mut v = base(nome);
+            v.audio.abilitato = audio;
+            v.schermo.registrazione = true;
+            v.schermo.modalita_registrazione = modo.into();
+            // insieme allo schermo remoto: sono due server VNC distinti
+            v.schermo.desktop_remoto = modo == "Video/Audio";
+            v.schermo.porta_remota = "5988".into();
+            varianti.push(v);
+        }
         {
             let mut v = base("cartelle e appunti");
             v.cartelle_condivise.push(CartellaCondivisa {

@@ -26,8 +26,8 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 - [x] Salva lo stato con le cartelle 9p montate: provato con qemu-guest-agent (cartelle smontate, stato salvato, ripresa con la memoria intatta, cartelle rimontate da sole) e senza agente (messaggio, macchina accesa)
 
 ## ▶ RIPARTIRE DA QUI (24/12/2026)
-Ultima pubblicata: **0.5.0**. Fatti dopo, solo in locale (da pubblicare con la prossima release): iothread, limite CPU, multitocco, password VNC, correzione dello spegnimento con riavvio rapido.
-Prossimo: registrazione video (area 4), poi aree 5, 6, 7; prova dello zip su un'altra distribuzione desktop; Windows con la tappa 3.
+Ultima pubblicata: **0.5.0**. Fatti dopo, solo in locale (da pubblicare con la prossima release): iothread, limite CPU, multitocco, password VNC, correzione dello spegnimento con riavvio rapido, registrazione dello schermo.
+Prossimo: release 0.6.0 (zip con il motore nuovo + sorgenti di QEMU e degli altri componenti), poi aree 5, 6, 7; prova dello zip su un'altra distribuzione desktop; Windows con la tappa 3.
 Per ricostruire il motore: `strumenti/costruisci-motore.sh` (download in target/terzi/scarichi).
 
 ## 3b. Pacchetto completo, ultime versioni (richiesto il 20/12/2026)
@@ -45,7 +45,8 @@ Obiettivo: lo zip su GitHub contiene tutto, chi lo scarica non deve installare a
 - [x] Limite di esecuzione della CPU (comando aggiunto al QEMU incluso, `strumenti/patch/`) — misurato
 - [x] Puntatori multitocco (virtio-multitouch; riconosciuto da Linux, da provare con uno schermo a tocco vero e con Windows)
 - [x] Password del desktop remoto (VNC): giusta accettata, sbagliata rifiutata
-- [ ] Registrazione video dello schermo — `src/registrazione.rs` (AV1 + Opus in WebM, tutto in Rust) FUNZIONA: filmato vero letto da ffmpeg senza errori, nota a 440 Hz esatta, audio e video in sincronia. MANCA la velocità: 4-5 fotogrammi/s se cambia tutto lo schermo (a schermo quasi fermo va bene) → compilare rav1e con «asm»: nasm (apt, 375.168 byte) e nasm-rs 0.3.2 (12.158 byte), serve l'ok. Poi: prova dall'interfaccia, documentazione
+- [x] Registrazione di schermo e audio in WebM (AV1 + Opus, tutto in Rust, `src/registrazione.rs`): provata dall'interfaccia, anche chiudendo Bisarca mentre registra; 23 fotogrammi/s nel caso peggiore (prima 4)
+- [ ] Registrazione: puntatore del mouse nel filmato (con VNC QEMU non ne dà la posizione; si risolve con la finestra della macchina nostra, tappa 2) e schermi oltre il primo
 
 ## 5. Rete e generale
 - [ ] «Rete con NAT» condivisa fra più macchine

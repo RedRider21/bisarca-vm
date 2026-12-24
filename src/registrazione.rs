@@ -823,6 +823,9 @@ mod test {
         vm.audio.driver = "Audio Null".into();
         vm.schermo.registrazione = true;
         vm.schermo.modalita_registrazione = "Video/Audio".into();
+        if let Ok(k) = std::env::var("BISARCA_KBPS") {
+            vm.schermo.qualita_video_kbps = k.parse().unwrap();
+        }
         let bvm = dir.join("filmato.bvm");
         let (mut s, avvisi) = crate::esecuzione::avvia(&vm, &bvm, crate::qemu::Schermata::Nessuna).unwrap();
         println!("avvisi: {avvisi:?}");

@@ -127,6 +127,12 @@ comprese le schede nascoste.
   le ISO); la cartella solo se resta vuota. Apri rifiuta UUID o nome già presenti. Rimuovi solo a
   macchina ferma, come VirtualBox.
 - Configurazione di prova: `riferimenti/strumenti/demo-config.py <cartella>` (3 VM con dischi qcow2).
+- Registrazione (`src/registrazione.rs`): processo a parte `bisarca --registra <run>/registra.json`, così
+  sopravvive alla chiusura del gestore; legge schermo e audio da un secondo `-vnc unix:` locale, codifica
+  con rav1e (AV1, serve `nasm` per compilarlo) e opus-rs, scrive il WebM. Le dimensioni del file si
+  completano alla chiusura, ma il filmato resta leggibile anche se il computer si spegne prima. Solo i
+  fotogrammi cambiati vengono codificati; 12 in più quando lo schermo si ferma, per la nitidezza.
+  Errori in `Logs/Registrazione.log`. Prova: test `registrazione_reale` (serve una ISO).
 - Prove con QEMU vero: `cargo test -- --ignored` (`avvio_reale`, `tutte_le_impostazioni` = 38 varianti).
   Esito voce per voce in `VERIFICA-IMPOSTAZIONI.md`.
 
