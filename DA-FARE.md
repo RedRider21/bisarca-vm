@@ -27,7 +27,7 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 
 ## ▶ RIPARTIRE DA QUI (24/12/2026)
 Ultima pubblicata: **0.5.0**. Fatti dopo, solo in locale (da pubblicare con la prossima release): iothread, limite CPU, multitocco, password VNC, correzione dello spegnimento con riavvio rapido, registrazione dello schermo.
-Prossimo: release 0.6.0 (zip con il motore nuovo + sorgenti di QEMU e degli altri componenti), poi aree 5, 6, 7; prova dello zip su un'altra distribuzione desktop; Windows con la tappa 3.
+Prossimo: release 0.6.0 (zip con il motore nuovo + sorgenti di QEMU e degli altri componenti; aggiungere le licenze delle librerie Rust, es. rav1e BSD-2 e opus-rs BSD-3), poi aree 5, 6, 7; prova dello zip su un'altra distribuzione desktop; Windows con la tappa 3.
 Per ricostruire il motore: `strumenti/costruisci-motore.sh` (download in target/terzi/scarichi).
 
 ## 3b. Pacchetto completo, ultime versioni (richiesto il 20/12/2026)
