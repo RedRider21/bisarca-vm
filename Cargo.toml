@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 # registrazione dello schermo: codificatori scritti in Rust
-rav1e = { version = "0.8.1", default-features = false, features = ["threading"] }
+rav1e = { version = "0.8.1", default-features = false, features = ["threading", "asm"] }
 opus-rs = "0.1.42"
 gtk = { package = "gtk4", version = "0.11", features = ["v4_6"] }
 serde = { version = "1", features = ["derive"] }

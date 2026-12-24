@@ -29,6 +29,9 @@ const PACCHETTO: usize = HZ / 50;
 const RITARDO_AUDIO: f64 = 0.25;
 /// Ogni quanti secondi un fotogramma completo (per spostarsi nel filmato).
 const SECONDI_CHIAVE: f64 = 5.0;
+/// Quando lo schermo si ferma, fotogrammi in più che rendono nitida l'immagine
+/// (durante il movimento la compressione è più forte).
+const RIFINITURE: u32 = 12;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Parametri {
@@ -378,9 +381,14 @@ impl Video {
             transfer_characteristics: av1::TransferCharacteristics::BT709,
             matrix_coefficients: av1::MatrixCoefficients::BT709,
         });
-        e.tiles = 4;
+        // con il limite predefinito (100) i dati superano di molto la qualità
+        // scelta e il codificatore non sta al passo: misurati 17 fotogrammi/s
+        // contro 29 con tutto lo schermo che scorre a 1024x768
+        e.quantizer = 255;
+        e.tune = av1::Tune::Psnr;
+        e.tiles = 16;
         // metà dei processori: la macchina ha la precedenza
-        let n = std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(1).clamp(1, 4);
+        let n = std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(1).clamp(1, 6);
         let ctx = av1::Config::new().with_encoder_config(e).with_threads(n).new_context().map_err(|e| format!("AV1: {e}"))?;
         Ok(Video { ctx, l: p.larghezza, a: p.altezza, tempi: VecDeque::new(), ultima_chiave: None })
     }
@@ -493,8 +501,6 @@ impl Audio {
 struct Schermo {
     im: Immagine,
     cambiata: bool,
-    /// QEMU ha risposto all'ultima richiesta: se ne può mandare un'altra.
-    pronto: bool,
     chiuso: bool,
 }
 
@@ -547,7 +553,17 @@ fn presentati(s: &mut (impl Read + Write), audio: bool) -> io::Result<(usize, us
 }
 
 /// Legge i messaggi di QEMU finché la macchina non si spegne.
-fn ascolta(s: &mut impl Read, schermo: &Mutex<Schermo>, linea: &Mutex<LineaAudio>, inizio: Instant) -> io::Result<()> {
+fn ascolta(s: &mut (impl Read + Write), video: bool, schermo: &Mutex<Schermo>, linea: &Mutex<LineaAudio>, inizio: Instant) -> io::Result<()> {
+    // chiede l'immagine intera, poi a ogni risposta solo ciò che cambia
+    let chiedi = |s: &mut dyn Write, solo_cambi: bool, im: &Immagine| {
+        let mut m = vec![3, solo_cambi as u8, 0, 0, 0, 0];
+        m.extend((im.l as u16).to_be_bytes());
+        m.extend((im.a as u16).to_be_bytes());
+        s.write_all(&m)
+    };
+    if video {
+        chiedi(s, false, &schermo.lock().unwrap().im)?;
+    }
     let mut dati = Vec::new();
     loop {
         match leggi::<1>(s)?[0] {
@@ -575,7 +591,7 @@ fn ascolta(s: &mut impl Read, schermo: &Mutex<Schermo>, linea: &Mutex<LineaAudio
                 }
                 let mut sc = schermo.lock().unwrap();
                 sc.cambiata = true;
-                sc.pronto = true;
+                chiedi(s, true, &sc.im)?;
             }
             1 => {
                 let n = u16_be(&leggi::<5>(s)?[3..]);
@@ -629,13 +645,14 @@ pub fn registra(p: &Parametri) -> Result<(), String> {
     .map_err(|e| format!("{}: {e}", p.file.display()))?;
 
     let inizio = Instant::now();
-    let schermo = Arc::new(Mutex::new(Schermo { im: Immagine { l, a, dati: vec![0; l * a * 4] }, pronto: true, ..Default::default() }));
+    let schermo = Arc::new(Mutex::new(Schermo { im: Immagine { l, a, dati: vec![0; l * a * 4] }, ..Default::default() }));
     let linea = Arc::new(Mutex::new(LineaAudio::default()));
     let mut lettore = s.try_clone().map_err(|e| e.to_string())?;
     {
         let (schermo, linea) = (schermo.clone(), linea.clone());
+        let video = p.video;
         std::thread::spawn(move || {
-            if let Err(e) = ascolta(&mut lettore, &schermo, &linea, inizio) {
+            if let Err(e) = ascolta(&mut lettore, video, &schermo, &linea, inizio) {
                 if e.kind() != io::ErrorKind::UnexpectedEof && e.kind() != io::ErrorKind::ConnectionReset {
                     eprintln!("VNC: {e}");
                 }
@@ -646,7 +663,7 @@ pub fn registra(p: &Parametri) -> Result<(), String> {
 
     let passo = Duration::from_secs_f64(1.0 / p.fps as f64);
     let mut prossimo = inizio;
-    let mut prima = true;
+    let mut rifiniture = 0;
     let mut copia = Immagine::default();
     loop {
         let t = inizio.elapsed();
@@ -659,14 +676,6 @@ pub fn registra(p: &Parametri) -> Result<(), String> {
                 copia.a = sc.im.a;
                 copia.dati.clone_from(&sc.im.dati);
             }
-            if p.video && sc.pronto && !sc.chiuso {
-                sc.pronto = false;
-                let mut m = vec![3, !prima as u8, 0, 0, 0, 0];
-                m.extend((sc.im.l as u16).to_be_bytes());
-                m.extend((sc.im.a as u16).to_be_bytes());
-                prima = false;
-                let _ = s.write_all(&m);
-            }
             (nuova, sc.chiuso)
         };
         let ms = t.as_millis() as u64;
@@ -674,6 +683,11 @@ pub fn registra(p: &Parametri) -> Result<(), String> {
             // anche a schermo fermo un fotogramma ogni tanto, per potersi spostare
             let fermo = v.ultima_chiave.is_some_and(|k| ms >= k + 2 * (SECONDI_CHIAVE * 1000.0) as u64);
             if nuova || fermo {
+                rifiniture = RIFINITURE;
+            } else if v.ultima_chiave.is_some() {
+                rifiniture -= rifiniture.min(1);
+            }
+            if nuova || fermo || rifiniture > 0 {
                 v.fotogramma(&copia, ms, &mut w)?;
             }
         }
