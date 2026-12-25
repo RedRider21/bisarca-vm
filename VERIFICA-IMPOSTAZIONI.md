@@ -34,7 +34,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Avanzate: appunti condivisi | sì | `qemu-vdagent` con appunti (serve spice-vdagent nell'ospite) | ✅ bidirezionale; ⚠️ una sola direzione non si può imporre |
 | Avanzate: trascinamento | sì | — | ⚠️ non ancora disponibile |
 | Descrizione | sì | solo nel file della VM | ✅ |
-| Cifratura dischi (cifrario, password) | sì | — | ⚠️ non ancora disponibile (prevista con LUKS di qemu-img) |
+| Cifratura dischi (cifrario, password) | sì | LUKS nei QCOW2 (`src/cifratura.rs`), password chiesta all'avvio | ✅ provata: cifrare, cambiare password e cifrario, togliere la cifratura con contenuto identico; password sbagliata rifiutata; avvio dal disco cifrato, stato salvato e clone completo. VDI, VHD, VMDK e RAW diventano QCOW2. Non ancora: cloni collegati |
 
 ## Sistema
 
@@ -174,7 +174,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 Le voci ⚠️ hanno un avviso esplicito all'avvio: nessuna impostazione viene
 ignorata in silenzio. In ordine di utilità:
 
-1. cifratura dei dischi;
+1. cifratura con i cloni collegati;
 2. modalità promiscua;
 3. registrazione: puntatore del mouse e schermi oltre il primo.
 

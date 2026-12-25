@@ -109,7 +109,7 @@ Le impostazioni sono le stesse, ma alcune voci corrispondono a funzioni di QEMU:
 | Accelerazione 3D | solo con VirtIO GPU su Linux (virgl) |
 | Schermo remoto | server VNC di QEMU (al posto di VRDP) |
 | Sistema → Accelerazione | in più la scelta del motore: automatico, KVM, WHPX, emulazione TCG |
-| Cifratura del disco | LUKS sui dischi QCOW2 (non ancora attiva) |
+| Cifratura del disco | LUKS (AES-XTS a 256 o 128 bit) su tutti i dischi, password chiesta all'avvio e mai salvata; quelli in altri formati diventano QCOW2 |
 | Finestra della macchina | per ora è la finestra di QEMU; quella identica a VirtualBox arriva in tappa 2 |
 
 Confronto completo funzione per funzione: [CONFRONTO-QEMU-VIRTUALBOX.md](CONFRONTO-QEMU-VIRTUALBOX.md).

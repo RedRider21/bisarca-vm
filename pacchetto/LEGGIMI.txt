@@ -41,6 +41,10 @@ RETE
   può vedere il traffico della scheda di rete del computer.
   Per toglierlo: sudo rm -r /usr/local/lib/bisarca /etc/bisarca
 
+CIFRATURA DEI DISCHI
+  Impostazioni → Generale → Cifratura del disco. La password viene chiesta a ogni
+  avvio e non è salvata da nessuna parte: se la perdi, i dati sono persi.
+
 REGISTRAZIONE DELLO SCHERMO
   Impostazioni → Schermo → Registrazione: filmato .webm (AV1 + Opus) nella
   cartella della macchina. Il puntatore del mouse non compare nel filmato e si

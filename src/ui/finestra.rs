@@ -1859,6 +1859,11 @@ impl Gestore {
     /// Avvia la VM del file `percorso`. `chiedi` = domandare se ripetere
     /// un'installazione non presidiata rimasta a metà.
     fn avvia_vm(self: &Rc<Self>, percorso: &Path, schermata: Schermata, chiedi: bool) {
+        self.avvia_vm_con(percorso, schermata, chiedi, None);
+    }
+
+    /// `chiavi` = password dei dischi cifrati, già verificate (None = da chiedere).
+    fn avvia_vm_con(self: &Rc<Self>, percorso: &Path, schermata: Schermata, chiedi: bool, chiavi: Option<crate::cifratura::Chiavi>) {
         let percorso = percorso.to_path_buf();
         let vm = match config::carica_vm(&percorso) {
             Ok(v) => v,
@@ -1902,7 +1907,12 @@ impl Gestore {
             return self.chiedi_permesso_rete(percorso, schermata);
         }
         let ripristino = vm.stato == StatoVm::Salvata && esecuzione::file_stato(&percorso).exists();
-        match esecuzione::avvia(&vm, &percorso, schermata) {
+        let cifrati = crate::cifratura::cifrati(&vm);
+        if chiavi.is_none() && !cifrati.is_empty() {
+            let g = self.clone();
+            return super::password::chiedi(&self.finestra(), &vm.nome, cifrati, move |c| g.avvia_vm_con(&percorso, schermata, false, Some(c)));
+        }
+        match esecuzione::avvia(&vm, &percorso, schermata, &chiavi.unwrap_or_default()) {
             Err(e) => self.messaggio(gtk::MessageType::Error, &format!("{} «{}».\n\n{e}", tr("Impossibile avviare la macchina virtuale"), vm.nome)),
             Ok((sessione, avvisi)) => {
                 let qmp = sessione.qmp.clone();

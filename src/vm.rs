@@ -718,6 +718,9 @@ pub struct Vm {
     pub stato: StatoVm,
     pub cifra_dischi: bool,
     pub cifrario: String,
+    /// Password di cifratura scritte nelle Impostazioni (nuova, conferma): mai salvate.
+    #[serde(skip)]
+    pub nuova_cifratura: (String, String),
     pub interfaccia: Interfaccia,
     pub non_presidiata: Option<NonPresidiata>,
 }
@@ -729,6 +732,7 @@ impl Default for Vm {
         Vm {
             cifra_dischi: false,
             cifrario: "AES-XTS256-PLAIN64".into(),
+            nuova_cifratura: Default::default(),
             interfaccia: Interfaccia::default(),
             uuid: String::new(),
             uuid_hardware: String::new(),

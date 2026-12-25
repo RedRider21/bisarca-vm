@@ -113,6 +113,8 @@ pub struct Avvio {
     pub multitocco: bool,
     /// File con la password VNC, scritto all'avvio e leggibile solo dall'utente.
     pub password_vnc: Option<PathBuf>,
+    /// File con la password di ogni disco cifrato.
+    pub chiavi: std::collections::HashMap<String, PathBuf>,
     /// Socket del server VNC locale da cui si registra lo schermo.
     pub registrazione: Option<PathBuf>,
     /// Cartella dei socket delle reti condivise; None se il QEMU in uso è
@@ -544,6 +546,11 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                         let fmt = if ottico { "raw" } else { formato(f) };
                         spec.push_str(&format!(",file={},format={fmt}", esc(f)));
                     }
+                    if d.tipo == TipoDispositivo::DiscoFisso && crate::cifratura::cifrato(Path::new(f)) {
+                        let chiave = avvio.chiavi.get(f).ok_or_else(|| format!("Il disco «{f}» è cifrato: serve la sua password."))?;
+                        arg(&["-object", &format!("secret,id=chiave-{drive},file={}", esc(&chiave.to_string_lossy()))]);
+                        spec.push_str(&format!(",encrypt.format=luks,encrypt.key-secret=chiave-{drive}"));
+                    }
                     if !ottico {
                         spec.push_str(&format!(",cache={cache}"));
                         if avvio.io_uring {
@@ -794,9 +801,6 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     if vm.trascinamento != "Disabilitato" && !vm.trascinamento.is_empty() {
         avvisi.push("Il trascinamento di file fra computer e macchina virtuale non è ancora disponibile.".into());
     }
-    if vm.cifra_dischi {
-        avvisi.push("La cifratura dei dischi non è ancora disponibile: i dischi restano in chiaro.".into());
-    }
 
     // ---------------- Installazione non presidiata ----------------
     if let Some(inst) = &avvio.installazione {
@@ -853,7 +857,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, password_vnc: None, registrazione: None, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, password_vnc: None, chiavi: Default::default(), registrazione: None, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {

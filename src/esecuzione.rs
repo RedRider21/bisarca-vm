@@ -243,9 +243,9 @@ fn aspetta_file(p: &Path, max: Duration) -> bool {
 }
 
 /// Avvia la VM. Restituisce la sessione e gli avvisi da mostrare. Se l'avvio
-/// non riesce non lascia file temporanei.
-pub fn avvia(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(Sessione, Vec<String>), String> {
-    let r = avvia_interno(vm, percorso_vm, schermata);
+/// non riesce non lascia file temporanei. `chiavi` = password dei dischi cifrati.
+pub fn avvia(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &crate::cifratura::Chiavi) -> Result<(Sessione, Vec<String>), String> {
+    let r = avvia_interno(vm, percorso_vm, schermata, chiavi);
     if r.is_err() {
         let _ = fs::remove_dir_all(cartella_run(&vm.uuid));
         if let Ok(c) = cartella_tpm(&vm.uuid) {
@@ -256,7 +256,7 @@ pub fn avvia(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(Sessi
 }
 
 /// Scrive un file leggibile solo dall'utente.
-fn scrivi_privato(f: &Path, dati: &[u8]) -> std::io::Result<()> {
+pub fn scrivi_privato(f: &Path, dati: &[u8]) -> std::io::Result<()> {
     let mut o = fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -264,7 +264,7 @@ fn scrivi_privato(f: &Path, dati: &[u8]) -> std::io::Result<()> {
     o.open(f)?.write_all(dati)
 }
 
-fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(Sessione, Vec<String>), String> {
+fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &crate::cifratura::Chiavi) -> Result<(Sessione, Vec<String>), String> {
     let amb = Ambiente::rileva();
     let run = cartella_run(&vm.uuid);
     let _ = fs::remove_dir_all(&run);
@@ -336,6 +336,14 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         password_vnc = Some(f);
     }
 
+    // password dei dischi: come sopra, e il file sparisce appena QEMU l'ha letto
+    let mut file_chiavi = std::collections::HashMap::new();
+    for (i, (disco, pw)) in chiavi.iter().enumerate() {
+        let f = run.join(format!("disco{i}.pw"));
+        scrivi_privato(&f, pw.as_bytes()).map_err(|e| format!("{}: {e}", f.display()))?;
+        file_chiavi.insert(disco.clone(), f);
+    }
+
     let stato = file_stato(percorso_vm);
     let avvio = Avvio {
         schermata,
@@ -351,6 +359,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         limite_cpu: crate::motore::limite_cpu(),
         multitocco: crate::motore::versione_qemu() >= (8, 0),
         password_vnc,
+        chiavi: file_chiavi,
         registrazione: vm.schermo.registrazione.then(|| run.join("registra.sock")),
         // «reconnect-ms» esiste dalla 9.2
         reti: (crate::motore::versione_qemu() >= (9, 2)).then(crate::rete::cartella),
@@ -432,6 +441,19 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
                 cmd.avvisi.push(format!("La registrazione non è partita: {e}"));
             }
         }
+    }
+    if !avvio.chiavi.is_empty() {
+        let (sock, file) = (qmp.clone(), avvio.chiavi.values().cloned().collect::<Vec<_>>());
+        std::thread::spawn(move || {
+            // QMP risponde solo a dischi aperti (LUKS: circa due secondi l'uno)
+            let inizio = Instant::now();
+            while comando(&sock, "query-status", json!({})).is_err() && processo_vivo(pid) && inizio.elapsed() < Duration::from_secs(120) {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            for f in file {
+                let _ = fs::remove_file(f);
+            }
+        });
     }
     let eventi = Arc::new(Mutex::new(Vec::new()));
     if let Some(p) = &prep {
@@ -872,7 +894,7 @@ mod test {
         let mut vm = Vm::nuova("Prova avvio", "Ubuntu_64", 256, 1, false, None, Some(disco.to_string_lossy().into_owned()));
         vm.audio.driver = "Audio Null".into();
         let percorso = dir.join("Prova avvio.bvm");
-        let (mut s, _) = avvia(&vm, &percorso, Schermata::Nessuna).unwrap();
+        let (mut s, _) = avvia(&vm, &percorso, Schermata::Nessuna, &Default::default()).unwrap();
         assert!(aspetta_file(&s.qmp, Duration::from_secs(5)), "{}", coda_registro(&percorso, 20));
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(stato(&s.qmp).as_deref(), Some("running"), "{}", coda_registro(&percorso, 20));
@@ -891,7 +913,7 @@ mod test {
         s.chiudi();
         assert!(file_stato(&percorso).exists());
         // ripristino dello stato salvato
-        let (mut s, _) = avvia(&vm, &percorso, Schermata::Nessuna).unwrap();
+        let (mut s, _) = avvia(&vm, &percorso, Schermata::Nessuna, &Default::default()).unwrap();
         assert!(aspetta_file(&s.qmp, Duration::from_secs(5)));
         completa_ripristino(&s.qmp, &file_stato(&percorso)).unwrap();
         assert_eq!(stato(&s.qmp).as_deref(), Some("running"), "{}", coda_registro(&percorso, 20));
@@ -1100,7 +1122,7 @@ mod test {
         for vm in &varianti {
             let percorso = dir.join(&vm.nome).join(format!("{}.bvm", vm.nome));
             fs::create_dir_all(percorso.parent().unwrap()).unwrap();
-            match avvia(vm, &percorso, Schermata::Nessuna) {
+            match avvia(vm, &percorso, Schermata::Nessuna, &Default::default()) {
                 Err(e) => fallite.push(format!("{}: {e}", vm.nome)),
                 Ok((mut s, _avvisi)) => {
                     let pronto = aspetta_file(&s.qmp, Duration::from_secs(5));
@@ -1191,6 +1213,7 @@ mod test {
             qmp: run.join("qmp.sock"),
             nvram: None,
             tpm: None,
+            chiavi: Default::default(),
             stato_salvato: None,
             installazione: Some(inst),
             qmp_eventi: Some(run.join("eventi.sock")),
@@ -1293,7 +1316,7 @@ mod test {
         };
 
         // 1) installazione
-        let (mut s, avvisi) = avvia(&vm, &percorso, Schermata::Nessuna).unwrap();
+        let (mut s, avvisi) = avvia(&vm, &percorso, Schermata::Nessuna, &Default::default()).unwrap();
         println!("installazione avviata ({:?}), avvisi: {avvisi:?}", s.installazione);
         let inizio = Instant::now();
         let mut ultimo = Instant::now();
@@ -1316,7 +1339,7 @@ mod test {
         assert!(vm2.non_presidiata.is_none());
         assert!(!non_presidiata::cartella(&percorso).exists());
         assert!(!fs::read_to_string(&percorso).unwrap().contains("Bisarca-prova1"), "password rimasta nel file della VM");
-        let (mut s, _) = avvia(&vm2, &percorso, Schermata::Nessuna).unwrap();
+        let (mut s, _) = avvia(&vm2, &percorso, Schermata::Nessuna, &Default::default()).unwrap();
         assert!(s.installazione.is_none());
         let qga = cartella_run(&vm2.uuid).join("qga.sock");
         let inizio = Instant::now();

@@ -9,6 +9,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::config::{self, Globale, Supporto};
 use crate::supporti;
@@ -148,6 +149,9 @@ pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: imp
             let da_p = PathBuf::from(&da);
             let peso = supporti::info(&da_p).dimensione_effettiva.max(1);
             let a = match op.tipo {
+                TipoClone::Collegato if crate::cifratura::cifrato(&da_p) => {
+                    return Err("I dischi di questa macchina sono cifrati: scegli il clone completo, che tiene la stessa password.".into());
+                }
                 TipoClone::Collegato => {
                     let fmt = formato(&da_p);
                     let mio = dir.join("Snapshots").join(format!("{{{}}}.qcow2", gtk::glib::uuid_string_random()));
@@ -179,7 +183,8 @@ pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: imp
                         a = dir.join(format!("{}-{k}.{}", Path::new(&nome_file).file_stem().unwrap_or_default().to_string_lossy(), estensione(&da_p)));
                         k += 1;
                     }
-                    if op.tutto && supporti::catena(&da_p).is_empty() {
+                    // un disco cifrato si copia com'è: stessa password, senza doverla chiedere
+                    if crate::cifratura::cifrato(&da_p) || op.tutto && supporti::catena(&da_p).is_empty() {
                         operazioni.push(Operazione::CopiaFile { da: da_p.clone(), a: a.clone() });
                     } else {
                         operazioni.push(Operazione::Converti { da: da_p.clone(), a: a.clone(), formato: formato(&da_p) });
@@ -223,10 +228,17 @@ fn copia_cartella(da: &Path, a: &Path) -> std::io::Result<()> {
 
 /// `qemu-img convert -p`, con l'avanzamento (0..1) letto dalla sua uscita.
 fn converti(da: &Path, a: &Path, formato: &str, avanzamento: &dyn Fn(f64)) -> Result<(), String> {
-    let mut figlio = Command::new(supporti::qemu_img())
-        .args(["convert", "-p", "-O", formato])
-        .arg(da)
-        .arg(a)
+    let mut c = Command::new(supporti::qemu_img());
+    c.args(["convert", "-p", "-O", formato]).arg(da).arg(a);
+    con_avanzamento(c, avanzamento, None).inspect_err(|_| {
+        let _ = fs::remove_file(a);
+    })
+}
+
+/// Esegue un `qemu-img ... -p` seguendone l'avanzamento; con `annulla` vero lo ferma.
+pub fn con_avanzamento(mut c: Command, avanzamento: &dyn Fn(f64), annulla: Option<&AtomicBool>) -> Result<(), String> {
+    let fermo = || annulla.is_some_and(|a| a.load(Ordering::Relaxed));
+    let mut figlio = c
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -235,6 +247,9 @@ fn converti(da: &Path, a: &Path, formato: &str, avanzamento: &dyn Fn(f64)) -> Re
     let mut buf = [0u8; 256];
     let mut riga = String::new();
     while let Ok(n) = uscita.read(&mut buf) {
+        if fermo() {
+            let _ = figlio.kill();
+        }
         if n == 0 {
             break;
         }
@@ -251,10 +266,11 @@ fn converti(da: &Path, a: &Path, formato: &str, avanzamento: &dyn Fn(f64)) -> Re
         }
     }
     let o = figlio.wait_with_output().map_err(|e| e.to_string())?;
-    if o.status.success() {
+    if fermo() {
+        Err("Operazione annullata.".into())
+    } else if o.status.success() {
         Ok(())
     } else {
-        let _ = fs::remove_file(a);
         Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
     }
 }

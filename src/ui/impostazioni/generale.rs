@@ -79,6 +79,13 @@ pub fn generale(m: &Modello) -> Sezione {
 
     // --- Cifratura del disco ---
     let g = griglia();
+    // conta lo stato vero dei dischi, non quello che era stato chiesto
+    let gia_cifrati = !crate::cifratura::cifrati(&m.borrow()).is_empty();
+    {
+        let mut v = m.borrow_mut();
+        v.cifra_dischi = gia_cifrati;
+        v.cifrario = CIFRARI[if gia_cifrati { 0 } else { 1 }].into();
+    }
     let cifra = casella("C_ifra dischi", m.borrow().cifra_dischi);
     g.attach(&cifra, 0, 0, 2, 1);
     let cifrario = tendina_valore(&CIFRARI, &m.borrow().cifrario);
@@ -90,12 +97,13 @@ pub fn generale(m: &Modello) -> Sezione {
     pw2.set_show_peek_icon(true);
     let l3 = riga(&g, 3, "Conferma nuova password di cifratura", &pw2);
     g.attach(
-        &nota("La cifratura si applica ai dischi in formato QCOW2 (LUKS) quando la VM viene salvata."),
+        &nota("La cifratura si applica con OK a tutti i dischi della macchina (AES con LUKS); quelli in altri formati diventano QCOW2. La password viene chiesta a ogni avvio: se la perdi, i dati non si possono recuperare. Lo stato salvato e le condivisioni non sono cifrati."),
         1,
         4,
         1,
         1,
     );
+    let campi_pw = (pw1.clone(), pw2.clone());
     let dipendenti: Vec<gtk::Widget> =
         vec![cifrario.clone().upcast(), pw1.upcast(), pw2.upcast(), l1.upcast(), l2.upcast(), l3.upcast()];
     let aggiorna = {
@@ -113,6 +121,14 @@ pub fn generale(m: &Modello) -> Sezione {
     {
         let m = m.clone();
         cifrario.connect_selected_notify(move |d| m.borrow_mut().cifrario = valore_tendina(&CIFRARI, d));
+    }
+    for (campo, seconda) in [(&campi_pw.0, false), (&campi_pw.1, true)] {
+        let m = m.clone();
+        campo.connect_changed(move |e| {
+            let mut v = m.borrow_mut();
+            let c = if seconda { &mut v.nuova_cifratura.1 } else { &mut v.nuova_cifratura.0 };
+            *c = e.text().to_string();
+        });
     }
     let cifratura = pagina(&g);
     esperto.push(cifratura.clone());

@@ -827,7 +827,7 @@ mod test {
             vm.schermo.qualita_video_kbps = k.parse().unwrap();
         }
         let bvm = dir.join("filmato.bvm");
-        let (mut s, avvisi) = crate::esecuzione::avvia(&vm, &bvm, crate::qemu::Schermata::Nessuna).unwrap();
+        let (mut s, avvisi) = crate::esecuzione::avvia(&vm, &bvm, crate::qemu::Schermata::Nessuna, &Default::default()).unwrap();
         println!("avvisi: {avvisi:?}");
         let inizio = Instant::now();
         while s.viva() && inizio.elapsed() < Duration::from_secs(120) {

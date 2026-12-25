@@ -55,7 +55,8 @@ Obiettivo: lo zip su GitHub contiene tutto, chi lo scarica non deve installare a
 - [x] Bridge (anche Wi-Fi) e «Scheda solo host» senza configurazione manuale: `bisarca-rete` installato la prima volta con la password; provati sul Wi-Fi vero
 - [ ] Modalità promiscua «Permetti MV» e «Permetti tutto»
 - [x] «Rete cloud [SPERIMENTALE]» nell'elenco (solo voce, come VirtualBox senza cloud configurato)
-- [ ] Cifratura dei dischi (LUKS di QEMU, password all'avvio)
+- [x] Cifratura dei dischi (LUKS di QEMU, password all'avvio): cifra, cambia password o cifrario, toglie la cifratura
+- [ ] Cifratura con i cloni collegati (disco differenziale e base cifrati)
 - [ ] Trascinamento di file fra computer e macchina
 
 ## 6. Voci di menu e finestre ancora «non disponibile»

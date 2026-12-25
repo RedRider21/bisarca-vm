@@ -139,6 +139,13 @@ comprese le schede nascoste.
   kernel (GRO/GSO) si ridividono. Wi-Fi: traduzione del MAC con tabella IP → macchina (IPv4, ARP, IPv6/ND) e
   DHCP in broadcast. Solo host: TAP `bisarcaN` 192.168.56.1/24 e DHCP (.100, macchine .101-.254). Prove senza
   permessi: `BISARCA_RETE=<bisarca-rete>` in uno spazio `unshare -Urn`, `BISARCA_COME_WIFI=1` forza la traduzione.
+- Cifratura (`src/cifratura.rs`, finestre `ui/password.rs` e `ui/impostazioni/cifratura.rs`): conta
+  l'intestazione del file (`crypt_method` = 2), non l'impostazione. Cifrare, decifrare e cambiare cifrario =
+  `qemu-img convert` su `<disco>.cifratura-tmp`, fsync, poi sostituzione di tutti i dischi; cambio password =
+  `qemu-img amend` (aggiunge la nuova, toglie la vecchia). Password verificata con `qemu-img map` (`info` non la
+  controlla; `bench` di QEMU 7.0 non accetta `--object`). Password solo in file 0600 in `$XDG_RUNTIME_DIR`,
+  cancellati appena QEMU risponde a QMP. Fuori dalla cartella della macchina l'originale in chiaro convertito resta
+  (può essere di VirtualBox) e Bisarca lo dice. Velocità misurata: circa 1,1 GiB/s in scrittura contro 1,8 in chiaro.
 - Registrazione (`src/registrazione.rs`): processo a parte `bisarca --registra <run>/registra.json`, così
   sopravvive alla chiusura del gestore; legge schermo e audio da un secondo `-vnc unix:` locale, codifica
   con rav1e (AV1, serve `nasm` per compilarlo) e opus-rs, scrive il WebM. Le dimensioni del file si

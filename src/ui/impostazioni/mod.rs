@@ -7,6 +7,7 @@
 mod altre;
 pub mod archiviazione;
 pub mod campi;
+mod cifratura;
 pub mod generale;
 pub mod periferiche;
 
@@ -40,6 +41,16 @@ fn verifica(vm: &Vm) -> (Vec<String>, Vec<String>) {
     }
     if vm.sistema.secure_boot && vm.sistema.firmware != Firmware::Efi {
         errori.push(tr("Secure Boot richiede UEFI."));
+    }
+    if vm.cifra_dischi {
+        let (nuova, conferma) = &vm.nuova_cifratura;
+        if nuova != conferma {
+            errori.push(tr("Le password di cifratura non coincidono."));
+        } else if crate::cifratura::dischi(vm).is_empty() {
+            errori.push(tr("La macchina non ha dischi da cifrare."));
+        } else if nuova.is_empty() && crate::cifratura::cifrati(vm).is_empty() {
+            errori.push(tr("Scrivi la password di cifratura dei dischi."));
+        }
     }
     let tipo = vm.tipo();
     if tipo.tpm && vm.sistema.tpm != "2.0" {
@@ -136,8 +147,10 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
         aiuto.connect_clicked(move |_| crate::ui::util::non_disponibile(Some(&f), &tr("Guida")));
     }
     {
+        let (m_ok, glob_ok) = (m.clone(), glob.clone());
         let (f, m, glob) = (finestra.clone(), m.clone(), glob.clone());
-        ok.connect_clicked(move |_| {
+        let percorso_vm = percorso.clone();
+        let salva: Rc<dyn Fn()> = Rc::new(move || {
             let mut vm = m.borrow().clone();
             vm.nome = vm.nome.trim().to_string();
             let mut g = glob.borrow_mut();
@@ -169,6 +182,8 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
                 }
             }
         });
+        let (f, m, glob) = (finestra.clone(), m_ok, glob_ok);
+        ok.connect_clicked(move |_| cifratura::prima_di_salvare(&f, &m, &glob, &percorso_vm, salva.clone()));
     }
     finestra.present();
 
