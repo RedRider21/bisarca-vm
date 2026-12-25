@@ -28,6 +28,10 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 ## ▶ RIPARTIRE DA QUI (25/12/2026)
 Fatti dopo la 0.6.0, solo in locale (commit, niente su GitHub): bridge anche Wi-Fi e solo host (`bisarca-rete`),
 cifratura dei dischi con password all'avvio.
+0. **Difetto della 0.6.0 pubblicata:** il QEMU incluso è compilato senza spice-protocol e spice-server, quindi con
+   gli appunti condivisi attivi o la scheda QXL la macchina non parte. Dal 26/12 Bisarca avvisa e parte lo stesso;
+   resta da ricostruire il motore con SPICE (spice-0.16.0.tar.bz2 e spice-protocol-0.14.5.tar.xz, 1.705.981 byte,
+   da chiedere) e pubblicare la correzione.
 1. Rifare lo zip di prova con `strumenti/crea-pacchetto.sh` (interrotto il 25/12: prima mettere da parte `dist/`,
    che contiene la 0.6.0 pubblicata, e rimetterla dopo) e provare la cifratura dal pacchetto scompattato.
 2. Poi, nell'ordine: trascinamento dei file fra computer e macchina, cifratura con i cloni collegati, modalità

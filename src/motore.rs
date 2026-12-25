@@ -10,18 +10,26 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-/// Cartella del motore: `$BISARCA_MOTORE`, poi `motore/` accanto
+/// Cartella del motore: `$BISARCA_MOTORE` («sistema» = QEMU del sistema), poi `motore/` accanto
 /// all'eseguibile, poi (sviluppo) `target/terzi/motore`.
 pub fn cartella() -> Option<PathBuf> {
     static C: OnceLock<Option<PathBuf>> = OnceLock::new();
     C.get_or_init(|| {
         let mut candidati = Vec::new();
         if let Some(m) = std::env::var_os("BISARCA_MOTORE") {
+            if m == "sistema" {
+                return None;
+            }
             candidati.push(PathBuf::from(m));
         }
         if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
             candidati.push(d.join("motore"));
             candidati.push(d.join("..").join("terzi").join("motore"));
+            // i test stanno in target/debug/deps: devono provare lo stesso
+            // motore del pacchetto, non il QEMU del sistema
+            if cfg!(test) {
+                candidati.push(d.join("../../terzi/motore"));
+            }
         }
         candidati.into_iter().find(|c| c.join("bin").join(eseguibile("qemu-system-x86_64")).is_file())
     })
@@ -85,6 +93,27 @@ pub fn versione_qemu() -> (u32, u32) {
             .and_then(|o| leggi_versione(&String::from_utf8_lossy(&o.stdout)))
             .unwrap_or((0, 0))
     })
+}
+
+/// Il QEMU in uso ha questa periferica (`-device`) o canale (`-chardev`)?
+/// Dipende da come è stato compilato, non dalla versione.
+fn elenca(opzione: &str, voce: &str) -> bool {
+    std::process::Command::new(programma("qemu-system-x86_64"))
+        .args([opzione, "help"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.trim() == voce || l.starts_with(&format!("name \"{voce}\""))))
+}
+
+/// Scheda grafica QXL.
+pub fn qxl() -> bool {
+    static R: OnceLock<bool> = OnceLock::new();
+    *R.get_or_init(|| elenca("-device", "qxl-vga"))
+}
+
+/// Appunti condivisi (canale con spice-vdagent).
+pub fn vdagent() -> bool {
+    static R: OnceLock<bool> = OnceLock::new();
+    *R.get_or_init(|| elenca("-chardev", "qemu-vdagent"))
 }
 
 #[cfg(test)]

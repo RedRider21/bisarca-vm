@@ -111,6 +111,9 @@ pub struct Avvio {
     pub limite_cpu: bool,
     /// Il QEMU in uso ha virtio-multitouch-pci (dalla 8.0).
     pub multitocco: bool,
+    /// Il QEMU in uso ha la scheda QXL e il canale degli appunti.
+    pub qxl: bool,
+    pub vdagent: bool,
     /// File con la password VNC, scritto all'avvio e leggibile solo dall'utente.
     pub password_vnc: Option<PathBuf>,
     /// File con la password di ogni disco cifrato.
@@ -372,6 +375,10 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         SchedaGrafica::VirtioGpu | SchedaGrafica::VmwareSvga => {
             let dev = if tre_d { "virtio-vga-gl" } else { "virtio-vga" };
             arg(&["-device", &format!("{dev},max_outputs={monitor}")]);
+        }
+        SchedaGrafica::Qxl if !avvio.qxl => {
+            avvisi.push("Il QEMU in uso non ha la scheda QXL: la macchina usa la VirtIO GPU.".into());
+            arg(&["-device", &format!("virtio-vga,max_outputs={monitor}")]);
         }
         SchedaGrafica::Qxl => {
             arg(&["-device", &format!("qxl-vga,vgamem_mb={}", memoria_video(sc.memoria_video_mb, 256))]);
@@ -791,7 +798,9 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     }
 
     // ---------------- Appunti e trascinamento ----------------
-    if appunti {
+    if appunti && !avvio.vdagent {
+        avvisi.push("Il QEMU in uso non ha il canale degli appunti: in questa sessione gli appunti non sono condivisi.".into());
+    } else if appunti {
         arg(&["-chardev", "qemu-vdagent,id=vdagent,name=vdagent,clipboard=on"]);
         arg(&["-device", "virtserialport,bus=vser.0,chardev=vdagent,name=com.redhat.spice.0"]);
         if vm.appunti_condivisi != "Bidirezionale" {
@@ -857,7 +866,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, password_vnc: None, chiavi: Default::default(), registrazione: None, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, qxl: true, vdagent: true, password_vnc: None, chiavi: Default::default(), registrazione: None, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {

@@ -139,6 +139,8 @@ comprese le schede nascoste.
   kernel (GRO/GSO) si ridividono. Wi-Fi: traduzione del MAC con tabella IP → macchina (IPv4, ARP, IPv6/ND) e
   DHCP in broadcast. Solo host: TAP `bisarcaN` 192.168.56.1/24 e DHCP (.100, macchine .101-.254). Prove senza
   permessi: `BISARCA_RETE=<bisarca-rete>` in uno spazio `unshare -Urn`, `BISARCA_COME_WIFI=1` forza la traduzione.
+- Test e motore: `cargo test` usa `target/terzi/motore`, lo stesso del pacchetto; `BISARCA_MOTORE=sistema` prova
+  invece il QEMU del sistema. `tutte_le_impostazioni` va passato con entrambi, in sequenza (stesse porte VNC).
 - Cifratura (`src/cifratura.rs`, finestre `ui/password.rs` e `ui/impostazioni/cifratura.rs`): conta
   l'intestazione del file (`crypt_method` = 2), non l'impostazione. Cifrare, decifrare e cambiare cifrario =
   `qemu-img convert` su `<disco>.cifratura-tmp`, fsync, poi sostituzione di tutti i dischi; cambio password =
