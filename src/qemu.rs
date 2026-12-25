@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::rete::Tipo;
 use crate::vm::{
     Acceleratore, ControllerAudio, ControllerUsb, Connessione, DispositivoAvvio, Firmware, ModelloScheda, SchedaGrafica, TipoBus,
     TipoDispositivo, Vm,
@@ -114,6 +115,9 @@ pub struct Avvio {
     pub password_vnc: Option<PathBuf>,
     /// Socket del server VNC locale da cui si registra lo schermo.
     pub registrazione: Option<PathBuf>,
+    /// Cartella dei socket delle reti condivise; None se il QEMU in uso è
+    /// troppo vecchio per collegarvisi.
+    pub reti: Option<PathBuf>,
 }
 
 /// Cosa aggiunge l'installazione non presidiata (vedi `non_presidiata.rs`).
@@ -139,6 +143,8 @@ pub struct Comando {
     /// Cartelle condivise via virtiofs: virtiofsd va avviato prima di QEMU,
     /// uno per cartella (socket, cartella, sola lettura).
     pub virtiofs: Vec<(PathBuf, String, bool)>,
+    /// Reti condivise fra macchine, da avviare prima di QEMU.
+    pub reti: Vec<(Tipo, String)>,
 }
 
 /// UUID nel formato 8-4-4-4-12 (QEMU rifiuta gli altri).
@@ -633,21 +639,43 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     }
 
     // ---------------- Rete ----------------
+    let mut reti = Vec::new();
     for (i, n) in vm.rete.iter().enumerate().filter(|(_, n)| n.abilitata) {
         let id = format!("net{i}");
         let netdev = match n.connessione {
             Connessione::NonConnessa => None,
-            Connessione::Nat | Connessione::ReteNat => {
+            Connessione::Nat => {
                 let mut s = format!("user,id={id}");
                 for r in &n.inoltro_porte {
                     let proto = if r.protocollo.eq_ignore_ascii_case("UDP") { "udp" } else { "tcp" };
                     s.push_str(&format!(",hostfwd={proto}:{}:{}-{}:{}", r.ip_host.trim(), r.porta_host, r.ip_ospite.trim(), r.porta_ospite));
                 }
-                if n.connessione == Connessione::ReteNat {
-                    avvisi.push(format!("Scheda {}: la «Rete NAT» condivisa fra più macchine non è ancora disponibile; la scheda usa il NAT semplice.", i + 1));
-                }
                 Some(s)
             }
+            Connessione::ReteNat | Connessione::ReteInterna => {
+                let tipo = if n.connessione == Connessione::ReteNat { Tipo::Nat } else { Tipo::Interna };
+                let nome = match n.nome.trim() {
+                    "" => tipo.nome_predefinito(),
+                    x => x,
+                };
+                match &avvio.reti {
+                    Some(dir) => {
+                        let sock = crate::rete::socket(dir, tipo, nome);
+                        if !reti.iter().any(|(t, x)| *t == tipo && x == nome) {
+                            reti.push((tipo, nome.to_string()));
+                        }
+                        // se lo switch si ferma e riparte la macchina si ricollega
+                        Some(format!("stream,id={id},server=off,addr.type=unix,addr.path={},reconnect-ms=1000", esc(&sock.to_string_lossy())))
+                    }
+                    None if tipo == Tipo::Nat => {
+                        avvisi.push(format!("Scheda {}: la «Rete con NAT» condivisa richiede QEMU 9.2 o successivo (quello incluso nel pacchetto); la scheda usa il NAT semplice.", i + 1));
+                        Some(format!("user,id={id}"))
+                    }
+                    // solo sull'interfaccia locale: la rete interna non deve uscire dal computer
+                    None => Some(format!("socket,id={id},mcast=230.0.0.1:{},localaddr=127.0.0.1", porta_rete_interna(nome))),
+                }
+            }
+            Connessione::ReteCloud => return Err(format!("Scheda {}: nessuna rete cloud configurata. Scegli un altro tipo di connessione.", i + 1)),
             Connessione::Bridge => {
                 if n.nome.trim().is_empty() {
                     return Err(format!("Scheda {}: scegli l'interfaccia per la rete con bridge.", i + 1));
@@ -660,10 +688,6 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                 Some(format!("bridge,id={id},br={}", esc(n.nome.trim())))
             }
             Connessione::SoloHost => Some(format!("tap,id={id},ifname={},script=no,downscript=no", esc(n.nome.trim()))),
-            Connessione::ReteInterna => {
-                let nome = if n.nome.trim().is_empty() { "intnet" } else { n.nome.trim() };
-                Some(format!("socket,id={id},mcast=230.0.0.1:{}", porta_rete_interna(nome)))
-            }
             Connessione::Generico => {
                 let spec = n.nome.trim();
                 if spec.is_empty() || !spec.contains(',') {
@@ -807,7 +831,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     if let Some(f) = &avvio.stato_salvato {
         arg(&["-incoming", &format!("exec:cat {}", shell(&f.to_string_lossy()))]);
     }
-    Ok(Comando { argomenti: a, avvisi, virtiofs })
+    Ok(Comando { argomenti: a, avvisi, virtiofs, reti })
 }
 
 #[cfg(test)]
@@ -830,7 +854,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, password_vnc: None, registrazione: None }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, password_vnc: None, registrazione: None, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -956,7 +980,7 @@ mod test {
         let c = comando(&vm, &amb(), &avvio()).unwrap();
         assert!(ha(&c, ("-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22")));
         assert!(ha(&c, ("-device", "e1000,id=nic0,netdev=net0,mac=08:00:27:aa:bb:cc,bootindex=1")));
-        assert!(contiene(&c, "socket,id=net1,mcast=230.0.0.1:"));
+        assert!(contiene(&c, "stream,id=net1,server=off,addr.type=unix,addr.path=/r/interna-"));
         assert!(contiene(&c, "virtio-net-pci,id=nic1,netdev=net1"));
     }
 

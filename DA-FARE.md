@@ -26,6 +26,7 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 - [x] Salva lo stato con le cartelle 9p montate: provato con qemu-guest-agent (cartelle smontate, stato salvato, ripresa con la memoria intatta, cartelle rimontate da sole) e senza agente (messaggio, macchina accesa)
 
 ## ▶ RIPARTIRE DA QUI (24/12/2026)
+Fatti dopo, solo in locale: rete con NAT condivisa, rete interna con lo switch, voce Rete cloud.
 Ultima pubblicata: **0.6.0** (24/12/2026): iothread, limite CPU, multitocco, password VNC, registrazione, correzione del riavvio rapido, sorgenti e licenze.
 Prossimo: aree 5, 6, 7; prova dello zip su un'altra distribuzione desktop; Windows con la tappa 3.
 Per ricostruire il motore: `strumenti/costruisci-motore.sh` (download in target/terzi/scarichi).
@@ -49,9 +50,10 @@ Obiettivo: lo zip su GitHub contiene tutto, chi lo scarica non deve installare a
 - [ ] Registrazione: puntatore del mouse nel filmato (con VNC QEMU non ne dà la posizione; si risolve con la finestra della macchina nostra, tappa 2) e schermi oltre il primo
 
 ## 5. Rete e generale
-- [ ] «Rete con NAT» condivisa fra più macchine
+- [x] «Rete con NAT» condivisa fra più macchine e «Rete interna» (`src/rete.rs`, switch in Rust): provate con 3 macchine e dall'interfaccia
+- [ ] Rete con NAT: inoltro delle porte e indirizzi a scelta (gestore delle reti, tappa 2); più di 16 macchine per rete
 - [ ] Bridge e «Scheda solo host» senza configurazione manuale (con il gestore delle reti, tappa 2)
-- [ ] «Rete cloud [SPERIMENTALE]» nell'elenco (solo voce, come VirtualBox senza cloud configurato)
+- [x] «Rete cloud [SPERIMENTALE]» nell'elenco (solo voce, come VirtualBox senza cloud configurato)
 - [ ] Cifratura dei dischi (LUKS di QEMU, password all'avvio)
 - [ ] Trascinamento di file fra computer e macchina
 

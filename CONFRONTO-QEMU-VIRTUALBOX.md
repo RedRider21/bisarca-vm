@@ -26,8 +26,8 @@ quando il programma gira su Linux o su Windows.
 | NAT + inoltro delle porte | `-netdev user,hostfwd=` | ✅ | ✅ |
 | Scheda con bridge | tap + bridge (`qemu-bridge-helper`) | ⚠️ servono permessi | ⚠️ TAP-Windows |
 | Scheda solo host | tap senza uscita verso l'esterno | ⚠️ permessi | ⚠️ TAP-Windows |
-| Rete interna | socket multicast fra le VM | ✅ | ✅ |
-| Rete NAT (condivisa fra VM) | da costruire: bridge + dnsmasq | ⚠️ | ⚠️ |
+| Rete interna | switch in Rust dentro Bisarca (`stream` di QEMU) | ✅ | ⚠️ tappa 3 |
+| Rete NAT (condivisa fra VM) | switch in Rust + NAT di QEMU, senza permessi di amministratore | ✅ | ⚠️ tappa 3 |
 | Modelli di scheda (PRO/1000, PCnet, virtio…) | `e1000`, `e1000-82544gc`, `e1000-82545em`, `pcnet`, `virtio-net`, `usb-net`, in più `e1000e`, `rtl8139` (manca solo la 82583V sperimentale) | ✅ | ✅ |
 | **Periferiche** | | | |
 | Audio | PulseAudio/PipeWire/ALSA su Linux, WASAPI/DirectSound su Windows | ✅ | ✅ |

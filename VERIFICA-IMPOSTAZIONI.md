@@ -109,12 +109,12 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 |---|---|---|---|
 | Non connesso | sì | scheda senza rete | ✅ |
 | NAT + inoltro delle porte | sì | `user` + `hostfwd` | ✅ |
-| Rete con NAT | sì | NAT semplice | ⚠️ rete condivisa fra macchine non ancora |
+| Rete con NAT | sì | switch di Bisarca (`src/rete.rs`) + NAT di QEMU, collegati con `stream` | ✅ provata con 3 macchine: DHCP, DNS, Internet e macchine che si vedono fra loro. Indirizzi 10.0.2.0/24; l'inoltro delle porte di queste reti arriva con il gestore delle reti (tappa 2) |
 | Scheda con bridge | sì | `bridge` (serve `qemu-bridge-helper`) | ⚙️ richiede configurazione dell'host |
-| Rete interna | sì | `socket` multicast per nome | ✅ |
+| Rete interna | sì | switch di Bisarca, uno per nome | ✅ 465 MiB/s fra due macchine (circa 100 con il multicast di prima); con un QEMU prima della 9.2 resta il multicast, solo sull'interfaccia locale |
 | Scheda solo host | sì | `tap` | ⚙️ richiede configurazione dell'host |
 | Driver generico | sì | specifica QEMU scritta a mano | ✅ |
-| Rete cloud | no | — | non pertinente (servizio Oracle Cloud) |
+| Rete cloud [SPERIMENTALE] | sì, solo la voce | — | come VirtualBox senza un profilo cloud: la macchina non parte e il messaggio lo spiega |
 | PCnet-PCI II, PCnet-FAST III | sì (FAST III nuovo in 0.3.0) | `pcnet` | ✅ |
 | Intel PRO/1000 MT Desktop | sì | `e1000` | ✅ |
 | Intel PRO/1000 T Server | sì (nuovo) | `e1000-82544gc` (la 82543GC non c'è: stesso driver) | ✅ |
@@ -174,7 +174,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 Le voci ⚠️ hanno un avviso esplicito all'avvio: nessuna impostazione viene
 ignorata in silenzio. In ordine di utilità:
 
-1. rete NAT condivisa, bridge e solo host senza configurazione manuale;
+1. bridge e solo host senza configurazione manuale;
 2. cifratura dei dischi;
 3. registrazione: puntatore del mouse e schermi oltre il primo.
 

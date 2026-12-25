@@ -15,6 +15,7 @@ mod iso9660;
 mod non_presidiata;
 mod qemu;
 mod registrazione;
+mod rete;
 mod ritocco;
 mod motore;
 mod scorciatoia;
@@ -54,6 +55,17 @@ fn main() -> glib::ExitCode {
     let arg: Vec<String> = std::env::args().collect();
     if arg.get(1).map(String::as_str) == Some("--registra") {
         return match registrazione::da_riga(arg.get(2).map(String::as_str).unwrap_or_default()) {
+            Ok(()) => glib::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
+    // switch di una rete condivisa fra macchine (lo avvia Bisarca)
+    if arg.get(1).map(String::as_str) == Some("--rete") {
+        let a = |i: usize| arg.get(i).map(String::as_str).unwrap_or_default();
+        return match rete::da_riga(a(2), a(3)) {
             Ok(()) => glib::ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{e}");

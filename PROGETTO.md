@@ -127,6 +127,11 @@ comprese le schede nascoste.
   le ISO); la cartella solo se resta vuota. Apri rifiuta UUID o nome già presenti. Rimuovi solo a
   macchina ferma, come VirtualBox.
 - Configurazione di prova: `riferimenti/strumenti/demo-config.py <cartella>` (3 VM con dischi qcow2).
+- Reti condivise (`src/rete.rs`): processo a parte `bisarca --rete <nat|interna> <nome>`, uno per rete, con
+  socket in `$XDG_RUNTIME_DIR/bisarca/reti/`; switch con apprendimento dei MAC, coda per macchina (chi è in
+  pausa perde fotogrammi senza fermare gli altri), termina dopo 30 s senza macchine. Il NAT è un QEMU
+  `-M none` con `-netdev user` (rete 10.0.2.0/24, router .1, DNS .3, macchine dal .4 come VirtualBox; al
+  massimo 16 macchine per rete, limite del DHCP di libslirp). Serve QEMU ≥ 9.2 (`reconnect-ms`).
 - Registrazione (`src/registrazione.rs`): processo a parte `bisarca --registra <run>/registra.json`, così
   sopravvive alla chiusura del gestore; legge schermo e audio da un secondo `-vnc unix:` locale, codifica
   con rav1e (AV1, serve `nasm` per compilarlo) e opus-rs, scrive il WebM. Le dimensioni del file si

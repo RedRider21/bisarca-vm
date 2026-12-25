@@ -103,6 +103,7 @@ name = "bisarca-vm"
 version = "0.6.0"
 dependencies = [
  "gtk4",
+ "libc",
  "opus-rs",
  "rav1e",
  "serde",

@@ -352,6 +352,8 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
         multitocco: crate::motore::versione_qemu() >= (8, 0),
         password_vnc,
         registrazione: vm.schermo.registrazione.then(|| run.join("registra.sock")),
+        // «reconnect-ms» esiste dalla 9.2
+        reti: (crate::motore::versione_qemu() >= (9, 2)).then(crate::rete::cartella),
     };
     let mut cmd = match qemu::comando(vm, &amb, &avvio) {
         Ok(c) => c,
@@ -362,6 +364,16 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata) -> Result<(S
             return Err(e);
         }
     };
+
+    for (tipo, nome) in &cmd.reti {
+        if let Err(e) = crate::rete::assicura(*tipo, nome) {
+            if let Some(mut t) = tpm {
+                let _ = t.kill();
+                let _ = t.wait();
+            }
+            return Err(e);
+        }
+    }
 
     // virtiofsd, uno per cartella condivisa, prima di QEMU (che si collega al socket)
     let mut aiutanti: Vec<Child> = Vec::new();
@@ -1014,6 +1026,7 @@ mod test {
             v.rete[1].nome = "intnet".into();
             v.rete[2].abilitata = true;
             v.rete[2].connessione = Connessione::NonConnessa;
+            v.rete[2].connessione = Connessione::ReteNat;
             v.rete[3].abilitata = true;
             v.rete[3].connessione = Connessione::Generico;
             v.rete[3].nome = "socket,listen=127.0.0.1:23999".into();
@@ -1188,6 +1201,7 @@ mod test {
             multitocco: false,
             password_vnc: None,
             registrazione: None,
+            reti: None,
         };
         let cmd = qemu::comando(&vm, &Ambiente::rileva(), &avvio).unwrap();
         let mut figlio = Command::new(qemu_sistema()).args(&cmd.argomenti).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();

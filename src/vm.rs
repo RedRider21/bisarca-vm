@@ -316,6 +316,7 @@ pub enum Connessione {
     #[default]
     Nat,
     ReteNat,
+    ReteCloud,
     Bridge,
     ReteInterna,
     SoloHost,
@@ -324,13 +325,14 @@ pub enum Connessione {
 
 impl Connessione {
     /// Stesso ordine della casella "Connessa a" di VirtualBox.
-    pub const TUTTE: [Connessione; 7] = [
+    pub const TUTTE: [Connessione; 8] = [
         Connessione::Nat,
         Connessione::Bridge,
         Connessione::ReteInterna,
         Connessione::SoloHost,
         Connessione::Generico,
         Connessione::ReteNat,
+        Connessione::ReteCloud,
         Connessione::NonConnessa,
     ];
     pub fn etichetta(self) -> &'static str {
@@ -338,6 +340,7 @@ impl Connessione {
             Connessione::NonConnessa => "Non connesso",
             Connessione::Nat => "NAT",
             Connessione::ReteNat => "Rete con NAT",
+            Connessione::ReteCloud => "Rete cloud [SPERIMENTALE]",
             Connessione::Bridge => "Scheda con bridge",
             Connessione::ReteInterna => "Rete interna",
             Connessione::SoloHost => "Scheda solo host",
@@ -350,6 +353,7 @@ impl Connessione {
             Connessione::NonConnessa => "Non connessa",
             Connessione::Nat => "NAT",
             Connessione::ReteNat => "Rete con NAT",
+            Connessione::ReteCloud => "Rete cloud [SPERIMENTALE]",
             Connessione::Bridge => "Scheda con bridge",
             Connessione::ReteInterna => "Rete interna",
             Connessione::SoloHost => "Scheda solo host",
