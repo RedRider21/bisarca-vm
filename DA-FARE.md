@@ -25,7 +25,16 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 - [x] Lettore ottico del computer (lettore host) e casella «Passthrough» — scritto e coperto dai test; da provare con un lettore vero (questo PC non ne ha)
 - [x] Salva lo stato con le cartelle 9p montate: provato con qemu-guest-agent (cartelle smontate, stato salvato, ripresa con la memoria intatta, cartelle rimontate da sole) e senza agente (messaggio, macchina accesa)
 
-## ▶ RIPARTIRE DA QUI (24/12/2026)
+## ▶ RIPARTIRE DA QUI (25/12/2026)
+Fatti dopo la 0.6.0, solo in locale (commit, niente su GitHub): bridge anche Wi-Fi e solo host (`bisarca-rete`),
+cifratura dei dischi con password all'avvio.
+1. Rifare lo zip di prova con `strumenti/crea-pacchetto.sh` (interrotto il 25/12: prima mettere da parte `dist/`,
+   che contiene la 0.6.0 pubblicata, e rimetterla dopo) e provare la cifratura dal pacchetto scompattato.
+2. Poi, nell'ordine: trascinamento dei file fra computer e macchina, cifratura con i cloni collegati, modalità
+   promiscua, resto dell'area 5, aree 6 e 7.
+3. Proporre all'utente la pubblicazione della 0.7.0 (non pubblicare senza il suo sì).
+
+### Punto precedente (24/12/2026)
 Fatti dopo, solo in locale: rete con NAT condivisa, rete interna con lo switch, voce Rete cloud, bridge e solo host (nello zip c'è anche bisarca-rete).
 Ultima pubblicata: **0.6.0** (24/12/2026): iothread, limite CPU, multitocco, password VNC, registrazione, correzione del riavvio rapido, sorgenti e licenze.
 Prossimo: aree 5, 6, 7; prova dello zip su un'altra distribuzione desktop; Windows con la tappa 3.
