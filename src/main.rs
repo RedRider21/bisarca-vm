@@ -16,6 +16,7 @@ mod non_presidiata;
 mod qemu;
 mod registrazione;
 mod rete;
+mod rete_host;
 mod ritocco;
 mod motore;
 mod scorciatoia;

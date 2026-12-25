@@ -652,8 +652,16 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                 }
                 Some(s)
             }
-            Connessione::ReteNat | Connessione::ReteInterna => {
-                let tipo = if n.connessione == Connessione::ReteNat { Tipo::Nat } else { Tipo::Interna };
+            Connessione::ReteNat | Connessione::ReteInterna | Connessione::Bridge | Connessione::SoloHost => {
+                let tipo = match n.connessione {
+                    Connessione::ReteNat => Tipo::Nat,
+                    Connessione::ReteInterna => Tipo::Interna,
+                    Connessione::Bridge => Tipo::Bridge,
+                    _ => Tipo::SoloHost,
+                };
+                if tipo == Tipo::Bridge && n.nome.trim().is_empty() {
+                    return Err(format!("Scheda {}: scegli l'interfaccia per la rete con bridge.", i + 1));
+                }
                 let nome = match n.nome.trim() {
                     "" => tipo.nome_predefinito(),
                     x => x,
@@ -671,23 +679,14 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                         avvisi.push(format!("Scheda {}: la «Rete con NAT» condivisa richiede QEMU 9.2 o successivo (quello incluso nel pacchetto); la scheda usa il NAT semplice.", i + 1));
                         Some(format!("user,id={id}"))
                     }
+                    None if tipo != Tipo::Interna => {
+                        return Err(format!("Scheda {}: «{}» richiede QEMU 9.2 o successivo (quello incluso nel pacchetto).", i + 1, n.connessione.etichetta()));
+                    }
                     // solo sull'interfaccia locale: la rete interna non deve uscire dal computer
                     None => Some(format!("socket,id={id},mcast=230.0.0.1:{},localaddr=127.0.0.1", porta_rete_interna(nome))),
                 }
             }
             Connessione::ReteCloud => return Err(format!("Scheda {}: nessuna rete cloud configurata. Scegli un altro tipo di connessione.", i + 1)),
-            Connessione::Bridge => {
-                if n.nome.trim().is_empty() {
-                    return Err(format!("Scheda {}: scegli l'interfaccia per la rete con bridge.", i + 1));
-                }
-                avvisi.push(format!(
-                    "Scheda {}: la rete con bridge richiede un bridge «{}» configurato e il permesso per qemu-bridge-helper (/etc/qemu/bridge.conf).",
-                    i + 1,
-                    n.nome
-                ));
-                Some(format!("bridge,id={id},br={}", esc(n.nome.trim())))
-            }
-            Connessione::SoloHost => Some(format!("tap,id={id},ifname={},script=no,downscript=no", esc(n.nome.trim()))),
             Connessione::Generico => {
                 let spec = n.nome.trim();
                 if spec.is_empty() || !spec.contains(',') {

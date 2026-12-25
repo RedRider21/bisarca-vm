@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 RedRider21
 
-//! Reti condivise fra più macchine: «Rete interna» e «Rete con NAT».
+//! Reti fra le macchine: «Rete interna», «Rete con NAT», «Scheda con bridge» e
+//! «Scheda solo host» (le ultime due si collegano al computer in `rete_host.rs`).
 //!
 //! Ogni rete è uno switch Ethernet in un processo a parte
-//! (`bisarca --rete <nat|interna> <nome>`), avviato dalla prima macchina che la
+//! (`bisarca --rete <tipo> <nome>`), avviato dalla prima macchina che la
 //! usa e terminato da sé quando non resta collegata nessuna. Le macchine vi si
 //! collegano con `-netdev stream` di QEMU su un socket leggibile solo
 //! dall'utente: nessun permesso di amministratore e nessun pacchetto sulla rete
@@ -22,6 +23,8 @@ use std::time::{Duration, Instant};
 pub enum Tipo {
     Interna,
     Nat,
+    Bridge,
+    SoloHost,
 }
 
 impl Tipo {
@@ -29,6 +32,8 @@ impl Tipo {
         match self {
             Tipo::Interna => "interna",
             Tipo::Nat => "nat",
+            Tipo::Bridge => "bridge",
+            Tipo::SoloHost => "solohost",
         }
     }
     /// Nome della rete quando il campo è vuoto (gli stessi di VirtualBox).
@@ -36,6 +41,8 @@ impl Tipo {
         match self {
             Tipo::Interna => "intnet",
             Tipo::Nat => "NatNetwork",
+            Tipo::Bridge => "",
+            Tipo::SoloHost => "bisarca0",
         }
     }
 }
@@ -65,10 +72,10 @@ pub fn socket(cartella: &Path, tipo: Tipo, nome: &str) -> PathBuf {
 
 // ---------------------------------------------------------------- Switch
 
-type Fotogramma = Arc<[u8]>;
+pub type Fotogramma = Arc<[u8]>;
 
 #[derive(Default)]
-struct Porte {
+pub struct Porte {
     code: HashMap<u64, SyncSender<Fotogramma>>,
     /// Dove si trova ogni indirizzo MAC.
     mac: HashMap<[u8; 6], (u64, Instant)>,
@@ -76,7 +83,7 @@ struct Porte {
 
 impl Porte {
     /// Consegna un fotogramma arrivato dalla porta `da`.
-    fn inoltra(&mut self, da: u64, f: &Fotogramma, adesso: Instant) {
+    pub fn inoltra(&mut self, da: u64, f: &Fotogramma, adesso: Instant) {
         if f.len() < 14 {
             return;
         }
@@ -105,6 +112,13 @@ impl Porte {
         for (_, c) in self.code.iter().filter(|(p, _)| **p != da) {
             let _ = c.try_send(f.clone());
         }
+    }
+
+    /// Un fotogramma della rete vera interessa alle macchine? No se è un loro
+    /// pacchetto che torna indietro o se è per qualcun altro.
+    pub fn accetta_da_fuori(&self, porta: u64, f: &[u8]) -> bool {
+        let di_una_macchina = |mac: &[u8]| self.mac.get(mac).is_some_and(|(p, _)| *p != porta);
+        !di_una_macchina(&f[6..12]) && (f[0] & 1 != 0 || di_una_macchina(&f[0..6]))
     }
 
     fn stacca(&mut self, porta: u64) {
@@ -188,7 +202,7 @@ mod processo {
     }
 
     /// Fa funzionare la rete finché c'è almeno una macchina. Bloccante.
-    pub fn servi(sock: &Path, tipo: Tipo, attesa_vuota: Duration) -> Result<(), String> {
+    pub fn servi(sock: &Path, tipo: Tipo, nome: &str, attesa_vuota: Duration) -> Result<(), String> {
         let errore = |e: io::Error| format!("{}: {e}", sock.display());
         // uno solo per rete: chi arriva secondo termina e lascia il posto al primo
         let blocco = std::fs::File::create(sock.with_extension("lock")).map_err(errore)?;
@@ -196,9 +210,23 @@ mod processo {
             return Ok(());
         }
         let _ = std::fs::remove_file(sock);
+        let porte = Arc::new(Mutex::new(Porte::default()));
+        // le porte che non sono macchine hanno numeri alti
+        const FISSE: u64 = 1 << 32;
+        let coda = |id: u64| {
+            let (invia, ricevi) = sync_channel(CODA);
+            porte.lock().unwrap().code.insert(id, invia);
+            ricevi
+        };
+        #[cfg(target_os = "linux")]
+        match tipo {
+            Tipo::Bridge => crate::rete_host::bridge(nome, &porte, FISSE, coda)?,
+            Tipo::SoloHost => crate::rete_host::solo_host(nome, &porte, FISSE, coda)?,
+            _ => {}
+        }
+        // il socket nasce quando la rete è pronta: chi aspetta si collega solo allora
         let ascolto = UnixListener::bind(sock).map_err(errore)?;
         ascolto.set_nonblocking(true).map_err(errore)?;
-        let porte = Arc::new(Mutex::new(Porte::default()));
         let mut nat = if tipo == Tipo::Nat { Some(avvia_nat(sock)?) } else { None };
         let mut prossima = 0;
         let mut ultima = Instant::now();
@@ -223,7 +251,8 @@ mod processo {
                     nat = Some(avvia_nat(sock)?);
                 }
             }
-            if porte.lock().unwrap().code.len() > nat.is_some() as usize {
+            let macchine = porte.lock().unwrap().code.keys().filter(|id| **id < FISSE).count();
+            if macchine > nat.is_some() as usize {
                 ultima = Instant::now();
             } else if ultima.elapsed() > attesa_vuota {
                 break Ok(());
@@ -250,27 +279,34 @@ mod processo {
             return Ok(());
         }
         let registro = sock.with_extension("log");
+        let mut processo = None;
         if cfg!(test) {
             // nei test l'eseguibile è quello dei test
-            let s = sock.clone();
-            std::thread::spawn(move || servi(&s, tipo, Duration::from_secs(5)));
+            let (s, n) = (sock.clone(), nome.to_string());
+            std::thread::spawn(move || servi(&s, tipo, &n, Duration::from_secs(5)));
         } else {
             let log = std::fs::File::create(&registro).map_err(|e| e.to_string())?;
             let log2 = log.try_clone().map_err(|e| e.to_string())?;
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let mut figlio = Command::new(exe)
+            let figlio = Command::new(exe)
                 .args(["--rete", tipo.testo(), nome])
                 .stdin(Stdio::null())
                 .stdout(log)
                 .stderr(log2)
                 .spawn()
                 .map_err(|e| e.to_string())?;
-            std::thread::spawn(move || figlio.wait());
+            processo = Some(figlio);
         }
         let inizio = Instant::now();
         while inizio.elapsed() < Duration::from_secs(5) {
             if UnixStream::connect(&sock).is_ok() {
+                if let Some(mut p) = processo {
+                    std::thread::spawn(move || p.wait());
+                }
                 return Ok(());
+            }
+            if processo.as_mut().is_some_and(|p| matches!(p.try_wait(), Ok(Some(s)) if !s.success())) {
+                break;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -286,11 +322,11 @@ pub fn assicura(_tipo: Tipo, _nome: &str) -> Result<(), String> {
     Err("Le reti condivise su Windows arriveranno con la tappa 3.".into())
 }
 
-/// `bisarca --rete <nat|interna> <nome>`.
+/// `bisarca --rete <nat|interna|bridge|solohost> <nome>`.
 pub fn da_riga(tipo: &str, nome: &str) -> Result<(), String> {
-    let tipo = [Tipo::Interna, Tipo::Nat].into_iter().find(|t| t.testo() == tipo).ok_or("uso: --rete <nat|interna> <nome>")?;
+    let tipo = [Tipo::Interna, Tipo::Nat, Tipo::Bridge, Tipo::SoloHost].into_iter().find(|t| t.testo() == tipo).ok_or("uso: --rete <nat|interna|bridge|solohost> <nome>")?;
     #[cfg(unix)]
-    return processo::servi(&socket(&cartella(), tipo, nome), tipo, ATTESA_VUOTA);
+    return processo::servi(&socket(&cartella(), tipo, nome), tipo, nome, ATTESA_VUOTA);
     #[cfg(not(unix))]
     assicura(tipo, nome)
 }
@@ -336,6 +372,11 @@ mod test {
         assert_eq!(quanti(&r), [0, 0, 1]);
         p.inoltra(1, &vec![0u8; 5].into(), ora);
         assert_eq!(quanti(&r), [0, 0, 0]);
+        // la 3 è la rete vera: passano solo i pacchetti per la 1 e quelli a tutti
+        assert!(p.accetta_da_fuori(3, &fotogramma(1, 7)));
+        assert!(p.accetta_da_fuori(3, &fotogramma(255, 7)));
+        assert!(!p.accetta_da_fuori(3, &fotogramma(8, 7)));
+        assert!(!p.accetta_da_fuori(3, &fotogramma(255, 1)));
     }
 
     #[test]
