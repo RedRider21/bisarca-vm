@@ -25,21 +25,67 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 - [x] Lettore ottico del computer (lettore host) e casella «Passthrough» — scritto e coperto dai test; da provare con un lettore vero (questo PC non ne ha)
 - [x] Salva lo stato con le cartelle 9p montate: provato con qemu-guest-agent (cartelle smontate, stato salvato, ripresa con la memoria intatta, cartelle rimontate da sole) e senza agente (messaggio, macchina accesa)
 
-## ▶ RIPARTIRE DA QUI (25/12/2026)
-Fatti dopo la 0.6.0, solo in locale (commit, niente su GitHub): bridge anche Wi-Fi e solo host (`bisarca-rete`),
-cifratura dei dischi con password all'avvio.
-1. **Difetto della 0.6.0 pubblicata:** con gli appunti condivisi attivi o la scheda QXL la macchina non parte (motore
-   compilato senza SPICE). Corretto in locale il 26/12: motore ricostruito, zip di prova provato (cifratura, QXL,
-   appunti, tutte le impostazioni). Resta da pubblicare la 0.7.0, quando l'utente dice sì; mettere da parte `dist/`
-   e correggere la dimensione dello zip nei testi (circa 24 MB).
-2. Poi, nell'ordine: trascinamento dei file fra computer e macchina, cifratura con i cloni collegati, modalità
-   promiscua, resto dell'area 5, aree 6 e 7.
-3. Provare copia e incolla degli appunti in un ospite vero con spice-vdagent (insieme al trascinamento).
+## ELENCO COMPLETO DI COSA MANCA (26/12/2026)
+Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
+
+**A. Computer ↔ macchina**
+- [ ] 1. Trascinamento di file fra computer e macchina
+- [ ] 2. Appunti: prova di copia e incolla in un ospite vero, e direzione unica (solo verso l'ospite o solo verso il computer)
+- [ ] 3. Scheda «Gestore file» dell'ospite (copiare file nei due sensi)
+
+**B. Rete e cifratura**
+- [ ] 4. Cifratura con i cloni collegati
+- [ ] 5. Modalità promiscua «Permetti MV» e «Permetti tutto»
+- [ ] 6. Strumento Rete: creare e modificare reti NAT e solo host, indirizzi a scelta, inoltro delle porte, più di 16 macchine
+
+**C. Menu e finestre**
+- [ ] 7. Controlla aggiornamenti
+- [ ] 8. Ripristina tutti gli avvisi
+- [ ] 9. Pulsanti «Aiuto» nelle Impostazioni e in «Nuova macchina virtuale»
+- [ ] 10. Modalità Base/Esperto per tutto il gestore
+- [ ] 11. Icone nei menu, «Aggiorna» grigio, link della Home sottolineati
+- [ ] 12. Selezione di più macchine insieme e trascinamento nei gruppi
+- [ ] 13. Impostazioni a macchina accesa (in forma ridotta, come VirtualBox)
+
+**D. Schede e strumenti del gestore (oggi segnaposto)**
+- [ ] 14. Finestra della macchina nostra: menu, barra di stato, tasto Host, schermo intero, ridimensionamento
+- [ ] 15. Istantanee: crea, ripristina, elimina
+- [ ] 16. Strumento Supporti: aggiungi, crea, copia, sposta, rimuovi, rilascia, proprietà
+- [ ] 17. Scheda Registri
+- [ ] 18. Scheda Risorse della macchina e strumento Risorse generale
+- [ ] 19. Strumenti Estensioni e Cloud: decidere che cosa mostrano (in Bisarca non servono pacchetti aggiuntivi)
+- [ ] 20. Registrazione: puntatore del mouse e schermi oltre il primo (dipende dalla 14)
+
+**E. Importare ed esportare**
+- [ ] 21. Importa OVA/OVF
+- [ ] 22. Importa direttamente le macchine di VirtualBox (.vbox + VDI)
+- [ ] 23. Esporta OVA/OVF
+
+**F. Periferiche con limiti**
+- [ ] 24. Lettori ottici su controller USB
+- [ ] 25. Dischi SATA collegabili a caldo
+- [ ] 26. Interruttori che QEMU tiene sempre accesi o lega ad altro: I/O APIC, paginazione nidificata, uscita audio senza ingresso
+
+**G. Prove da fare**
+- [ ] 27. Installazione non presidiata di Ubuntu
+- [ ] 28. Installazione non presidiata di Windows, con cartelle condivise e multitocco
+- [ ] 29. Zip su un'altra distribuzione desktop (Fedora o Debian)
+- [ ] 30. Bridge con un cavo vero, lettore ottico vero, schermo a tocco vero (serve l'hardware)
+
+**H. Versioni e lingue**
+- [ ] 31. Bisarca per Windows, con QEMU incluso
+- [ ] 32. Traduzioni dell'interfaccia (inglese per prima)
+- [ ] 33. Riga di comando come VBoxManage
+
+Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasporto, cloud Oracle.
+
+## ▶ RIPARTIRE DA QUI (26/12/2026)
+Pubblicata la 0.7.0 (corregge appunti condivisi e QXL, che nella 0.6.0 impedivano l'avvio).
+Si procede nell'ordine dell'elenco completo qui sopra, a partire dal punto 1.
 
 ### Punto precedente (24/12/2026)
-Fatti dopo, solo in locale: rete con NAT condivisa, rete interna con lo switch, voce Rete cloud, bridge e solo host (nello zip c'è anche bisarca-rete).
-Ultima pubblicata: **0.6.0** (24/12/2026): iothread, limite CPU, multitocco, password VNC, registrazione, correzione del riavvio rapido, sorgenti e licenze.
-Prossimo: aree 5, 6, 7; prova dello zip su un'altra distribuzione desktop; Windows con la tappa 3.
+Fatti dopo la 0.6.0 e pubblicati con la 0.7.0: rete con NAT condivisa, rete interna con lo switch, voce Rete cloud, bridge e solo host (nello zip c'è anche bisarca-rete).
+Ultima pubblicata: **0.7.0** (26/12/2026): reti condivise, bridge, solo host, cifratura dei dischi, correzione di appunti e QXL.
 Per ricostruire il motore: `strumenti/costruisci-motore.sh` (download in target/terzi/scarichi).
 
 ## 3b. Pacchetto completo, ultime versioni (richiesto il 20/12/2026)
@@ -49,45 +95,19 @@ Obiettivo: lo zip su GitHub contiene tutto, chi lo scarica non deve installare a
 - [x] Bisarca usa i componenti del pacchetto (poi quelli di sistema) — `src/motore.rs`; «Salva lo stato» con virtiofs provato con QEMU 11.2 + virtiofsd 1.15 (memoria intatta, cartella ancora montata e scrivibile); con un QEMU di sistema vecchio resta il messaggio chiaro
 - [x] Prestazioni dei dischi misurate con `qemu-img bench` (2 giri): io_uring scritture 4K +25-30% e 1M +25-35%, letture con cache +25% rispetto ad aio=threads; native più lento → `aio=io_uring` se il sistema lo permette (prova al primo avvio)
 - [x] Prestazioni: iothread per i dischi virtio (misurato: 4K +50-75% un accesso alla volta); hugepages trasparenti già attive
-- [ ] Windows: QEMU 11.2 per Windows (WHPX), swtpm, OVMF, nello stesso zip/installatore (si collega alla tappa 3)
 - [x] Prova del pacchetto: su Debian 12 e 13 pulite (container) mancano solo librerie di qualunque desktop (GTK3, X11, audio); dallo zip scompattato Alpine parte col QEMU incluso
-- [ ] Prova su una distribuzione desktop pulita diversa da Mint (es. Fedora o Debian in una VM)
 
 ## 4. Sistema e schermo
 - [x] Limite di esecuzione della CPU (comando aggiunto al QEMU incluso, `strumenti/patch/`) — misurato
 - [x] Puntatori multitocco (virtio-multitouch; riconosciuto da Linux, da provare con uno schermo a tocco vero e con Windows)
 - [x] Password del desktop remoto (VNC): giusta accettata, sbagliata rifiutata
 - [x] Registrazione di schermo e audio in WebM (AV1 + Opus, tutto in Rust, `src/registrazione.rs`): provata dall'interfaccia, anche chiudendo Bisarca mentre registra; 23 fotogrammi/s nel caso peggiore (prima 4)
-- [ ] Registrazione: puntatore del mouse nel filmato (con VNC QEMU non ne dà la posizione; si risolve con la finestra della macchina nostra, tappa 2) e schermi oltre il primo
 
 ## 5. Rete e generale
 - [x] «Rete con NAT» condivisa fra più macchine e «Rete interna» (`src/rete.rs`, switch in Rust): provate con 3 macchine e dall'interfaccia
-- [ ] Rete con NAT: inoltro delle porte e indirizzi a scelta (gestore delle reti, tappa 2); più di 16 macchine per rete
 - [x] Bridge (anche Wi-Fi) e «Scheda solo host» senza configurazione manuale: `bisarca-rete` installato la prima volta con la password; provati sul Wi-Fi vero
-- [ ] Modalità promiscua «Permetti MV» e «Permetti tutto»
 - [x] «Rete cloud [SPERIMENTALE]» nell'elenco (solo voce, come VirtualBox senza cloud configurato)
 - [x] Cifratura dei dischi (LUKS di QEMU, password all'avvio): cifra, cambia password o cifrario, toglie la cifratura
-- [ ] Cifratura con i cloni collegati (disco differenziale e base cifrati)
-- [ ] Trascinamento di file fra computer e macchina
-
-## 6. Voci di menu e finestre ancora «non disponibile»
-- [ ] File → Importa applicazione virtuale (OVA/OVF, .vbox)
-- [ ] File → Esporta applicazione virtuale
-- [ ] File → Controlla aggiornamenti (legge l'ultima release su GitHub)
-- [ ] File → Ripristina tutti gli avvisi
-- [ ] Pulsante «Aiuto» nelle Impostazioni e nella procedura Nuova macchina → guida alla pagina giusta
-- [ ] Modalità Base/Esperto globale (Base nasconde Clona, Sposta, scheda Gestore file)
-- [ ] Icone nei menu
-- [ ] «Aggiorna» grigio per le macchine normali, come VirtualBox
-- [ ] Link della Home sottolineati come VirtualBox
-- [ ] Selezione di più macchine e trascinamento nei gruppi
-- [ ] Impostazioni a macchina accesa in modalità limitata, come VirtualBox (filtri USB, cartelle condivise, cavo di rete, supporti rimovibili)
-
-## 7. Poi
-- [ ] Prove non presidiate di Ubuntu e Windows (con Windows provare anche le cartelle condivise virtiofs + virtio-win)
-- [ ] Tappa 2: finestra della macchina, istantanee, gestore dei supporti e delle reti
-- [ ] Tappa 3: versione Windows (Bisarca per Windows; il QEMU per Windows è nel punto 3b)
-- [ ] Tappa 4: traduzioni, riga di comando
 
 ## Fatto (dal 20/12/2026)
 - [x] Gruppi, Ordina, Cerca, Crea scorciatoia sul desktop (`--startvm`) — 0.4.2

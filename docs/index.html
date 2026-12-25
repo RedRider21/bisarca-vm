@@ -130,12 +130,12 @@
     <p class="sotto" lang="it">Le macchine virtuali con l'interfaccia che conosci già: finestre, impostazioni e procedure di VirtualBox 7.2, con QEMU come motore. Open source.</p>
     <p class="sotto" lang="en">Virtual machines with the interface you already know: the windows, settings and wizards of VirtualBox 7.2, with QEMU as the engine. Open source.</p>
     <div class="pulsanti">
-      <a class="pulsante primo" href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.6.0/bisarca-vm-0.6.0-linux-x86_64.zip">⬇ <span lang="it">Scarica per Linux (zip, 22 MB)</span><span lang="en">Download for Linux (zip, 22 MB)</span></a>
+      <a class="pulsante primo" href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.7.0/bisarca-vm-0.7.0-linux-x86_64.zip">⬇ <span lang="it">Scarica per Linux (zip, 23 MB)</span><span lang="en">Download for Linux (zip, 23 MB)</span></a>
       <a class="pulsante" href="guida.html">? <span lang="it">Guida</span><span lang="en">User guide</span></a>
       <a class="pulsante" href="https://github.com/RedRider21/bisarca-vm">★ <span lang="it">Codice sorgente</span><span lang="en">Source code</span></a>
     </div>
-    <p class="nota" lang="it">Versione 0.6.0 in sviluppo · Linux x86_64 · licenza GPL-3.0-or-later</p>
-    <p class="nota" lang="en">Version 0.6.0, in development · Linux x86_64 · GPL-3.0-or-later license</p>
+    <p class="nota" lang="it">Versione 0.7.0 in sviluppo · Linux x86_64 · licenza GPL-3.0-or-later</p>
+    <p class="nota" lang="en">Version 0.7.0, in development · Linux x86_64 · GPL-3.0-or-later license</p>
     <img class="schermata-home" src="schermate/home.png" alt="Bisarca VM — Home">
   </div>
 
@@ -179,6 +179,16 @@
           <p lang="en">The machine's video and audio in a WebM file (AV1 + Opus), with no external programs. Recording goes on even if you close Bisarca. The mouse pointer is not captured yet.</p>
         </div>
         <div class="scheda">
+          <h3 lang="it">Rete completa</h3><h3 lang="en">Full networking</h3>
+          <p lang="it">NAT, rete con NAT condivisa, rete interna, scheda con bridge (anche sul Wi-Fi) e scheda solo host, con DHCP. Solo per bridge e solo host Bisarca chiede, una volta, la password di amministratore.</p>
+          <p lang="en">NAT, shared NAT network, internal network, bridged adapter (Wi-Fi included) and host-only adapter, with DHCP. Only bridged and host-only ask, once, for the administrator password.</p>
+        </div>
+        <div class="scheda">
+          <h3 lang="it">Dischi cifrati</h3><h3 lang="en">Encrypted disks</h3>
+          <p lang="it">Cifratura AES con LUKS di tutti i dischi della macchina. La password viene chiesta a ogni avvio e non è salvata da nessuna parte.</p>
+          <p lang="en">AES encryption with LUKS for every disk of the machine. The password is asked at every start and is not stored anywhere.</p>
+        </div>
+        <div class="scheda">
           <h3 lang="it">Preferenze</h3><h3 lang="en">Preferences</h3>
           <p lang="it">Cartella delle macchine, tutte le scorciatoie modificabili, tasto Host, dimensione dei caratteri, aggiornamenti e proxy.</p>
           <p lang="en">Machine folder, fully editable shortcuts, Host key, font scaling, updates and proxy.</p>
@@ -211,10 +221,10 @@
       <div lang="it">
         <p>La versione per Linux è <b>portatile</b>: non serve installarla.</p>
         <ol class="passi">
-          <li>Scarica <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.6.0/bisarca-vm-0.6.0-linux-x86_64.zip">bisarca-vm-0.6.0-linux-x86_64.zip</a> (con il <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.6.0/SHA256SUMS">codice di controllo SHA-256</a>) e scompattalo dove vuoi.</li>
+          <li>Scarica <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.7.0/bisarca-vm-0.7.0-linux-x86_64.zip">bisarca-vm-0.7.0-linux-x86_64.zip</a> (con il <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.7.0/SHA256SUMS">codice di controllo SHA-256</a>) e scompattalo dove vuoi.</li>
           <li>Avvia <code>./bisarca</code>, oppure <code>./installa.sh</code> per controllare l'accelerazione e aggiungere «Bisarca VM» al menu (senza sudo).</li>
         </ol>
-        <p><b>Non serve installare altro:</b> lo zip (22 MB) contiene già QEMU 11.2, swtpm (TPM 2.0 per Windows 11), virtiofsd (cartelle condivise di Windows) e il firmware UEFI con Secure Boot, tutti all'ultima versione. I dischi usano io_uring quando il sistema lo permette (scritture più veloci del 20-35%).</p>
+        <p><b>Non serve installare altro:</b> lo zip (23 MB) contiene già QEMU 11.2, swtpm (TPM 2.0 per Windows 11), virtiofsd (cartelle condivise di Windows) e il firmware UEFI con Secure Boot, tutti all'ultima versione. I dischi usano io_uring quando il sistema lo permette (scritture più veloci del 20-35%).</p>
         <p><b>Requisiti:</b> Linux a 64 bit con GTK 4.6 e glibc 2.35 o successive (Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 e successive, Arch). Per macchine veloci serve KVM.<br>
         <b>Windows:</b> arriverà con la tappa 3, con un installatore che comprende già QEMU.<br>
         VirtualBox e le sue macchine non vengono toccati: Bisarca VM usa la sua configurazione.</p>
@@ -222,10 +232,10 @@
       <div lang="en">
         <p>The Linux version is <b>portable</b>: no installation needed.</p>
         <ol class="passi">
-          <li>Download <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.6.0/bisarca-vm-0.6.0-linux-x86_64.zip">bisarca-vm-0.6.0-linux-x86_64.zip</a> (with its <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.6.0/SHA256SUMS">SHA-256 checksum</a>) and unzip it anywhere.</li>
+          <li>Download <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.7.0/bisarca-vm-0.7.0-linux-x86_64.zip">bisarca-vm-0.7.0-linux-x86_64.zip</a> (with its <a href="https://github.com/RedRider21/bisarca-vm/releases/download/v0.7.0/SHA256SUMS">SHA-256 checksum</a>) and unzip it anywhere.</li>
           <li>Run <code>./bisarca</code>, or <code>./installa.sh</code> to check acceleration and add «Bisarca VM» to the applications menu (no sudo).</li>
         </ol>
-        <p><b>Nothing else to install:</b> the zip (22 MB) already contains QEMU 11.2, swtpm (TPM 2.0 for Windows 11), virtiofsd (Windows shared folders) and the UEFI firmware with Secure Boot, all at their latest version. Disks use io_uring when the system allows it (20-35% faster writes).</p>
+        <p><b>Nothing else to install:</b> the zip (23 MB) already contains QEMU 11.2, swtpm (TPM 2.0 for Windows 11), virtiofsd (Windows shared folders) and the UEFI firmware with Secure Boot, all at their latest version. Disks use io_uring when the system allows it (20-35% faster writes).</p>
         <p><b>Requirements:</b> 64-bit Linux with GTK 4.6 and glibc 2.35 or newer (Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 and newer, Arch). KVM is needed for fast machines.<br>
         <b>Windows:</b> coming with stage 3, with an installer that already includes QEMU.<br>
         VirtualBox and its machines are left untouched: Bisarca VM uses its own configuration.</p>
