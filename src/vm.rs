@@ -324,6 +324,10 @@ pub enum Connessione {
 }
 
 impl Connessione {
+    /// Richiede il programma con i permessi di rete (`rete_host.rs`).
+    pub fn con_permesso(self) -> bool {
+        matches!(self, Connessione::Bridge | Connessione::SoloHost)
+    }
     /// Stesso ordine della casella "Connessa a" di VirtualBox.
     pub const TUTTE: [Connessione; 8] = [
         Connessione::Nat,

@@ -21,6 +21,10 @@ if [ "$1" = "--rimuovi" ]; then
     rm -f "$APP" "$ICONA"
     command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
     echo "Voce «Bisarca VM» tolta dal menu. Le macchine e la configurazione restano dove sono."
+    if [ -e /usr/local/lib/bisarca/bisarca-rete ]; then
+        echo "Per togliere anche il programma di rete (bridge e solo host):"
+        echo "  sudo rm -r /usr/local/lib/bisarca /etc/bisarca"
+    fi
     exit 0
 fi
 
@@ -45,6 +49,11 @@ if [ -w /dev/kvm ]; then
 else
     echo "  ATTENZIONE: nessun accesso a /dev/kvm, le macchine andrebbero molto lente"
     echo "          (sudo usermod -aG kvm \$USER, poi esci e rientra)"
+fi
+if [ -x "$QUI/bisarca-rete" ]; then
+    echo "  ok      programma di rete (bridge e solo host: Bisarca lo installa la prima volta che serve)"
+else
+    echo "  ATTENZIONE: manca bisarca-rete, bridge e solo host non funzioneranno"
 fi
 if [ $manca = 1 ]; then
     echo

@@ -110,9 +110,9 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Non connesso | sì | scheda senza rete | ✅ |
 | NAT + inoltro delle porte | sì | `user` + `hostfwd` | ✅ |
 | Rete con NAT | sì | switch di Bisarca (`src/rete.rs`) + NAT di QEMU, collegati con `stream` | ✅ provata con 3 macchine: DHCP, DNS, Internet e macchine che si vedono fra loro. Indirizzi 10.0.2.0/24; l'inoltro delle porte di queste reti arriva con il gestore delle reti (tappa 2) |
-| Scheda con bridge | sì | `bridge` (serve `qemu-bridge-helper`) | ⚙️ richiede configurazione dell'host |
+| Scheda con bridge | sì | switch di Bisarca collegato alla scheda (`src/rete_host.rs`), anche Wi-Fi | ✅ provata su un Wi-Fi vero (indirizzo dal router, router, Internet e computer raggiungibili) e in una rete simulata via cavo e Wi-Fi, con IPv4 e IPv6. La prima volta chiede la password per installare `bisarca-rete` |
 | Rete interna | sì | switch di Bisarca, uno per nome | ✅ 465 MiB/s fra due macchine (circa 100 con il multicast di prima); con un QEMU prima della 9.2 resta il multicast, solo sull'interfaccia locale |
-| Scheda solo host | sì | `tap` | ⚙️ richiede configurazione dell'host |
+| Scheda solo host | sì | switch di Bisarca + interfaccia `bisarcaN` + DHCP nostro | ✅ rete 192.168.56.0/24 come VirtualBox (o la prima libera), circa 350 MiB/s; stesso permesso del bridge |
 | Driver generico | sì | specifica QEMU scritta a mano | ✅ |
 | Rete cloud [SPERIMENTALE] | sì, solo la voce | — | come VirtualBox senza un profilo cloud: la macchina non parte e il messaggio lo spiega |
 | PCnet-PCI II, PCnet-FAST III | sì (FAST III nuovo in 0.3.0) | `pcnet` | ✅ |
@@ -124,7 +124,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Ethernet tramite USB (usbnet) | sì (nuovo) | `usb-net` | ✅ |
 | Intel 82574L, Realtek RTL8139 | sì (in più) | `e1000e`, `rtl8139` | ✅ |
 | Indirizzo MAC, cavo collegato | sì | `mac=`, `set_link` via QMP | ✅ |
-| Modalità promiscua | sì | — | salvata ma non applicata: con bridge e tap la decide l'interfaccia dell'host |
+| Modalità promiscua | sì | — | salvata ma non applicata: vale sempre «Nega» (alle macchine arrivano solo i pacchetti per loro) |
 
 ## Porte seriali (4)
 
@@ -174,8 +174,8 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 Le voci ⚠️ hanno un avviso esplicito all'avvio: nessuna impostazione viene
 ignorata in silenzio. In ordine di utilità:
 
-1. bridge e solo host senza configurazione manuale;
-2. cifratura dei dischi;
+1. cifratura dei dischi;
+2. modalità promiscua;
 3. registrazione: puntatore del mouse e schermi oltre il primo.
 
 Su **Windows** vanno ancora provati: WHPX, audio `dsound`, pipe con nome per

@@ -33,6 +33,14 @@ DATI
   - Macchine: ~/Bisarca VMs (si cambia in File → Preferenze).
   - VirtualBox e le sue macchine non vengono toccati.
 
+RETE
+  NAT, rete con NAT e rete interna funzionano senza permessi. Scheda con bridge
+  (anche sul Wi-Fi) e scheda solo host: al primo avvio Bisarca chiede la password
+  di amministratore per installare bisarca-rete in /usr/local/lib/bisarca. Lo
+  possono usare solo gli utenti elencati in /etc/bisarca/rete-utenti: chi lo usa
+  può vedere il traffico della scheda di rete del computer.
+  Per toglierlo: sudo rm -r /usr/local/lib/bisarca /etc/bisarca
+
 REGISTRAZIONE DELLO SCHERMO
   Impostazioni → Schermo → Registrazione: filmato .webm (AV1 + Opus) nella
   cartella della macchina. Il puntatore del mouse non compare nel filmato e si

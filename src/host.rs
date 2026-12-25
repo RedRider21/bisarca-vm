@@ -63,7 +63,9 @@ pub fn interfacce_rete() -> Vec<String> {
     if let Ok(dir) = std::fs::read_dir("/sys/class/net") {
         for e in dir.flatten() {
             let nome = e.file_name().to_string_lossy().into_owned();
-            if nome != "lo" {
+            // solo schede Ethernet e Wi-Fi (tipo 1), non VPN né quelle create da Bisarca
+            let tipo = std::fs::read_to_string(e.path().join("type")).unwrap_or_default();
+            if nome != "lo" && tipo.trim() == "1" && !nome.starts_with("bisarca") {
                 v.push(nome);
             }
         }

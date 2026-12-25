@@ -15,7 +15,8 @@ RUSTFLAGS="--remap-path-prefix=$HOME=/bisarca" cargo build --release --target-di
 [ -x target/terzi/motore/bin/qemu-system-x86_64 ] || strumenti/costruisci-motore.sh
 rm -rf dist
 mkdir -p "dist/$NOME"
-cp target/pacchetto/release/bisarca "dist/$NOME/"
+# bisarca-rete: bridge e solo host (Bisarca lo installa quando serve)
+cp target/pacchetto/release/bisarca target/pacchetto/release/bisarca-rete "dist/$NOME/"
 cp data/icons/bisarca.svg "dist/$NOME/"
 cp pacchetto/installa.sh "dist/$NOME/"
 sed "s/@VERSIONE@/$V/g" pacchetto/LEGGIMI.txt > "dist/$NOME/LEGGIMI.txt"

@@ -1898,6 +1898,9 @@ impl Gestore {
             d.present();
             return;
         }
+        if vm.rete.iter().any(|r| r.abilitata && r.connessione.con_permesso()) && crate::rete_host::permesso_mancante() {
+            return self.chiedi_permesso_rete(percorso, schermata);
+        }
         let ripristino = vm.stato == StatoVm::Salvata && esecuzione::file_stato(&percorso).exists();
         match esecuzione::avvia(&vm, &percorso, schermata) {
             Err(e) => self.messaggio(gtk::MessageType::Error, &format!("{} «{}».\n\n{e}", tr("Impossibile avviare la macchina virtuale"), vm.nome)),
@@ -1933,6 +1936,35 @@ impl Gestore {
                 }
             }
         }
+    }
+
+    /// Bridge e solo host la prima volta: propone di installare il programma di
+    /// rete (password di amministratore), poi avvia la macchina.
+    fn chiedi_permesso_rete(self: &Rc<Self>, percorso: PathBuf, schermata: Schermata) {
+        let d = gtk::MessageDialog::new(Some(&self.finestra()), gtk::DialogFlags::MODAL, gtk::MessageType::Question, gtk::ButtonsType::None, "");
+        d.set_markup(&format!(
+            "<b>{}</b>\n\n{}",
+            glib::markup_escape_text(&tr("Questa macchina usa la rete con bridge o solo host.")),
+            glib::markup_escape_text(&tr("Per collegarla alla rete del computer Bisarca VM deve installare, una volta sola, un piccolo programma di sistema: serve la password di amministratore. Potranno usarlo solo gli utenti autorizzati, a cominciare da te."))
+        ));
+        d.add_button(&tr("Annulla"), gtk::ResponseType::Cancel);
+        d.add_button(&tr("Installa e avvia"), gtk::ResponseType::Accept);
+        d.set_default_response(gtk::ResponseType::Accept);
+        let g = self.clone();
+        d.connect_response(move |d, r| {
+            d.close();
+            if r != gtk::ResponseType::Accept {
+                return;
+            }
+            let (g, percorso) = (g.clone(), percorso.clone());
+            glib::spawn_future_local(async move {
+                match gio::spawn_blocking(crate::rete_host::concedi_permesso).await.unwrap_or_else(|_| Err("errore interno".into())) {
+                    Ok(()) => g.avvia_vm(&percorso, schermata, false),
+                    Err(e) => g.messaggio(gtk::MessageType::Error, &format!("{} {e}", tr("Permesso non concesso:"))),
+                }
+            });
+        });
+        d.present();
     }
 
     /// Ogni secondo: aggiorna lo stato delle VM in esecuzione.

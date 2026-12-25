@@ -132,6 +132,13 @@ comprese le schede nascoste.
   pausa perde fotogrammi senza fermare gli altri), termina dopo 30 s senza macchine. Il NAT è un QEMU
   `-M none` con `-netdev user` (rete 10.0.2.0/24, router .1, DNS .3, macchine dal .4 come VirtualBox; al
   massimo 16 macchine per rete, limite del DHCP di libslirp). Serve QEMU ≥ 9.2 (`reconnect-ms`).
+- Bridge e solo host (`src/rete_host.rs`): `bisarca-rete` (`src/aiutante_rete.rs`, secondo eseguibile, solo
+  libc) ha CAP_NET_ADMIN e CAP_NET_RAW, controlla l'utente in `/etc/bisarca/rete-utenti`, apre i descrittori,
+  li passa con SCM_RIGHTS e termina. Bridge: socket AF_PACKET sulla scheda + TAP `bisarcabN` la cui entrata è
+  deviata (tc mirred) sulla scheda, così anche il computer e le macchine si parlano; i pacchetti riuniti dal
+  kernel (GRO/GSO) si ridividono. Wi-Fi: traduzione del MAC con tabella IP → macchina (IPv4, ARP, IPv6/ND) e
+  DHCP in broadcast. Solo host: TAP `bisarcaN` 192.168.56.1/24 e DHCP (.100, macchine .101-.254). Prove senza
+  permessi: `BISARCA_RETE=<bisarca-rete>` in uno spazio `unshare -Urn`, `BISARCA_COME_WIFI=1` forza la traduzione.
 - Registrazione (`src/registrazione.rs`): processo a parte `bisarca --registra <run>/registra.json`, così
   sopravvive alla chiusura del gestore; legge schermo e audio da un secondo `-vnc unix:` locale, codifica
   con rav1e (AV1, serve `nasm` per compilarlo) e opus-rs, scrive il WebM. Le dimensioni del file si
