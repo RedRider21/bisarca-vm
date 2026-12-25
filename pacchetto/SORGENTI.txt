@@ -11,6 +11,8 @@ https://github.com/RedRider21/bisarca-vm/releases/tag/v@VERSIONE@
   qemu-11.2.0-limite-cpu.patch      la nostra modifica a QEMU (anche in modifiche-qemu/)
   sorgenti-swtpm-0.10.2.tar.gz
   sorgenti-libtpms-0.10.3.tar.gz
+  sorgenti-spice-0.16.0.tar.bz2      spice-server (LGPL-2.1-or-later)
+  sorgenti-spice-protocol-0.14.5.tar.xz
 Come si compilano (how to build): strumenti/costruisci-motore.sh nel repository.
 
 virtiofsd 1.15.0: https://crates.io/crates/virtiofsd/1.15.0

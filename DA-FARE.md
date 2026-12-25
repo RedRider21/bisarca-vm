@@ -28,15 +28,13 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 ## ▶ RIPARTIRE DA QUI (25/12/2026)
 Fatti dopo la 0.6.0, solo in locale (commit, niente su GitHub): bridge anche Wi-Fi e solo host (`bisarca-rete`),
 cifratura dei dischi con password all'avvio.
-0. **Difetto della 0.6.0 pubblicata:** il QEMU incluso è compilato senza spice-protocol e spice-server, quindi con
-   gli appunti condivisi attivi o la scheda QXL la macchina non parte. Dal 26/12 Bisarca avvisa e parte lo stesso;
-   resta da ricostruire il motore con SPICE (spice-0.16.0.tar.bz2 e spice-protocol-0.14.5.tar.xz, 1.705.981 byte,
-   da chiedere) e pubblicare la correzione.
-1. Rifare lo zip di prova con `strumenti/crea-pacchetto.sh` (interrotto il 25/12: prima mettere da parte `dist/`,
-   che contiene la 0.6.0 pubblicata, e rimetterla dopo) e provare la cifratura dal pacchetto scompattato.
+1. **Difetto della 0.6.0 pubblicata:** con gli appunti condivisi attivi o la scheda QXL la macchina non parte (motore
+   compilato senza SPICE). Corretto in locale il 26/12: motore ricostruito, zip di prova provato (cifratura, QXL,
+   appunti, tutte le impostazioni). Resta da pubblicare la 0.7.0, quando l'utente dice sì; mettere da parte `dist/`
+   e correggere la dimensione dello zip nei testi (circa 24 MB).
 2. Poi, nell'ordine: trascinamento dei file fra computer e macchina, cifratura con i cloni collegati, modalità
    promiscua, resto dell'area 5, aree 6 e 7.
-3. Proporre all'utente la pubblicazione della 0.7.0 (non pubblicare senza il suo sì).
+3. Provare copia e incolla degli appunti in un ospite vero con spice-vdagent (insieme al trascinamento).
 
 ### Punto precedente (24/12/2026)
 Fatti dopo, solo in locale: rete con NAT condivisa, rete interna con lo switch, voce Rete cloud, bridge e solo host (nello zip c'è anche bisarca-rete).

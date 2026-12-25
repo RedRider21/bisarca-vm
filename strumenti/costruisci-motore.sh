@@ -34,6 +34,8 @@ LIBTPMS_V=0.10.3
 SWTPM_V=0.10.2
 EDK2_V=2026.11+ds-1
 PY_V=3.12.16+20261215
+SPICE_V=0.16.0
+SPICEP_V=0.14.5
 
 prendi() { # file url sha256
     if [ ! -f "$D/$1" ]; then
@@ -48,9 +50,29 @@ prendi libtpms-$LIBTPMS_V.tar.gz https://github.com/stefanberger/libtpms/archive
 prendi swtpm-$SWTPM_V.tar.gz https://github.com/stefanberger/swtpm/archive/refs/tags/v$SWTPM_V.tar.gz f61cf6f1e9bbcb4cefb30b70cafaf1c4df54c6961e65cfa63830e8ad0e220134
 prendi ovmf-generic.deb "http://deb.debian.org/debian/pool/main/e/edk2/ovmf-generic_$(echo $EDK2_V | sed 's/+/%2B/')_all.deb" 8b00822d65102b902e0473dbe6e2902c774233f49fb860c19336a9639ee606b9
 prendi ovmf.deb "http://deb.debian.org/debian/pool/main/e/edk2/ovmf_$(echo $EDK2_V | sed 's/+/%2B/')_all.deb" 3af39228362a76d4e60a423476691e2e873f007c4757e5630fc2568f0ff798c5
+prendi spice-$SPICE_V.tar.bz2 https://www.spice-space.org/download/releases/spice-server/spice-$SPICE_V.tar.bz2 0a6ec9528f05371261bbb2d46ff35e7b5c45ff89bb975a99af95a5f20ff4717d
+prendi spice-protocol-$SPICEP_V.tar.xz https://www.spice-space.org/download/releases/spice-protocol-$SPICEP_V.tar.xz baf58449f6e89d19f475899ad5fb9196fdc46c03cc53233f4e39cf2978f9cff7
 # QEMU 11 vuole Python 3.12 per compilare (Ubuntu 22.04 ha il 3.10): uno
 # autonomo, solo per la compilazione, non entra nel pacchetto
 prendi python312.tar.gz "https://github.com/astral-sh/python-build-standalone/releases/download/${PY_V#*+}/cpython-$(echo $PY_V | sed 's/+/%2B/')-x86_64-unknown-linux-gnu-install_only.tar.gz" bcf13b51a5db1de95ae4e72498c0d46f14dd79a7fee55b58cb7f4166687b9093
+
+# --------------------------------------------------------------- SPICE
+# protocollo: appunti condivisi (qemu-vdagent); server: scheda QXL
+SP=$ST/spice/bisarca-qemu
+if [ ! -f "$SP/lib/libspice-server.so.1" ]; then
+    rm -rf "$T/spice-$SPICE_V" "$T/spice-protocol-$SPICEP_V" "$ST/spice"
+    tar xJf "$D/spice-protocol-$SPICEP_V.tar.xz" -C "$T"
+    tar xjf "$D/spice-$SPICE_V.tar.bz2" -C "$T"
+    # i file .pc devono indicare dove stanno davvero, non la destinazione
+    pc_veri() { find "$ST/spice" -name '*.pc' -exec sed -i "s|^prefix=.*|prefix=$SP|" {} +; }
+    (cd "$T/spice-protocol-$SPICEP_V" && meson setup build --prefix=/bisarca-qemu && DESTDIR="$ST/spice" ninja -C build install)
+    pc_veri
+    # niente video in GStreamer, SASL e Opus: servono solo ai client SPICE remoti
+    (cd "$T/spice-$SPICE_V" && PKG_CONFIG_PATH="$SP/share/pkgconfig" meson setup build --prefix=/bisarca-qemu --libdir=lib \
+        --buildtype=release -Dgstreamer=no -Dlz4=false -Dsasl=false -Dopus=disabled -Dsmartcard=disabled -Dmanual=false -Dtests=false \
+        && DESTDIR="$ST/spice" ninja -C build install)
+    pc_veri
+fi
 
 # ---------------------------------------------------------------- QEMU
 if [ ! -x "$ST/bisarca-qemu/bin/qemu-system-x86_64" ]; then
@@ -64,12 +86,12 @@ if [ ! -x "$ST/bisarca-qemu/bin/qemu-system-x86_64" ]; then
     mkdir -p "$T/qemu-$QEMU_V/build"
     cd "$T/qemu-$QEMU_V/build"
     # solo x86_64, senza debug; tutto ciò che Bisarca usa
-    ../configure --python="$T/py312/python/bin/python3" --target-list=x86_64-softmmu --prefix=/bisarca-qemu \
+    PKG_CONFIG_PATH="$SP/lib/pkgconfig:$SP/share/pkgconfig" ../configure --python="$T/py312/python/bin/python3" --target-list=x86_64-softmmu --prefix=/bisarca-qemu \
         --enable-kvm --enable-gtk --enable-sdl --enable-slirp --enable-libusb --enable-usb-redir \
         --enable-linux-aio --enable-linux-io-uring --enable-pa --enable-alsa --enable-virtfs \
         --enable-vhost-user --enable-seccomp --enable-cap-ng --enable-zstd --enable-numa \
         --extra-cflags="-ffile-prefix-map=$RADICE=/bisarca" \
-        --enable-opengl --enable-tpm --enable-tools --disable-docs --disable-debug-info --disable-werror
+        --enable-spice --enable-spice-protocol --enable-opengl --enable-tpm --enable-tools --disable-docs --disable-debug-info --disable-werror
     make -j"$(nproc)"
     make install DESTDIR="$ST"
     cd "$RADICE"
@@ -98,6 +120,7 @@ Q=$ST/bisarca-qemu
 cp "$Q/bin/qemu-system-x86_64" "$Q/bin/qemu-img" "$Q/bin/qemu-io" "$Q/bin/swtpm" "$M/bin/"
 cp "$T/virtiofsd-1.15.0/target/release/virtiofsd" "$M/bin/"
 cp -a "$Q/lib/libtpms.so"* "$M/lib/"
+cp -a "$SP/lib/libspice-server.so".1* "$M/lib/"
 cp -a "$Q/lib/swtpm/libswtpm_libtpms.so"* "$M/lib/"
 # dati di QEMU per i PC x86 (BIOS, ROM delle schede, tastiere)
 for f in bios-256k.bin bios.bin kvmvapic.bin linuxboot.bin linuxboot_dma.bin multiboot.bin multiboot_dma.bin \
@@ -135,7 +158,7 @@ LD_LIBRARY_PATH="$M/lib" aggiungi "$M/bin/qemu-img"
 LD_LIBRARY_PATH="$M/lib" aggiungi "$M/bin/qemu-io"
 LD_LIBRARY_PATH="$M/lib" aggiungi "$M/bin/swtpm"
 LD_LIBRARY_PATH="$M/lib" aggiungi "$M/bin/virtiofsd"
-for l in "$M/lib/"libtpms.so.* "$M/lib/"libswtpm_libtpms.so.*; do [ -L "$l" ] || LD_LIBRARY_PATH="$M/lib" aggiungi "$l"; done
+for l in "$M/lib/"libtpms.so.* "$M/lib/"libswtpm_libtpms.so.* "$M/lib/"libspice-server.so.*; do [ -L "$l" ] || LD_LIBRARY_PATH="$M/lib" aggiungi "$l"; done
 
 # i programmi cercano le librerie nella cartella accanto, ovunque sia lo zip
 for f in "$M/bin/"*; do patchelf --set-rpath '$ORIGIN/../lib' "$f"; done
@@ -149,6 +172,8 @@ cp "$T/qemu-$QEMU_V/COPYING" "$M/licenze/QEMU-COPYING"
 cp "$T/qemu-$QEMU_V/LICENSE" "$M/licenze/QEMU-LICENSE"
 cp "$T/libtpms-$LIBTPMS_V/LICENSE" "$M/licenze/libtpms-LICENSE"
 cp "$T/swtpm-$SWTPM_V/LICENSE" "$M/licenze/swtpm-LICENSE"
+cp "$T/spice-$SPICE_V/COPYING" "$M/licenze/spice-COPYING"
+cp "$T/spice-protocol-$SPICEP_V/COPYING" "$M/licenze/spice-protocol-COPYING"
 cp "$T/virtiofsd-1.15.0/LICENSE-APACHE" "$T/virtiofsd-1.15.0/LICENSE-BSD-3-Clause" "$M/licenze/"
 cp "$F/usr/share/doc/ovmf-generic/copyright" "$M/licenze/edk2-OVMF-copyright"
 for l in "$M/lib/"*; do
@@ -161,7 +186,19 @@ cat > "$M/VERSIONI.txt" <<EOF
 QEMU $QEMU_V (qemu.org, firma GPG verificata al momento della costruzione) con le modifiche di Bisarca in licenze/modifiche-qemu/
 libtpms $LIBTPMS_V, swtpm $SWTPM_V (github.com/stefanberger)
 virtiofsd 1.15.0 (gitlab.com/virtio-fs/virtiofsd)
+spice-server $SPICE_V, spice-protocol $SPICEP_V (spice-space.org)
 edk2/OVMF $EDK2_V (Debian)
 Librerie incluse: $(cd "$M/lib" && ls | tr '\n' ' ')
 EOF
 du -sh "$M"
+
+# controllo: tutto ciò che Bisarca usa deve esserci davvero (la 0.6.0 era
+# uscita senza appunti e QXL)
+"$M/bin/qemu-system-x86_64" -device help > "$T/periferiche.txt"
+"$M/bin/qemu-system-x86_64" -chardev help >> "$T/periferiche.txt"
+manca=0
+for d in $(sed -n '/^#\[cfg(test)\]/q;p' "$RADICE/src/qemu.rs" | grep -oE '"(-device|-chardev)", &?(format!\()?"[a-zA-Z0-9-]+' | grep -oE '[a-zA-Z0-9-]+$' | sort -u) qxl-vga virtio-vga-gl; do
+    grep -qE "(^name \"$d\"|^ *$d$)" "$T/periferiche.txt" || { echo "MANCA nel motore: $d"; manca=1; }
+done
+[ $manca = 0 ] && echo "periferiche usate da Bisarca: tutte presenti"
+exit $manca

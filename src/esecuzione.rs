@@ -1126,7 +1126,11 @@ mod test {
             fs::create_dir_all(percorso.parent().unwrap()).unwrap();
             match avvia(vm, &percorso, Schermata::Nessuna, &Default::default()) {
                 Err(e) => fallite.push(format!("{}: {e}", vm.nome)),
-                Ok((mut s, _avvisi)) => {
+                Ok((mut s, avvisi)) => {
+                    // un ripiego non deve nascondere un motore incompleto
+                    for a in avvisi.iter().filter(|a| a.contains("Il QEMU in uso non ha")) {
+                        fallite.push(format!("{}: {a}", vm.nome));
+                    }
                     let pronto = aspetta_file(&s.qmp, Duration::from_secs(5));
                     std::thread::sleep(Duration::from_millis(400));
                     let st = if pronto { stato(&s.qmp) } else { None };

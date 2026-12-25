@@ -31,7 +31,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Voce di VirtualBox | Bisarca | In QEMU | Stato |
 |---|---|---|---|
 | Nome, cartella, tipo, sottotipo, versione | sì | `-name` (titolo della finestra) | ✅ rinomina di cartella, file e dischi provata |
-| Avanzate: appunti condivisi | sì | `qemu-vdagent` con appunti (serve spice-vdagent nell'ospite) | ⚠️ con il QEMU del sistema sì; quello incluso nel pacchetto 0.6.0 non ha `qemu-vdagent` (né la scheda QXL): ora la macchina parte con un avviso, da ricostruire. Una sola direzione non si può ancora imporre |
+| Avanzate: appunti condivisi | sì | `qemu-vdagent` con appunti (serve spice-vdagent nell'ospite) | ✅ la macchina parte con il canale attivo, anche col motore del pacchetto (nella 0.6.0 no); ⚠️ copia e incolla da riprovare in un ospite vero col motore nuovo; una sola direzione non si può ancora imporre |
 | Avanzate: trascinamento | sì | — | ⚠️ non ancora disponibile |
 | Descrizione | sì | solo nel file della VM | ✅ |
 | Cifratura dischi (cifrario, password) | sì | LUKS nei QCOW2 (`src/cifratura.rs`), password chiesta all'avvio | ✅ provata: cifrare, cambiare password e cifrario, togliere la cifratura con contenuto identico; password sbagliata rifiutata; avvio dal disco cifrato, stato salvato e clone completo. VDI, VHD, VMDK e RAW diventano QCOW2. Non ancora: cloni collegati |

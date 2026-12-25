@@ -37,7 +37,7 @@ sed 's|href="index.html|href="https://redrider21.github.io/bisarca-vm/|g' docs/g
 chmod +x "dist/$NOME/bisarca" "dist/$NOME/installa.sh"
 (cd dist && zip -qr "$NOME.zip" "$NOME" && rm -rf "$NOME")
 # sorgenti dei componenti compilati da noi, da allegare alla release
-for f in qemu-11.2.0.tar.xz swtpm-0.10.2.tar.gz libtpms-0.10.3.tar.gz; do
+for f in qemu-11.2.0.tar.xz swtpm-0.10.2.tar.gz libtpms-0.10.3.tar.gz spice-0.16.0.tar.bz2 spice-protocol-0.14.5.tar.xz; do
     cp "target/terzi/scarichi/$f" "dist/sorgenti-$f"
 done
 cp strumenti/patch/qemu-*.patch dist/

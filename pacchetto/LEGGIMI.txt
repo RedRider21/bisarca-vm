@@ -15,6 +15,7 @@ COSA C'È DENTRO (motore/, elenco esatto in motore/VERSIONI.txt)
   - QEMU 11.2.0 (qemu-system-x86_64, qemu-img, qemu-io), compilato per x86_64
     con KVM, io_uring, USB, audio, cartelle condivise
   - swtpm 0.10.2 e libtpms 0.10.3: il TPM 2.0 (Windows 11)
+  - spice-server 0.16.0: appunti condivisi e scheda grafica QXL
   - virtiofsd 1.15.0: le cartelle condivise degli ospiti Windows
   - firmware UEFI edk2 2026.11 con Secure Boot
   - le librerie meno diffuse che servono a questi programmi

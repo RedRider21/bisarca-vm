@@ -361,10 +361,14 @@ file creato sull'host durante il salvataggio visibile, scrittura dall'ospite.
 
 ## Motore incluso nel pacchetto (dalla 0.5.0)
 
+Lo script finisce con un controllo: ogni `-device`/`-chardev` scritto in `src/qemu.rs` deve esserci nel QEMU
+compilato (la 0.6.0 era uscita senza appunti e QXL).
+
 `strumenti/costruisci-motore.sh` → `target/terzi/motore/` (bin, lib, share/qemu, share/OVMF, licenze,
 VERSIONI.txt), copiato nello zip come `motore/`. Componenti: QEMU 11.2.0 (solo x86_64-softmmu, KVM, GTK, SDL,
 slirp, libusb, usbredir, Linux AIO, io_uring, PulseAudio, ALSA, virtfs, vhost-user, seccomp, cap-ng, zstd, NUMA,
-OpenGL, TPM; niente debug né documentazione), swtpm 0.10.2 + libtpms 0.10.3, virtiofsd 1.15.0, OVMF edk2
+OpenGL, TPM; niente debug né documentazione), swtpm 0.10.2 + libtpms 0.10.3, virtiofsd 1.15.0,
+spice-server 0.16.0 (scheda QXL) e spice-protocol 0.14.5 (appunti, `qemu-vdagent`), OVMF edk2
 2026.11 dai pacchetti Debian (CODE/VARS 4M, secboot, VARS.ms). Download controllati con SHA-256 (e firma GPG di
 QEMU, chiave CEACC9E1…F108B584 di Michael Roth). QEMU 11 vuole Python ≥ 3.12 per compilare: si usa
 python-build-standalone 3.12.16 solo durante la compilazione. PipeWire nativo escluso (serve ≥ 0.3.60, Ubuntu

@@ -28,7 +28,7 @@ Versione portatile per Linux x86_64 (non serve installarla):
 2. Avvia `./bisarca`, oppure `./installa.sh` per controllare l'accelerazione KVM e aggiungere «Bisarca VM» al menu (senza sudo).
 
 **Non serve installare altro**: lo zip (22 MB) contiene nella cartella `motore/` QEMU 11.2.0, swtpm 0.10.2 con
-libtpms 0.10.3 (TPM 2.0 per Windows 11), virtiofsd 1.15.0 (cartelle condivise di Windows), il firmware UEFI
+libtpms 0.10.3 (TPM 2.0 per Windows 11), virtiofsd 1.15.0 (cartelle condivise di Windows), spice-server 0.16.0 (appunti condivisi e scheda QXL), il firmware UEFI
 edk2 2026.11 con Secure Boot e le librerie meno diffuse che servono, con le loro licenze. I sorgenti dei componenti
 compilati da noi sono allegati a ogni release, gli altri sono elencati in `motore/licenze/SORGENTI.txt`. Se `motore/` manca,
 Bisarca usa il QEMU installato nel sistema. I dischi usano io_uring quando il sistema lo permette (misurato:
