@@ -56,6 +56,8 @@ pub enum Operazione {
     CopiaFile { da: PathBuf, a: PathBuf },
     /// Nuovo disco differenziale QCOW2 sopra `base`.
     Differenziale { base: PathBuf, formato_base: String, a: PathBuf },
+    /// Copia completa di un disco cifrato che dipende da altri.
+    UnisciCifrato { da: PathBuf, a: PathBuf },
 }
 
 #[derive(Debug)]
@@ -71,6 +73,9 @@ pub struct Piano {
     /// differenziali, le basi diventano di sola lettura.
     pub origine: Option<(PathBuf, Vm)>,
     pub basi: Vec<PathBuf>,
+    /// Dischi cifrati di cui serve la password, e le password (le mette chi le chiede).
+    pub da_aprire: Vec<String>,
+    pub chiavi: crate::cifratura::Chiavi,
 }
 
 /// Caratteri che non possono stare nel nome (diventa una cartella).
@@ -136,6 +141,7 @@ pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: imp
     let mut nuova_origine = origine.clone();
     let mut basi = Vec::new();
     let mut n_disco = 0;
+    let mut da_aprire: Vec<String> = Vec::new();
     for (ci, c) in vm.archiviazione.iter_mut().enumerate() {
         for (di, d) in c.dispositivi.iter_mut().enumerate() {
             if d.tipo != TipoDispositivo::DiscoFisso {
@@ -149,10 +155,11 @@ pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: imp
             let da_p = PathBuf::from(&da);
             let peso = supporti::info(&da_p).dimensione_effettiva.max(1);
             let a = match op.tipo {
-                TipoClone::Collegato if crate::cifratura::cifrato(&da_p) => {
-                    return Err("I dischi di questa macchina sono cifrati: scegli il clone completo, che tiene la stessa password.".into());
-                }
                 TipoClone::Collegato => {
+                    // i due differenziali prendono la password del disco
+                    if let Some((d, _)) = crate::cifratura::modello(&da) {
+                        da_aprire.push(d);
+                    }
                     let fmt = formato(&da_p);
                     let mio = dir.join("Snapshots").join(format!("{{{}}}.qcow2", gtk::glib::uuid_string_random()));
                     operazioni.push(Operazione::Differenziale { base: da_p.clone(), formato_base: fmt.clone(), a: mio.clone() });
@@ -184,7 +191,12 @@ pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: imp
                         k += 1;
                     }
                     // un disco cifrato si copia com'è: stessa password, senza doverla chiedere
-                    if crate::cifratura::cifrato(&da_p) || op.tutto && supporti::catena(&da_p).is_empty() {
+                    let strati = supporti::strati(&da);
+                    let cifrati: Vec<String> = strati.iter().filter(|s| crate::cifratura::cifrato(Path::new(s))).cloned().collect();
+                    if strati.len() > 1 && !cifrati.is_empty() {
+                        da_aprire.extend(cifrati);
+                        operazioni.push(Operazione::UnisciCifrato { da: da_p.clone(), a: a.clone() });
+                    } else if !cifrati.is_empty() || op.tutto && supporti::catena(&da_p).is_empty() {
                         operazioni.push(Operazione::CopiaFile { da: da_p.clone(), a: a.clone() });
                     } else {
                         operazioni.push(Operazione::Converti { da: da_p.clone(), a: a.clone(), formato: formato(&da_p) });
@@ -209,7 +221,7 @@ pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: imp
         accessori.push((tpm, dir.join("tpm")));
     }
     let origine_aggiornata = (op.tipo == TipoClone::Collegato && !basi.is_empty()).then(|| (percorso_origine.to_path_buf(), nuova_origine));
-    Ok(Piano { percorso_vm, vm, operazioni, pesi, accessori, origine: origine_aggiornata, basi })
+    Ok(Piano { percorso_vm, vm, operazioni, pesi, accessori, origine: origine_aggiornata, basi, da_aprire, chiavi: Default::default() })
 }
 
 fn copia_cartella(da: &Path, a: &Path) -> std::io::Result<()> {
@@ -295,9 +307,24 @@ pub fn esegui(piano: &Piano, avanzamento: &(dyn Fn(f64) + Sync)) -> Result<(), S
         let r = match op {
             Operazione::Converti { da, a, formato } => converti(da, a, formato, &parziale).map(|_| a.clone()),
             Operazione::CopiaFile { da, a } => fs::copy(da, a).map(|_| a.clone()).map_err(|e| format!("{}: {e}", da.display())),
+            Operazione::UnisciCifrato { da, a } => {
+                let da = da.to_string_lossy();
+                let (d, bit) = crate::cifratura::modello(&da).unwrap_or_default();
+                let pw = piano.chiavi.get(&d).cloned().unwrap_or_default();
+                crate::cifratura::unisci(&da, a, &piano.chiavi, &pw, bit, &parziale).map(|_| a.clone())
+            }
             Operazione::Differenziale { base, formato_base, a } => {
                 if let Some(d) = a.parent() {
                     let _ = fs::create_dir_all(d);
+                }
+                let base_s = base.to_string_lossy();
+                let cifra = crate::cifratura::modello(&base_s).map(|(d, bit)| (piano.chiavi.get(&d).cloned().unwrap_or_default(), bit));
+                if let Some((pw, bit)) = cifra {
+                    creati.push(a.clone());
+                    crate::cifratura::crea_differenziale(&base_s, formato_base, a, &pw, bit).map_err(|e| annulla(&creati, e))?;
+                    fatto += peso;
+                    avanzamento(fatto as f64 / totale as f64);
+                    continue;
                 }
                 let o = Command::new(supporti::qemu_img())
                     .args(["create", "-q", "-f", "qcow2", "-b"])
@@ -351,7 +378,7 @@ pub fn registra(glob: &mut Globale, piano: &Piano) {
     let mut nuovi: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
     for op in &piano.operazioni {
         match op {
-            Operazione::Converti { a, .. } | Operazione::CopiaFile { a, .. } => nuovi.push((a.clone(), None)),
+            Operazione::Converti { a, .. } | Operazione::CopiaFile { a, .. } | Operazione::UnisciCifrato { a, .. } => nuovi.push((a.clone(), None)),
             Operazione::Differenziale { base, a, .. } => nuovi.push((a.clone(), Some(base.clone()))),
         }
     }

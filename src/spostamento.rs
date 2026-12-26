@@ -88,11 +88,10 @@ fn differenziali_da_ricollegare(tutte: &[(PathBuf, Vm)], da: &Path) -> Vec<(Path
 }
 
 fn rebase(disco: &Path, base: &Path, formato: &str) -> Result<(), String> {
-    let o = Command::new(supporti::qemu_img())
-        .args(["rebase", "-u", "-F", formato, "-b"])
-        .arg(base)
-        .arg(disco)
-        .output()
+    if crate::cifratura::cifrato(disco) {
+        return supporti::cambia_percorso_base(disco, base);
+    }
+    let o = supporti::scrivibile(disco, || Command::new(supporti::qemu_img()).args(["rebase", "-u", "-F", formato, "-b"]).arg(base).arg(disco).output())
         .map_err(|e| e.to_string())?;
     if o.status.success() {
         Ok(())

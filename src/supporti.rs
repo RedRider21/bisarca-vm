@@ -154,6 +154,80 @@ pub fn formato_qemu(p: &Path) -> String {
     }
 }
 
+/// Posizione e lunghezza del nome della base nell'intestazione di un QCOW2.
+fn posto_base(f: &mut std::fs::File) -> Option<(u64, usize, u64)> {
+    use std::io::Read;
+    let mut b = [0u8; 24];
+    f.read_exact(&mut b).ok()?;
+    let pos = u64::from_be_bytes(b[8..16].try_into().unwrap());
+    let lungo = u32::from_be_bytes(b[16..20].try_into().unwrap()) as usize;
+    let gruppo = 1u64.checked_shl(u32::from_be_bytes(b[20..24].try_into().unwrap()))?;
+    (&b[..4] == b"QFI\xfb" && pos > 0 && (1..=1023).contains(&lungo)).then_some((pos, lungo, gruppo))
+}
+
+/// Base di un disco differenziale QCOW2, letta dal file senza qemu-img:
+/// funziona anche con i dischi cifrati ed è immediata.
+pub fn base(p: &Path) -> Option<std::path::PathBuf> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(p).ok()?;
+    let (pos, lungo, _) = posto_base(&mut f)?;
+    let mut n = vec![0u8; lungo];
+    f.seek(SeekFrom::Start(pos)).ok()?;
+    f.read_exact(&mut n).ok()?;
+    let n = String::from_utf8(n).ok()?;
+    let n = n.strip_prefix("file:").unwrap_or(&n);
+    // un nome relativo parte dalla cartella del disco
+    (!n.starts_with("json:")).then(|| p.parent().unwrap_or(Path::new("")).join(n))
+}
+
+/// Il disco e tutte le sue basi, dal più vicino al più lontano.
+pub fn strati(disco: &str) -> Vec<String> {
+    let mut v = vec![disco.to_string()];
+    while let Some(b) = base(Path::new(v.last().unwrap())).map(|b| b.to_string_lossy().into_owned()).filter(|b| !v.contains(b)) {
+        v.push(b);
+    }
+    v
+}
+
+/// Esegue `f` con il file scrivibile: le basi dei cloni collegati sono in sola lettura.
+pub fn scrivibile<T>(p: &Path, f: impl FnOnce() -> T) -> T {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(m) = std::fs::metadata(p) {
+            let modo = m.permissions().mode();
+            if modo & 0o200 == 0 && std::fs::set_permissions(p, std::fs::Permissions::from_mode(modo | 0o200)).is_ok() {
+                let r = f();
+                let _ = std::fs::set_permissions(p, m.permissions());
+                return r;
+            }
+        }
+    }
+    f()
+}
+
+/// Cambia il percorso della base (stesso formato, stesso contenuto) senza
+/// aprire il disco: `qemu-img rebase -u` vorrebbe la password di quelli cifrati.
+pub fn cambia_percorso_base(disco: &Path, nuova: &Path) -> Result<(), String> {
+    use std::io::{Seek, SeekFrom, Write};
+    let nome = nuova.to_string_lossy().into_owned().into_bytes();
+    scrivibile(disco, || {
+        let mut f = std::fs::OpenOptions::new().read(true).write(true).open(disco)?;
+        let errore = |t: &str| std::io::Error::other(t.to_string());
+        let (pos, _, gruppo) = posto_base(&mut f).ok_or_else(|| errore("non è un disco differenziale"))?;
+        // il nome è l'ultima cosa nel primo blocco del file e può crescere fin lì
+        if nome.len() > 1023 || pos + nome.len() as u64 > gruppo {
+            return Err(errore("il nuovo percorso è troppo lungo"));
+        }
+        f.seek(SeekFrom::Start(pos))?;
+        f.write_all(&nome)?;
+        f.seek(SeekFrom::Start(16))?;
+        f.write_all(&(nome.len() as u32).to_be_bytes())?;
+        f.sync_all()
+    })
+    .map_err(|e: std::io::Error| e.to_string())
+}
+
 /// File di base da cui dipende un disco differenziale (il disco escluso), dal
 /// più vicino al più lontano. Vuoto per un disco senza base.
 pub fn catena(p: &Path) -> Vec<std::path::PathBuf> {

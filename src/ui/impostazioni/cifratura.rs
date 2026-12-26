@@ -47,7 +47,34 @@ pub fn prima_di_salvare(f: &gtk::Window, m: &Modello, glob: &Rc<RefCell<Globale>
         Err(e) => return avviso(f, gtk::MessageType::Error, &tr(&e), || ()),
     };
     let (f2, m, glob, percorso) = (f.clone(), m.clone(), glob.clone(), percorso.to_path_buf());
-    crate::ui::password::chiedi(f, &vm.nome, piano.da_aprire.clone(), move |chiavi| lavora(&f2, m, glob, &percorso, piano, chiavi, salva));
+    let (altre, nome) = (piano.altre.clone(), vm.nome.clone());
+    let vai = move || {
+        let f = f2.clone();
+        crate::ui::password::chiedi(&f2, &nome, piano.da_aprire.clone(), move |chiavi| lavora(&f, m, glob, &percorso, piano, chiavi, salva));
+    };
+    if altre.is_empty() {
+        return vai();
+    }
+    // cloni collegati: la base è comune, quindi anche la cifratura
+    let testo = format!(
+        "{}\n\n{}\n\n{}",
+        tr("I dischi di questa macchina sono in parte condivisi con altre macchine (cloni collegati). La cifratura e la password cambieranno anche per:"),
+        altre.iter().map(|a| format!("• {a}")).collect::<Vec<_>>().join("\n"),
+        tr("Vuoi continuare?")
+    );
+    let d = gtk::MessageDialog::new(Some(f), gtk::DialogFlags::MODAL, gtk::MessageType::Question, gtk::ButtonsType::None, &testo);
+    d.add_button(&tr("Annulla"), gtk::ResponseType::Cancel);
+    d.add_button(&tr("Continua"), gtk::ResponseType::Accept);
+    let vai = RefCell::new(Some(vai));
+    d.connect_response(move |d, r| {
+        // chiudere manda una seconda risposta: l'azione va presa prima
+        let vai = vai.take().filter(|_| r == gtk::ResponseType::Accept);
+        d.close();
+        if let Some(vai) = vai {
+            vai();
+        }
+    });
+    d.present();
 }
 
 fn lavora(f: &gtk::Window, m: Modello, glob: Rc<RefCell<Globale>>, percorso: &Path, piano: Piano, chiavi: Chiavi, salva: Rc<dyn Fn()>) {

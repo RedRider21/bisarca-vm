@@ -248,51 +248,57 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, clonata: Rc<dyn Fn(S
                     return;
                 }
             };
-            for w in &controlli {
-                w.set_sensitive(false);
-            }
-            stato.set_text(&format!("{} «{}»...", tr("Clonazione della macchina virtuale"), attuale.nome));
-            barra.set_fraction(0.0);
-            barra.set_visible(true);
-            let avanzamento = Arc::new(Mutex::new(0.0f64));
-            {
-                let (a, barra, w) = (avanzamento.clone(), barra.clone(), f.downgrade());
-                glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
-                    if w.upgrade().is_none() || !barra.is_visible() {
-                        return glib::ControlFlow::Break;
-                    }
-                    barra.set_fraction(*a.lock().unwrap());
-                    glib::ControlFlow::Continue
-                });
-            }
-            let (f, controlli, stato, barra, clonata) = (f.clone(), controlli.clone(), stato.clone(), barra.clone(), clonata.clone());
-            glib::spawn_future_local(async move {
-                let a = avanzamento.clone();
-                let (r, piano) = gio::spawn_blocking(move || {
-                    let r = clonazione::esegui(&piano, &move |x| *a.lock().unwrap() = x);
-                    (r, piano)
-                })
-                .await
-                .unwrap_or_else(|_| panic!("clonazione interrotta"));
-                let r = r.and_then(|_| {
-                    let mut g = Globale::carica();
-                    clonazione::registra(&mut g, &piano);
-                    g.salva().map_err(|e| e.to_string())
-                });
-                barra.set_visible(false);
-                match r {
-                    Ok(()) => {
-                        f.close();
-                        clonata(piano.vm.uuid.clone());
-                    }
-                    Err(e) => {
-                        stato.set_text("");
-                        for w in &controlli {
-                            w.set_sensitive(true);
-                        }
-                        errore(&f, &format!("{}\n\n{e}", tr("Impossibile clonare la macchina virtuale.")));
-                    }
+            let (f2, controlli, stato, barra, clonata) = (f.clone(), controlli.clone(), stato.clone(), barra.clone(), clonata.clone());
+            let mut piano = piano;
+            super::password::chiedi(&f, &attuale.nome.clone(), piano.da_aprire.clone(), move |chiavi| {
+                let f = f2;
+                piano.chiavi = chiavi;
+                for w in &controlli {
+                    w.set_sensitive(false);
                 }
+                stato.set_text(&format!("{} «{}»...", tr("Clonazione della macchina virtuale"), attuale.nome));
+                barra.set_fraction(0.0);
+                barra.set_visible(true);
+                let avanzamento = Arc::new(Mutex::new(0.0f64));
+                {
+                    let (a, barra, w) = (avanzamento.clone(), barra.clone(), f.downgrade());
+                    glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
+                        if w.upgrade().is_none() || !barra.is_visible() {
+                            return glib::ControlFlow::Break;
+                        }
+                        barra.set_fraction(*a.lock().unwrap());
+                        glib::ControlFlow::Continue
+                    });
+                }
+                let (f, controlli, stato, barra, clonata) = (f.clone(), controlli.clone(), stato.clone(), barra.clone(), clonata.clone());
+                glib::spawn_future_local(async move {
+                    let a = avanzamento.clone();
+                    let (r, piano) = gio::spawn_blocking(move || {
+                        let r = clonazione::esegui(&piano, &move |x| *a.lock().unwrap() = x);
+                        (r, piano)
+                    })
+                    .await
+                    .unwrap_or_else(|_| panic!("clonazione interrotta"));
+                    let r = r.and_then(|_| {
+                        let mut g = Globale::carica();
+                        clonazione::registra(&mut g, &piano);
+                        g.salva().map_err(|e| e.to_string())
+                    });
+                    barra.set_visible(false);
+                    match r {
+                        Ok(()) => {
+                            f.close();
+                            clonata(piano.vm.uuid.clone());
+                        }
+                        Err(e) => {
+                            stato.set_text("");
+                            for w in &controlli {
+                                w.set_sensitive(true);
+                            }
+                            errore(&f, &format!("{}\n\n{e}", tr("Impossibile clonare la macchina virtuale.")));
+                        }
+                    }
+                });
             });
         });
     }

@@ -558,10 +558,14 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                         let fmt = if ottico { "raw" } else { formato(f) };
                         spec.push_str(&format!(",file={},format={fmt}", esc(f)));
                     }
-                    if d.tipo == TipoDispositivo::DiscoFisso && crate::cifratura::cifrato(Path::new(f)) {
-                        let chiave = avvio.chiavi.get(f).ok_or_else(|| format!("Il disco «{f}» è cifrato: serve la sua password."))?;
-                        arg(&["-object", &format!("secret,id=chiave-{drive},file={}", esc(&chiave.to_string_lossy()))]);
-                        spec.push_str(&format!(",encrypt.format=luks,encrypt.key-secret=chiave-{drive}"));
+                    if d.tipo == TipoDispositivo::DiscoFisso {
+                        // un clone collegato ha la password anche sulle basi
+                        for (i, s) in crate::supporti::strati(f).iter().enumerate().filter(|(_, s)| crate::cifratura::cifrato(Path::new(s))) {
+                            let chiave = avvio.chiavi.get(s).ok_or_else(|| format!("Il disco «{s}» è cifrato: serve la sua password."))?;
+                            let (id, pre) = (format!("chiave-{drive}-{i}"), "backing.".repeat(i));
+                            arg(&["-object", &format!("secret,id={id},file={}", esc(&chiave.to_string_lossy()))]);
+                            spec.push_str(&format!(",{pre}encrypt.format=luks,{pre}encrypt.key-secret={id}"));
+                        }
                     }
                     if !ottico {
                         spec.push_str(&format!(",cache={cache}"));
