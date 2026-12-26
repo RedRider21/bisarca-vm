@@ -32,7 +32,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 |---|---|---|---|
 | Nome, cartella, tipo, sottotipo, versione | sì | `-name` (titolo della finestra) | ✅ rinomina di cartella, file e dischi provata |
 | Avanzate: appunti condivisi | sì | `qemu-vdagent` con appunti (serve spice-vdagent nell'ospite) | ✅ la macchina parte con il canale attivo, anche col motore del pacchetto (nella 0.6.0 no); ⚠️ copia e incolla da riprovare in un ospite vero col motore nuovo; una sola direzione non si può ancora imporre |
-| Avanzate: trascinamento | sì | — | ⚠️ non ancora disponibile |
+| Avanzate: trascinamento | sì | agente QEMU + aiutante `ospite/bisarca-ospite.rs` | ✅ ospite Linux (X11) nei due sensi, contenuto identico; ⚠️ Windows: solo verso l'ospite, da provare |
 | Descrizione | sì | solo nel file della VM | ✅ |
 | Cifratura dischi (cifrario, password) | sì | LUKS nei QCOW2 (`src/cifratura.rs`), password chiesta all'avvio | ✅ provata: cifrare, cambiare password e cifrario, togliere la cifratura con contenuto identico; password sbagliata rifiutata; avvio dal disco cifrato, stato salvato e clone completo. VDI, VHD, VMDK e RAW diventano QCOW2. Non ancora: cloni collegati |
 
@@ -64,7 +64,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 |---|---|---|---|
 | Memoria video | sì | `vgamem_mb` | ✅ |
 | Numero di monitor | sì | VirtIO GPU `max_outputs` / QXL aggiuntive | ✅ ⚠️ con le altre schede uno solo |
-| Fattore di scala | sì | — | 🔜 finestra della VM (tappa 2) |
+| Fattore di scala | sì | finestra di Bisarca | ✅ provato al 150% |
 | Scheda grafica: VBoxVGA, VMSVGA, VBoxSVGA | VGA standard, VMSVGA, VirtIO GPU, QXL, Cirrus, Nessuna | `VGA`, `virtio-vga` (anche per VMSVGA), `qxl-vga`, `cirrus-vga` | ✅ tutte (VBoxVGA/VBoxSVGA sono schede proprietarie di Oracle: si usano le equivalenti). VMSVGA non usa più `vmware-svga`: col driver vmwgfx dei kernel recenti lo schermo resta fermo (verificato con Fedora 45, kernel 7.3: nessun framebuffer); `virtio-vga` ha 3D e più monitor come la VMSVGA di VirtualBox |
 | Accelerazione 3D | sì | `virtio-vga-gl` + `gl=on` | ✅ su Linux con VirtIO GPU; ⚠️ con le altre schede |
 | Schermo remoto: abilita, porta | sì | `-vnc` (VNC al posto di RDP) | ✅ |
@@ -152,8 +152,8 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 
 | Voce | Bisarca | In QEMU | Stato |
 |---|---|---|---|
-| Barra dei menu e barra di stato (mostra, voci attive) | sì | — | 🔜 finestra della VM (tappa 2): oggi si usa la finestra di QEMU |
-| Barra degli strumenti a schermo intero | sì | — | 🔜 tappa 2 |
+| Barra dei menu e barra di stato (mostra, voci attive) | sì | — | ⚠️ barre presenti nella finestra di Bisarca, si mostrano e nascondono dal menu Visualizza; scelta delle singole voci da verificare |
+| Barra degli strumenti a schermo intero | sì | finestra di Bisarca | ✅ |
 
 ## Differenze di testo che restano (non funzioni)
 

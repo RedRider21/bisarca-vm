@@ -119,9 +119,9 @@ comprese le schede nascoste.
   `/run/user`.
 - Ordine dei dispositivi: il controller USB va prima dei dischi USB; il floppy prende l'ordine di avvio
   dal controller (`isa-fdc.bootindexA/B`).
-- Finestra principale: un controllo ogni secondo aggiorna lo stato (anche pausa dalla finestra di QEMU);
-  le Impostazioni si aprono solo a macchina spenta. «Avvio sganciabile» = senza interfaccia finché non
-  c'è la finestra della VM (tappa 2).
+- Finestra principale: un controllo ogni secondo aggiorna lo stato (anche dalla finestra della macchina);
+  le Impostazioni si aprono solo a macchina spenta. «Avvio sganciabile» = finestra
+  che si può chiudere lasciando accesa la macchina (da rivedere).
 - Rimuovi / Apri (`config::rimuovi_dall_elenco`, `elimina_vm`, `aggiungi_vm`): «Elimina tutti i file»
   cancella file .bvm, stato, NVRAM, tpm/, Logs/ e i dischi fissi non usati da altre VM registrate (non
   le ISO); la cartella solo se resta vuota. Apri rifiuta UUID o nome già presenti. Rimuovi solo a
@@ -423,6 +423,20 @@ con la sessione. QEMU: `-object memory-backend-memfd,share=on` + `-machine memor
 montaggio automatico). Provato con Alpine dichiarata Windows 10: montaggio virtiofs, scrittura (file
 dell'utente), sola lettura; con QEMU 7.0 la migrazione è bloccata da vhost-user-fs, quindi «Salva lo stato»
 riprende la macchina e spiega il limite.
+
+## Finestra della macchina e trascinamento (26/12/2026)
+- Processo separato `bisarca --finestra <file.bvm>` (uno per macchina): se si chiude il gestore resta viva
+  e scrive lei lo stato finale. `BISARCA_FINESTRA=qemu` torna alla finestra di QEMU.
+- QEMU parte con `-display dbus,p2p=yes`; canale passato via QMP (`getfd` + `add_client`), `src/schermo_dbus.rs`.
+  Con gio, sulle connessioni p2p usare `DBusProxy`: `subscribe_to_signal` va in panico (mittente nullo).
+- `src/ui/schermo.rs` (disegno, tastiera, mouse), `src/ui/macchina.rs` (finestra), `src/puntatore_x11.rs`
+  (mouse relativo), `src/egl.rs` (3D: dmabuf riletto con EGL; `y0_top` = immagine da capovolgere).
+- Lo schermo sta in un `Viewport` con `scroll_to_focus(false)`, altrimenti la vista salta a ogni menu chiuso.
+- Trascinamento: `src/trascina.rs` (agente, copie), `src/ui/uscita_file.rs` (file copiati solo quando chi
+  li riceve li chiede), `ospite/bisarca-ospite.rs` (aiutante XDND statico, compilato e incorporato da
+  `build.rs`, copiato in `/var/lib/bisarca` dell'ospite). I nomi che arrivano dall'ospite sono controllati:
+  niente percorsi fuori dalla cartella di arrivo (`~/.cache/bisarca/trascinati`, pulita dopo un giorno).
+- Prova del canale senza macchina: `cargo test -- --ignored agente_vero`.
 
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
