@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 RedRider21
-//! Incorpora nell'eseguibile tutte le icone SVG di data/icons.
+//! Incorpora nell'eseguibile tutte le icone SVG di data/icons e l'aiutante
+//! per i sistemi ospiti Linux (ospite/bisarca-ospite.rs), compilato statico.
 use std::{env, fs, path::Path};
 
 fn main() {
@@ -24,4 +25,23 @@ fn main() {
     codice += "        _ => None,\n    }\n}\n";
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("icone.rs");
     fs::write(out, codice).unwrap();
+    aiutante_ospite();
+}
+
+fn aiutante_ospite() {
+    let sorgente = Path::new(env!("CARGO_MANIFEST_DIR")).join("ospite/bisarca-ospite.rs");
+    println!("cargo:rerun-if-changed={}", sorgente.display());
+    let out = Path::new(&env::var("OUT_DIR").unwrap()).join("bisarca-ospite");
+    let fatto = env::var("TARGET").is_ok_and(|t| t == "x86_64-unknown-linux-gnu")
+        && std::process::Command::new(env::var("RUSTC").unwrap_or("rustc".into()))
+            .args(["--edition", "2021", "-C", "opt-level=z", "-C", "panic=abort", "-C", "strip=symbols", "-C", "target-feature=+crt-static"])
+            .arg(&sorgente)
+            .arg("-o")
+            .arg(&out)
+            .status()
+            .is_ok_and(|s| s.success());
+    if !fatto {
+        println!("cargo:warning=aiutante per gli ospiti Linux non compilato: niente trascinamento di file");
+        fs::write(&out, []).unwrap();
+    }
 }

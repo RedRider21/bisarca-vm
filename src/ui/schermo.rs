@@ -60,6 +60,9 @@ mod imp {
         /// Dove arriverà il puntatore dopo averlo riportato al centro.
         pub(super) ritorno: Cell<Option<(f64, f64)>>,
         pub(super) alla_cattura: RefCell<Option<Rc<dyn Fn()>>>,
+        /// Il mouse è uscito dal riquadro col tasto premuto: forse si trascinano file.
+        pub(super) uscita: RefCell<Option<Rc<dyn Fn()>>>,
+        pub(super) uscito: Cell<bool>,
         pub(super) residuo: Cell<(f64, f64)>,
         pub(super) cambio: RefCell<Option<Rc<dyn Fn(i32, i32)>>>,
         pub(super) fotogrammi: Cell<u32>,
@@ -379,8 +382,30 @@ impl Schermo {
         }
     }
 
-    fn mosso(&self, x: f64, y: f64) {
+    /// Chiamata (una volta per pressione) quando si trascina fuori dal riquadro.
+    pub fn all_uscita(&self, f: impl Fn() + 'static) {
+        *self.imp().uscita.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Il tasto sinistro è premuto nella macchina?
+    pub fn trascina(&self) -> bool {
+        self.imp().tasti_mouse.borrow().contains(&0)
+    }
+
+    pub fn mosso(&self, x: f64, y: f64) {
         let i = self.imp();
+        // la parte visibile: se lo schermo è più grande della finestra si scorre
+        let fuori = self.parent().and_then(|p| self.translate_coordinates(&p, x, y).map(|c| (p, c))).is_some_and(|(p, (x, y))| {
+            x < 0.0 || y < 0.0 || x >= WidgetExt::width(&p) as f64 || y >= WidgetExt::height(&p) as f64
+        });
+        if !self.trascina() {
+            i.uscito.set(false);
+        } else if fuori && i.assoluto.get() && !i.uscito.replace(true) {
+            let f = i.uscita.borrow().clone();
+            if let Some(f) = f {
+                f();
+            }
+        }
         let (ux, uy) = i.ultimo.replace((x, y));
         let (px, py, k) = self.posa();
         let (l, a) = self.dimensione_macchina();

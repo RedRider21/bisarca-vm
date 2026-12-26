@@ -16,6 +16,8 @@ pub mod preferenze;
 #[cfg(unix)]
 pub mod schermo;
 pub mod scorciatoie;
+#[cfg(unix)]
+pub mod uscita_file;
 pub mod util;
 
 use gtk::gdk;

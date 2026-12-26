@@ -31,6 +31,8 @@ mod so;
 mod spostamento;
 mod supporti;
 mod tasti;
+#[cfg(unix)]
+mod trascina;
 mod udf;
 mod usb;
 mod ui;

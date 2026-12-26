@@ -266,9 +266,9 @@ fn egl_disponibile() -> bool {
 }
 
 /// La macchina usa la finestra di Bisarca invece di quella di QEMU?
-/// In prova: si attiva con BISARCA_FINESTRA=1.
+/// Con BISARCA_FINESTRA=qemu si torna a quella di QEMU.
 fn finestra_nostra(vm: &Vm) -> bool {
-    cfg!(target_os = "linux") && std::env::var_os("BISARCA_FINESTRA").is_some() && crate::motore::schermo_dbus() && (!vm.schermo.accelerazione_3d || egl_disponibile())
+    cfg!(target_os = "linux") && std::env::var_os("BISARCA_FINESTRA").is_none_or(|v| v != "qemu") && crate::motore::schermo_dbus() && (!vm.schermo.accelerazione_3d || egl_disponibile())
 }
 
 /// La macchina accesa ha lo schermo per la finestra di Bisarca? (anche se

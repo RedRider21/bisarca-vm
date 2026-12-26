@@ -811,8 +811,8 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             avvisi.push("QEMU condivide gli appunti nei due sensi: la direzione scelta non può essere limitata.".into());
         }
     }
-    if vm.trascinamento != "Disabilitato" && !vm.trascinamento.is_empty() {
-        avvisi.push("Il trascinamento di file fra computer e macchina virtuale non è ancora disponibile.".into());
+    if vm.trascinamento != "Disabilitato" && !vm.trascinamento.is_empty() && !avvio.dbus {
+        avvisi.push("Il trascinamento di file funziona solo nella finestra di Bisarca, che con questo QEMU non è disponibile.".into());
     }
 
     // ---------------- Installazione non presidiata ----------------

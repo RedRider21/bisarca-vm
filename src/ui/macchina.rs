@@ -18,6 +18,7 @@ use super::{icone, preferenze, scorciatoie};
 use crate::config::{self, Globale};
 use crate::esecuzione;
 use crate::schermo_dbus::Collegamento;
+use crate::trascina;
 use crate::vm::{StatoVm, TipoDispositivo, Vm};
 
 /// Voci dei menu con una scorciatoia: (azione, voce della tabella in Preferenze → Input).
@@ -91,6 +92,8 @@ impl Vista {
 const RISOLUZIONI: [(i32, i32); 11] =
     [(640, 480), (800, 600), (1024, 768), (1152, 864), (1280, 720), (1280, 800), (1366, 768), (1440, 900), (1600, 900), (1680, 1050), (1920, 1080)];
 
+const DIREZIONI: [&str; 4] = ["Disabilitato", "Da host a guest", "Da guest a host", "Bidirezionale"];
+
 /// `bisarca --finestra <file.bvm>`.
 pub fn esegui(percorso: &str) -> glib::ExitCode {
     let percorso = PathBuf::from(percorso);
@@ -107,6 +110,7 @@ pub fn esegui(percorso: &str) -> glib::ExitCode {
     // il mouse relativo si trattiene solo con X11 (o XWayland)
     gdk::set_allowed_backends("x11,*");
     app.connect_startup(|app| {
+        std::thread::spawn(trascina::pulisci);
         super::carica_stile();
         super::finestra::installa_azioni_app(app);
         // qui i tasti sono della macchina: valgono solo quelli dopo Host
@@ -467,6 +471,17 @@ impl Finestra {
         });
         self.finestra.add_action(&fattore);
 
+        let attuale = self.vm.borrow().trascinamento.clone();
+        let trascinamento = gio::SimpleAction::new_stateful("trascinamento", Some(glib::VariantTy::STRING), &attuale.to_variant());
+        let g = Rc::downgrade(self);
+        trascinamento.connect_activate(move |a, p| {
+            if let (Some(g), Some(n)) = (g.upgrade(), p.and_then(|v| v.get::<String>())) {
+                a.set_state(&n.to_variant());
+                g.modifica(|vm| vm.trascinamento = n.clone());
+            }
+        });
+        self.finestra.add_action(&trascinamento);
+
         let cavo = gio::SimpleAction::new("cavo", Some(glib::VariantTy::INT32));
         let g = Rc::downgrade(self);
         cavo.connect_activate(move |_, p| {
@@ -624,9 +639,16 @@ impl Finestra {
             s.append_submenu(Some(&tr("Rete")), &r);
         }
         m.append_section(None, &s);
-        if s.n_items() > 0 {
-            aggiungi("Dispositivi", &m);
+        let s = gio::Menu::new();
+        let t = gio::Menu::new();
+        for n in DIREZIONI {
+            let v = gio::MenuItem::new(Some(&tr(n)), None);
+            v.set_action_and_target_value(Some("win.trascinamento"), Some(&n.to_variant()));
+            t.append_item(&v);
         }
+        s.append_submenu(Some(&tr("Trascinamento e rilascio")), &t);
+        m.append_section(None, &s);
+        aggiungi("Dispositivi", &m);
 
         let m = gio::Menu::new();
         sezione(&m, &[
@@ -912,6 +934,8 @@ impl Finestra {
             }
         });
 
+        self.trascinamento(vista);
+
         let (g, v) = (Rc::downgrade(self), Rc::downgrade(vista));
         vista.schermo.al_cambio(move |l, a| {
             let (Some(g), Some(v)) = (g.upgrade(), v.upgrade()) else { return };
@@ -930,6 +954,95 @@ impl Finestra {
                 }
             });
         }
+    }
+
+    // ------------------------------------------------------------ trascinamento di file
+
+    fn direzione(&self, verso: &str) -> bool {
+        let t = &self.vm.borrow().trascinamento;
+        t == verso || t == "Bidirezionale"
+    }
+
+    fn trascinamento(self: &Rc<Self>, vista: &Rc<Vista>) {
+        let arrivo = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        let g = Rc::downgrade(self);
+        arrivo.connect_accept(move |_, d| g.upgrade().is_some_and(|g| g.direzione("Da host a guest")) && {
+            let f = d.formats();
+            f.contains_type(gdk::FileList::static_type()) || f.contain_mime_type("text/uri-list")
+        });
+        // il puntatore della macchina segue: i file cadono sulla finestra che ha sotto
+        let s = vista.schermo.downgrade();
+        arrivo.connect_motion(move |_, x, y| {
+            if let Some(s) = s.upgrade() {
+                s.mosso(x, y);
+            }
+            gdk::DragAction::COPY
+        });
+        let (g, s) = (Rc::downgrade(self), vista.schermo.downgrade());
+        arrivo.connect_drop(move |_, v, x, y| {
+            let (Some(g), Some(s), Ok(f)) = (g.upgrade(), s.upgrade(), v.get::<gdk::FileList>()) else { return false };
+            let file: Vec<PathBuf> = f.files().iter().filter_map(|f| f.path()).collect();
+            if file.is_empty() {
+                return false;
+            }
+            s.mosso(x, y);
+            g.invia_file(file);
+            true
+        });
+        vista.schermo.add_controller(arrivo);
+
+        let (g, s) = (Rc::downgrade(self), vista.schermo.downgrade());
+        vista.schermo.all_uscita(move || {
+            if let (Some(g), Some(s)) = (g.upgrade().filter(|g| g.direzione("Da guest a host")), s.upgrade()) {
+                g.trascina_fuori(s);
+            }
+        });
+    }
+
+    fn invia_file(self: &Rc<Self>, file: Vec<PathBuf>) {
+        let (g, qga) = (self.clone(), self.qmp.with_file_name("qga.sock"));
+        let av = std::sync::Arc::new(trascina::Avanzamento::default());
+        let attesa = finestra_avanzamento(Some(self.finestra.upcast_ref()), "Copia dei file nella macchina virtuale", &av);
+        glib::spawn_future_local(async move {
+            let r = gio::spawn_blocking(move || trascina::invia(&qga, &file, &av)).await.unwrap_or_else(|_| Err("errore interno".into()));
+            attesa.destroy();
+            match r {
+                Ok(None) => {}
+                Ok(Some(c)) => g.messaggio(gtk::MessageType::Info, &format!("{}\n\n{c}", tr("La finestra sotto il mouse non accetta file: li trovi nella macchina in"))),
+                Err(e) if e == "annullato" => {}
+                Err(e) => g.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile copiare i file nella macchina virtuale."))),
+            }
+        });
+    }
+
+    /// Il mouse è uscito col tasto premuto: se nella macchina si trascinano
+    /// file, il trascinamento continua sul computer.
+    fn trascina_fuori(self: &Rc<Self>, schermo: Schermo) {
+        let (g, qga) = (self.clone(), self.qmp.with_file_name("qga.sock"));
+        glib::spawn_future_local(async move {
+            let q = qga.clone();
+            // senza agente non è un errore: può essere una selezione qualunque
+            let voci = gio::spawn_blocking(move || trascina::trascinati(&q)).await.ok().and_then(|r| r.ok()).unwrap_or_default();
+            if voci.is_empty() || !schermo.trascina() {
+                return;
+            }
+            let Some(superficie) = schermo.native().map(|n| n.surface()).and_then(|s| s.into()) else { return };
+            let superficie: gdk::Surface = superficie;
+            let Some(mouse) = superficie.display().default_seat().and_then(|s| s.pointer()) else { return };
+            // nella macchina finisce qui: Esc annulla il suo trascinamento
+            schermo.combinazione(&[1]);
+            schermo.lascia_tutto();
+            let c = super::uscita_file::Contenuto::nuovo(qga, voci, g.finestra.upcast_ref());
+            let Some(d) = gdk::Drag::begin(&superficie, &mouse, &c, gdk::DragAction::COPY, 0.0, 0.0) else { return };
+            if let Some(t) = icone::texture("tab-file", 32) {
+                gtk::DragIcon::set_from_paintable(&d, &t, 0, 0);
+            }
+            let vivo = RefCell::new(Some(d.clone()));
+            d.connect_dnd_finished(move |_| {
+                vivo.take();
+            });
+            d.connect_cancel(|_, _| ());
+        });
     }
 
     // ------------------------------------------------------------ più schermi
@@ -1306,6 +1419,45 @@ impl Finestra {
             g.messaggio(gtk::MessageType::Info, &testo);
         });
     }
+}
+
+/// Finestrella con l'avanzamento di una copia e «Annulla».
+pub fn finestra_avanzamento(padre: Option<&gtk::Window>, titolo: &str, av: &std::sync::Arc<trascina::Avanzamento>) -> gtk::Window {
+    use std::sync::atomic::Ordering;
+    let w = gtk::Window::builder().title(tr(titolo)).resizable(false).deletable(false).build();
+    w.set_transient_for(padre);
+    w.add_css_class("bisarca");
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    b.set_margin_top(16);
+    b.set_margin_bottom(16);
+    b.set_margin_start(16);
+    b.set_margin_end(16);
+    let barra = gtk::ProgressBar::new();
+    barra.set_show_text(true);
+    barra.set_width_request(360);
+    b.append(&barra);
+    let annulla = gtk::Button::with_mnemonic(&tr("A_nnulla"));
+    annulla.set_halign(gtk::Align::End);
+    b.append(&annulla);
+    w.set_child(Some(&b));
+    let a = av.clone();
+    annulla.connect_clicked(move |p| {
+        a.ferma.store(true, Ordering::Relaxed);
+        p.set_sensitive(false);
+    });
+    let (a, debole) = (av.clone(), w.downgrade());
+    glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
+        let Some(w) = debole.upgrade().filter(|w| w.application().is_some() || w.is_visible()) else { return glib::ControlFlow::Break };
+        let (f, t) = (a.fatti.load(Ordering::Relaxed), a.totale.load(Ordering::Relaxed));
+        if t > 0 {
+            barra.set_fraction((f as f64 / t as f64).min(1.0));
+            barra.set_text(Some(&format!("{} / {}", super::util::dimensione(f), super::util::dimensione(t))));
+        }
+        let _ = w;
+        glib::ControlFlow::Continue
+    });
+    w.present();
+    w
 }
 
 /// Le tendine della barra dei menu, una per voce.
