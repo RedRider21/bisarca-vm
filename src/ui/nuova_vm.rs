@@ -907,7 +907,7 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
     }
     {
         let f = finestra.clone();
-        aiuto.connect_clicked(move |_| super::util::non_disponibile(Some(&f), &tr("Guida")));
+        aiuto.connect_clicked(move |_| super::finestra::apri_guida(&f, "nuova"));
     }
     {
         let p2 = p.clone();

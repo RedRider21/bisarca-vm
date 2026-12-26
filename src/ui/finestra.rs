@@ -1731,6 +1731,12 @@ fn indirizzo_guida() -> String {
     SITO_GUIDA.to_string()
 }
 
+/// Pulsante Aiuto di una finestra: la guida aperta sul suo argomento
+/// (l'`id` di un titolo di docs/guida.html), come VirtualBox.
+pub fn apri_guida(finestra: &gtk::Window, argomento: &str) {
+    apri_indirizzo(Some(finestra), &format!("{}#{argomento}", indirizzo_guida()));
+}
+
 /// Azioni a livello di applicazione (menu File e Aiuto).
 pub fn installa_azioni_app(app: &gtk::Application) {
     let finestra_attiva = |app: &gtk::Application| app.active_window();

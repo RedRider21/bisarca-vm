@@ -765,7 +765,8 @@ pub fn apri(app: &gtk::Application, padre: Option<&gtk::Window>, sezione: Option
         annulla.connect_clicked(move |_| f.close());
     }
     {
-        aiuto.connect_clicked(|_| crate::ui::util::apri_guida());
+        let f = finestra.clone();
+        aiuto.connect_clicked(move |_| crate::ui::finestra::apri_guida(&f, "preferenze"));
     }
     let foto = |g: &Globale| (g.cartella_macchine.clone(), g.preferenze.clone());
     let (st, prima) = (stato.clone(), foto(&stato.borrow()));
@@ -881,5 +882,16 @@ mod test {
         assert!(conflitti(&p).is_some());
         p.scorciatoie_gestore[0].1 = "<Control>r".into();
         assert_eq!(conflitti(&p), None);
+    }
+
+    #[test]
+    fn argomenti_della_guida() {
+        let guida = include_str!("../../docs/guida.html");
+        let sorgenti = [include_str!("clona.rs"), include_str!("nuova_vm.rs"), include_str!("impostazioni/mod.rs"), include_str!("preferenze.rs")];
+        for s in sorgenti {
+            let dopo = s.split("apri_guida(&f, \"").nth(1).expect("finestra senza Aiuto");
+            let argomento = dopo.split('"').next().unwrap();
+            assert!(guida.contains(&format!("<h2 id=\"{argomento}\"")), "{argomento} manca nella guida");
+        }
     }
 }

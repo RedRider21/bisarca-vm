@@ -143,7 +143,8 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
         annulla.connect_clicked(move |_| f.close());
     }
     {
-        aiuto.connect_clicked(|_| crate::ui::util::apri_guida());
+        let f = finestra.clone();
+        aiuto.connect_clicked(move |_| crate::ui::finestra::apri_guida(&f, "impostazioni"));
     }
     let foto = |vm: &Vm| serde_json::to_string(vm).unwrap_or_default();
     let (m2, prima) = (m.clone(), foto(&m.borrow()));

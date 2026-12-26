@@ -33,6 +33,7 @@
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
+  .guida h2 { scroll-margin-top: 76px; }
   body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Ubuntu, Cantarell, sans-serif;
          background: var(--sfondo); color: var(--testo); transition: background .2s, color .2s; }
   [data-lingua="it"] [lang="en"], [data-lingua="en"] [lang="it"] { display: none !important; }
@@ -140,6 +141,7 @@
 <a href="#nuova"><span lang="it">Creare una macchina</span><span lang="en">Creating a machine</span></a>
 <a href="#avvio"><span lang="it">Avviare e fermare</span><span lang="en">Starting and stopping</span></a>
 <a href="#impostazioni"><span lang="it">Impostazioni</span><span lang="en">Settings</span></a>
+<a href="#preferenze"><span lang="it">Preferenze</span><span lang="en">Preferences</span></a>
 <a href="#organizzare"><span lang="it">Gruppi, Ordina, Cerca</span><span lang="en">Groups, Sort, Search</span></a>
 <a href="#file"><span lang="it">Clona, Sposta, Rimuovi, Apri</span><span lang="en">Clone, Move, Remove, Add</span></a>
 <a href="#scorciatoia"><span lang="it">Scorciatoia sul desktop e riga di comando</span><span lang="en">Desktop shortcut and command line</span></a>
@@ -149,7 +151,7 @@
 </nav>
 <article>
 <h1><span lang="it">Guida di Bisarca VM</span><span lang="en">Bisarca VM user guide</span></h1>
-<p class="nota"><span lang="it">Versione 0.5 · aperta da <b>Aiuto → Contenuto</b> o con <kbd>F1</kbd></span><span lang="en">Version 0.5 · opened from <b>Help → Contents</b> or with <kbd>F1</kbd></span></p>
+<p class="nota"><span lang="it">Versione 0.7 · aperta da <b>Aiuto → Contenuto</b> o con <kbd>F1</kbd></span><span lang="en">Version 0.7 · opened from <b>Help → Contents</b> or with <kbd>F1</kbd></span></p>
 <h2 id="inizio"><span lang="it">Installazione</span><span lang="en">Installation</span></h2>
 <div lang="it"><p>Bisarca VM è portatile e completa: lo zip contiene il programma (<code>bisarca</code>) e, nella cartella <code>motore/</code>, tutto ciò che serve alle macchine virtuali — QEMU 11.2, swtpm (TPM 2.0 per Windows 11), virtiofsd (cartelle condivise di Windows) e il firmware UEFI con Secure Boot. Non serve installare altro.</p>
 <ol><li>Scarica lo zip dalla <a href="https://github.com/RedRider21/bisarca-vm/releases/latest">pagina delle versioni</a> e scompattalo dove vuoi.</li>
@@ -172,8 +174,18 @@
 <p>Everything in <b>Details</b> is clickable: a section title opens Settings at that page, and many values (name, OS, memory, boot order, graphics, audio, USB…) can be changed in place with a small editor.</p></div>
 <h2 id="nuova"><span lang="it">Creare una macchina</span><span lang="en">Creating a machine</span></h2>
 <div lang="it"><p><b>Macchina → Nuova</b> (<kbd>Ctrl+N</kbd>) apre la stessa procedura di VirtualBox: nome e cartella, immagine ISO, tipo e versione del sistema (riconosciuti dalla ISO quando possibile), memoria e processori, disco virtuale.</p>
+<ul><li><b>Nome macchina virtuale e sistema operativo</b>: scegli il nome e, se vuoi installare un sistema, l'immagine ISO. Tipo e versione servono a proporre memoria, disco e dispositivi adatti.</li>
+<li><b>Configura l'installazione del SO non presidiata</b>: nome utente, password e nome host del sistema da installare. Serve solo se hai spuntato <i>Procedi con l'installazione non presidiata</i>.</li>
+<li><b>Specificare l'hardware virtuale</b>: memoria e processori (resta nella zona verde, il resto serve al tuo computer) ed EFI, necessario per Windows 11.</li>
+<li><b>Specifica il disco fisso virtuale</b>: crea un disco nuovo, usane uno esistente o fanne a meno. Un disco nuovo occupa solo lo spazio che la macchina usa davvero, a meno di scegliere <i>Pre-allocazione a dimensione intera</i>.</li></ul>
+<p>Il triangolo giallo segna la parte da completare: finché c'è, <b>Fine</b> resta spento. Tutto si può cambiare dopo nelle Impostazioni. In ogni finestra il pulsante <b>Aiuto</b> apre questa guida sull'argomento giusto.</p>
 <p>Con l'<b>installazione non presidiata</b> Bisarca installa da solo il sistema con utente, password, nome host, lingua e fuso orario: collaudata con Debian (anche con Secure Boot) e Fedora; Ubuntu e Windows sono previsti.</p></div>
 <div lang="en"><p><b>Machine → New</b> (<kbd>Ctrl+N</kbd>) opens the same wizard as VirtualBox: name and folder, ISO image, OS type and version (detected from the ISO when possible), memory and processors, virtual disk.</p>
+<ul><li><b>Virtual machine name and operating system</b>: choose the name and, to install a system, the ISO image. Type and version are used to suggest suitable memory, disk and devices.</li>
+<li><b>Unattended guest OS install setup</b>: user name, password and host name of the system to install. Only needed if you ticked <i>Proceed with unattended installation</i>.</li>
+<li><b>Specify virtual hardware</b>: memory and processors (stay in the green area, your computer needs the rest) and EFI, required by Windows 11.</li>
+<li><b>Specify virtual hard disk</b>: create a new disk, use an existing one or do without. A new disk only takes the space the machine really uses, unless you choose <i>Pre-allocate full size</i>.</li></ul>
+<p>The yellow triangle marks the part to complete: while it is there, <b>Finish</b> stays disabled. Everything can be changed later in Settings. In every window the <b>Help</b> button opens this guide at the right topic.</p>
 <p>With <b>unattended installation</b> Bisarca installs the system by itself with user, password, host name, language and time zone: tested with Debian (also with Secure Boot) and Fedora; Ubuntu and Windows are planned.</p></div>
 <h2 id="avvio"><span lang="it">Avviare e fermare</span><span lang="en">Starting and stopping</span></h2>
 <div lang="it"><p><b>Avvia</b> apre la macchina in una finestra; dal triangolino accanto puoi avviarla <i>senza interfaccia</i> (in background). <b>Ferma</b> offre <i>Salva lo stato</i>, <i>Spegnimento ACPI</i> (come premere il pulsante di accensione: il sistema si chiude da solo) e <i>Spegni</i> (come staccare la spina). Pausa e Reset funzionano come in VirtualBox.</p>
@@ -205,10 +217,6 @@
 <p>Se il computer non ha un audio funzionante, la macchina parte lo stesso senza suono e Bisarca ti avvisa.</p>
 <p>In <b>Schermo → Registrazione</b> attiva <b>Abilita registrazione</b> e scegli <i>Video/Audio</i>, <i>Solo video</i> o <i>Solo audio</i>. La registrazione parte all'avvio della macchina e termina quando la spegni, anche se nel frattempo chiudi Bisarca. Il filmato <code>.webm</code> si trova nella cartella della macchina, con data e ora nel nome, e si apre con i browser e i lettori video recenti (formato AV1).</p>
 <p>Il puntatore del mouse non compare nel filmato e viene registrato solo il primo monitor. Il testo che scorre veloce può risultare sgranato finché lo schermo non si ferma.</p>
-<h3>Aggiornamenti</h3>
-<p><b>File → Controlla aggiornamenti</b> dice se è uscita una versione nuova e ti dà il collegamento per scaricarla. In <b>File → Preferenze → Aggiornamento</b> puoi farlo fare da solo, da ogni giorno a ogni mese: all'inizio è spento. Bisarca legge soltanto l'elenco delle versioni su GitHub e non installa niente da solo. Per aggiornare scompatta lo zip nuovo e avvia <code>./installa.sh</code>: le tue macchine restano dove sono.</p>
-<h3>Avvisi e conferme</h3>
-<p>Molte domande e promemoria hanno la casella <b>Non mostrare ancora questo messaggio</b>: spuntala e conferma per non rivederli. Una domanda nascosta vale come un sì: se nascondi quella dello spegnimento, la macchina si spegne subito. Per farli tornare tutti scegli <b>File → Ripristina tutti gli avvisi</b>.</p>
 <h3>Reti fra macchine</h3>
 <p>In <b>Rete → Connessa a</b> scegli <i>Rete con NAT</i> per avere più macchine che si vedono fra loro e navigano in Internet, oppure <i>Rete interna</i> per una rete isolata dal resto. Le macchine con lo stesso <b>Nome</b> stanno sulla stessa rete. Nella rete con NAT gli indirizzi (10.0.2.4 e seguenti) arrivano da soli; nella rete interna vanno impostati nelle macchine. Con il NAT semplice ogni macchina resta da sola.</p>
 <h3>Strumento Rete</h3>
@@ -245,10 +253,6 @@
 <p>If the computer has no working audio, the machine still starts, without sound, and Bisarca tells you.</p>
 <p>In <b>Display → Recording</b> turn on <b>Enable recording</b> and choose <i>Video/Audio</i>, <i>Video only</i> or <i>Audio only</i>. Recording starts with the machine and ends when you power it off, even if you close Bisarca in the meantime. The <code>.webm</code> file is in the machine folder, with date and time in its name, and opens in recent browsers and video players (AV1 format).</p>
 <p>The mouse pointer does not appear in the recording and only the first monitor is recorded. Fast scrolling text may look blocky until the screen stops moving.</p>
-<h3>Updates</h3>
-<p><b>File → Check for Updates</b> tells you whether a new version is out and gives you the download link. In <b>File → Preferences → Update</b> you can have it done automatically, from every day to every month: it is off at first. Bisarca only reads the list of versions on GitHub and never installs anything by itself. To update, unzip the new package and run <code>./installa.sh</code>: your machines stay where they are.</p>
-<h3>Warnings and confirmations</h3>
-<p>Many questions and reminders have a <b>Do not show this message again</b> box: tick it and confirm to stop seeing them. A hidden question counts as a yes: if you hide the power-off one, the machine is switched off at once. To bring them all back choose <b>File → Reset All Warnings</b>.</p>
 <h3>Networks between machines</h3>
 <p>In <b>Network → Attached to</b> choose <i>NAT Network</i> for machines that see each other and reach the Internet, or <i>Internal Network</i> for an isolated network. Machines with the same <b>Name</b> share the same network. On a NAT network addresses (10.0.2.4 onwards) are assigned automatically; on an internal network you set them inside the machines. With plain NAT each machine is on its own.</p>
 <h3>Network tool</h3>
@@ -277,6 +281,17 @@
 <h3>USB</h3>
 <p>USB 1.1, 2.0 and 3.0 controllers are emulated. To hand a real device of the computer to the machine add a filter: the USB icon picks one of the connected devices, the pencil edits its fields (vendor and product ID, revision, manufacturer, product, serial number, port). An empty field matches any value; <code>*</code>, <code>?</code>, ranges <code>c500-c5ff</code> and lists <code>a,b</code> are allowed.</p>
 <p>The device goes to the machine at start-up, or as soon as you plug it in while the machine runs; it returns to the computer when you power the machine off. The first time, press <b>Allow access...</b> on the USB page: Bisarca asks for the administrator password and installs a rule that lets your user access USB devices (what VirtualBox does with the <code>vboxusers</code> group).</p></div>
+<h2 id="preferenze"><span lang="it">Preferenze</span><span lang="en">Preferences</span></h2>
+<div lang="it"><p><b>File → Preferenze</b> (<kbd>Ctrl+G</kbd>) vale per tutto il programma: cartella delle macchine, scorciatoie da tastiera e tasto Host (doppio clic sulla riga per cambiarle), aggiornamenti, lingua, dimensione dello schermo e dei caratteri, proxy. In modalità <i>Base</i> vedi le voci più usate, in <i>Esperto</i> tutte.</p>
+<h3>Aggiornamenti</h3>
+<p><b>File → Controlla aggiornamenti</b> dice se è uscita una versione nuova e ti dà il collegamento per scaricarla. In <b>File → Preferenze → Aggiornamento</b> puoi farlo fare da solo, da ogni giorno a ogni mese: all'inizio è spento. Bisarca legge soltanto l'elenco delle versioni su GitHub e non installa niente da solo. Per aggiornare scompatta lo zip nuovo e avvia <code>./installa.sh</code>: le tue macchine restano dove sono.</p>
+<h3>Avvisi e conferme</h3>
+<p>Molte domande e promemoria hanno la casella <b>Non mostrare ancora questo messaggio</b>: spuntala e conferma per non rivederli. Una domanda nascosta vale come un sì: se nascondi quella dello spegnimento, la macchina si spegne subito. Per farli tornare tutti scegli <b>File → Ripristina tutti gli avvisi</b>.</p></div>
+<div lang="en"><p><b>File → Preferences</b> (<kbd>Ctrl+G</kbd>) applies to the whole program: machine folder, keyboard shortcuts and Host key (double-click a row to change it), updates, language, screen and font size, proxy. <i>Basic</i> mode shows the most used items, <i>Expert</i> shows them all.</p>
+<h3>Updates</h3>
+<p><b>File → Check for Updates</b> tells you whether a new version is out and gives you the download link. In <b>File → Preferences → Update</b> you can have it done automatically, from every day to every month: it is off at first. Bisarca only reads the list of versions on GitHub and never installs anything by itself. To update, unzip the new package and run <code>./installa.sh</code>: your machines stay where they are.</p>
+<h3>Warnings and confirmations</h3>
+<p>Many questions and reminders have a <b>Do not show this message again</b> box: tick it and confirm to stop seeing them. A hidden question counts as a yes: if you hide the power-off one, the machine is switched off at once. To bring them all back choose <b>File → Reset All Warnings</b>.</p></div>
 <h2 id="organizzare"><span lang="it">Gruppi, Ordina, Cerca</span><span lang="en">Groups, Sort, Search</span></h2>
 <div lang="it"><p><b>Sposta nel gruppo</b> (menu Macchina o tasto destro) mette la macchina in un gruppo nuovo, in un gruppo esistente o fuori dai gruppi. Con un gruppo selezionato il menu diventa <b>Gruppo</b>: Rinomina gruppo (direttamente nell'elenco), Separa gruppo, e Avvia/Pausa/Reset/Ferma su tutte le sue macchine. Le frecce <kbd>←</kbd> <kbd>→</kbd> chiudono e aprono i gruppi.</p>
 <p><b>Ordina</b> mette in ordine alfabetico il livello della macchina selezionata (o il contenuto del gruppo selezionato), prima i gruppi e poi le macchine.</p>

@@ -465,7 +465,8 @@ riprende la macchina e spiega il limite.
   `avvisi-nascosti.txt`, fuori da `Bisarca.json` perché gestore e finestre sono processi diversi. `conferma()` =
   domanda (nascosta: risponde sì; Invio vale Annulla dove si perdono dati), `promemoria()` = riquadro nell'angolo della
   finestra della macchina, `all_avvio()` = avvisi all'accensione, uno per uno, `conferma_chiusura()` = modifiche non salvate.
-- Il pulsante Aiuto usa `util::apri_guida()`: da una finestra senza applicazione «app.guida» non si trova.
+- Il pulsante Aiuto usa `finestra::apri_guida(finestra, argomento)`: l'argomento è l'`id` di un `<h2>` di
+  `docs/guida.html` (il test `argomenti_della_guida` controlla che esista). Una finestra nuova con Aiuto va aggiunta lì.
 - Controlla aggiornamenti (`src/aggiornamenti.rs`, finestre in `src/ui/aggiornamenti.rs`): legge le release da
   `api.github.com` con GIO (`SocketClient` + TLS del sistema, modulo `glib-networking`; proxy del sistema, diretto o
   manuale). Canali come VirtualBox: stesso primo numero, tutte le finali, anche le preliminari. Propone solo indirizzi

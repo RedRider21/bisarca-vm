@@ -202,7 +202,8 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, clonata: Rc<dyn Fn(S
         annulla.connect_clicked(move |_| f.close());
     }
     {
-        aiuto.connect_clicked(|_| super::util::apri_guida());
+        let f = finestra.clone();
+        aiuto.connect_clicked(move |_| crate::ui::finestra::apri_guida(&f, "file"));
     }
     {
         let tasti = gtk::EventControllerKey::new();
