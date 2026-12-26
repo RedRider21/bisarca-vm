@@ -448,13 +448,18 @@ fn ciclo(attiva: &mut Attiva, mut rete: ReteNat, stato: *mut Stato, ricevi: &Rec
                     let mut errori = Vec::new();
                     if !nuova.stessi_indirizzi(&rete) {
                         match Attiva::nuova(attiva.api, &nuova, stato) {
-                            Ok(a) => *attiva = a, // quella vecchia si chiude qui
+                            Ok(a) => {
+                                *attiva = a; // quella vecchia si chiude qui
+                                // le macchine accese lo sanno subito, senza aspettare
+                                // l'annuncio periodico
+                                let f = crate::rete_host::sollecita_annuncio();
+                                unsafe { (attiva.api.entra)(attiva.slirp, f.as_ptr(), f.len() as c_int) };
+                            }
                             Err(e) => {
                                 let _ = risposta.send(vec![e]);
                                 continue;
                             }
                         }
-                        // le porte erano ancora della vecchia: si aprono adesso
                     }
                     errori.extend(attiva.applica(&nuova));
                     rete = *nuova;
@@ -537,6 +542,21 @@ mod test {
         rete.inoltro4.clear();
         rete.ipv4 = "10.8.0.0/24".into();
         assert!(riprova(&|| nat.configura(&rete).is_empty()));
+        // e l'annuncio IPv6 parte subito, senza rotta perché l'opzione è spenta
+        let annuncio = || {
+            let inizio = Instant::now();
+            while inizio.elapsed() < Duration::from_secs(3) {
+                match vm_riceve.recv_timeout(Duration::from_millis(100)) {
+                    Ok(f) if f.len() > 62 && f[12..14] == [0x86, 0xdd] && f[20] == 58 && f[54] == 134 => return u16::from_be_bytes([f[60], f[61]]),
+                    _ => {}
+                }
+            }
+            panic!("nessun annuncio");
+        };
+        assert_eq!(annuncio(), 0);
+        rete.rotta6 = true;
+        assert!(riprova(&|| nat.configura(&rete).is_empty()));
+        assert!(annuncio() > 0);
         let s = UdpSocket::bind("127.0.0.1:0").unwrap();
         s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
         let f = fotogramma_udp(VM, "10.8.0.9".parse().unwrap(), 4000, "10.8.0.1".parse().unwrap(), s.local_addr().unwrap().port(), b"ancora");

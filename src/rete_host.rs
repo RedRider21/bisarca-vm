@@ -17,6 +17,7 @@
 use crate::reti::Dhcp4;
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 
 pub type Mac = [u8; 6];
 const IPV4: [u8; 2] = [8, 0];
@@ -229,6 +230,17 @@ pub fn per_il_dhcp(f: &[u8]) -> bool {
     udp(f).is_some_and(|u| be16(f, u + 2) == 67)
 }
 
+/// «Router solicitation»: chiede al NAT di annunciare adesso la rete IPv6.
+pub fn sollecita_annuncio() -> Vec<u8> {
+    let mac: Mac = [0x02, 0x42, 0, 0, 0, 1];
+    let da = std::net::Ipv6Addr::new(0xfe80, 0, 0, 0, 0x42, 0, 0, 1).octets();
+    let a = std::net::Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 2).octets();
+    let mut f = [&[0x33, 0x33, 0, 0, 0, 2][..], &mac, &IPV6, &[0x60, 0, 0, 0, 0, 16, 58, 255], &da, &a, &[133, 0, 0, 0, 0, 0, 0, 0, 1, 1], &mac].concat();
+    let s = somma_trasporto(&f[14..], 40, 58);
+    metti16(&mut f, 56, s);
+    f
+}
+
 /// Toglie da un annuncio del router la rotta predefinita IPv6 («Pubblica la
 /// rotta predefinita IPv6» non spuntata): le macchine hanno gli indirizzi e si
 /// vedono fra loro, ma non escono in IPv6.
@@ -302,30 +314,67 @@ pub struct Dhcp {
     arp: bool,
     assegnati: HashMap<Mac, u32>,
     occupati: HashSet<u32>,
+    /// Macchine viste da quando la rete è accesa; gli indirizzi delle altre si
+    /// riusano quando non ce ne sono più di liberi.
+    presenti: HashSet<Mac>,
+    /// Dove si ricordano gli indirizzi dati, una riga «mac ip» per macchina.
+    memoria: Option<PathBuf>,
 }
 
 impl Dhcp {
     pub fn nuovo(conf: Dhcp4, arp: bool) -> Self {
         let i = conf.server.octets();
-        Dhcp { conf, arp, mac: [0x02, 0x42, i[0], i[1], i[2], i[3]], assegnati: HashMap::new(), occupati: HashSet::new() }
+        Dhcp { conf, arp, mac: [0x02, 0x42, i[0], i[1], i[2], i[3]], assegnati: HashMap::new(), occupati: HashSet::new(), presenti: HashSet::new(), memoria: None }
     }
 
-    /// La stessa macchina riceve di solito lo stesso indirizzo anche la volta
-    /// dopo: quello che chiede se è libero, altrimenti si parte da un numero
-    /// ricavato dal suo MAC.
+    /// Riparte dagli indirizzi già dati, scritti in `file`, e lo tiene aggiornato.
+    pub fn con_memoria(mut self, file: PathBuf) -> Self {
+        for riga in std::fs::read_to_string(&file).unwrap_or_default().lines() {
+            let Some((mac, ip)) = riga.split_once(' ') else { continue };
+            let byte: Vec<u8> = mac.split(':').filter_map(|b| u8::from_str_radix(b, 16).ok()).collect();
+            if let (Ok(mac), Ok(ip)) = (Mac::try_from(byte), ip.parse::<Ipv4Addr>()) {
+                let n = u32::from(ip);
+                if self.dato(n) && self.occupati.insert(n) {
+                    self.assegnati.insert(mac, n);
+                }
+            }
+        }
+        self.memoria = Some(file);
+        self
+    }
+
+    /// Può essere l'indirizzo di una macchina?
+    fn dato(&self, n: u32) -> bool {
+        let c = &self.conf;
+        (u32::from(c.da)..=u32::from(c.a)).contains(&n) && ![Some(c.server), c.router, c.dns].contains(&Some(n.into()))
+    }
+
+    /// Come VirtualBox: in ordine dal primo libero, e la stessa macchina ritrova
+    /// il suo. Se ne chiede uno libero lo ottiene.
     fn assegna(&mut self, mac: Mac, chiesto: Option<[u8; 4]>) -> Option<[u8; 4]> {
+        self.presenti.insert(mac);
         if let Some(n) = self.assegnati.get(&mac) {
             return Some(n.to_be_bytes());
         }
-        let (da, a) = (u32::from(self.conf.da), u32::from(self.conf.a));
-        let quanti = a.checked_sub(da)? as u64 + 1;
-        let inizio = mac.iter().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(*b as u32)) as u64 % quanti;
-        let riservati = [Some(self.conf.server), self.conf.router, self.conf.dns].map(|x| x.map(u32::from));
-        let libero = |n: &u32| !self.occupati.contains(n) && !riservati.contains(&Some(*n));
-        let chiesto = chiesto.map(u32::from_be_bytes).filter(|n| (da..=a).contains(n));
-        let n = chiesto.into_iter().chain((0..quanti).map(|i| da + ((inizio + i) % quanti) as u32)).find(libero)?;
+        let libero = |n: &u32| self.dato(*n) && !self.occupati.contains(n);
+        let n = match chiesto.map(u32::from_be_bytes).into_iter().chain(u32::from(self.conf.da)..=u32::from(self.conf.a)).find(libero) {
+            Some(n) => n,
+            None => {
+                let assente = *self.assegnati.iter().filter(|(m, _)| !self.presenti.contains(*m)).min_by_key(|(_, n)| **n)?.0;
+                self.assegnati.remove(&assente)?
+            }
+        };
         self.assegnati.insert(mac, n);
         self.occupati.insert(n);
+        if let Some(f) = &self.memoria {
+            let mut righe: Vec<_> = self.assegnati.iter().map(|(m, n)| (*n, m.map(|b| format!("{b:02x}")).join(":"))).collect();
+            righe.sort();
+            let testo: String = righe.into_iter().map(|(n, m)| format!("{m} {}\n", Ipv4Addr::from(n))).collect();
+            let _ = f.parent().map(std::fs::create_dir_all);
+            if let Err(e) = std::fs::write(f, testo) {
+                eprintln!("{}: {e}", f.display());
+            }
+        }
         Some(n.to_be_bytes())
     }
 
@@ -373,9 +422,7 @@ impl Dhcp {
                 if vuole == ip { (5, ip) } else { (6, [0; 4]) }
             }
             7 => {
-                if let Some(n) = self.assegnati.remove(&cliente) {
-                    self.occupati.remove(&n);
-                }
+                self.presenti.remove(&cliente);
                 return None;
             }
             8 => (5, [0; 4]), // vuole solo le informazioni
@@ -824,6 +871,17 @@ mod test {
         let c = d.rispondi(&richiesta([4; 6], &[53, 1, 3, 50, 4, 10, 7, 1, 77])).unwrap();
         assert_eq!((c[42 + 242], &c[58..62]), (5, &[10, 7, 1, 77][..]));
         assert!(per_il_dhcp(&richiesta(VM, &[])));
+        // in ordine, e ricordati anche dopo aver spento tutto
+        let f = std::env::temp_dir().join(format!("bisarca-dhcp-{}", std::process::id()));
+        let piccola = crate::reti::ReteNat { ipv4: "10.7.0.0/29".into(), ..Default::default() };
+        let prendi = |d: &mut Dhcp, n: u8| d.rispondi(&richiesta([n; 6], &[53, 1, 1])).map(|o| o[61]);
+        let mut d = Dhcp::nuovo(piccola.dhcp4().unwrap(), false).con_memoria(f.clone());
+        assert_eq!([2, 4, 6].map(|n| prendi(&mut d, n)), [Some(4), Some(5), Some(6)]);
+        assert_eq!(prendi(&mut d, 8), None);
+        let mut d = Dhcp::nuovo(piccola.dhcp4().unwrap(), false).con_memoria(f.clone());
+        assert_eq!([6, 4].map(|n| prendi(&mut d, n)), [Some(6), Some(5)]);
+        assert_eq!([8, 10].map(|n| prendi(&mut d, n)), [Some(4), None], "riusa quello di chi non c'è più");
+        std::fs::remove_file(f).unwrap();
     }
 
     #[test]

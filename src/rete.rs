@@ -384,13 +384,20 @@ mod processo {
         dhcp
     }
 
+    /// Il server DHCP di una rete, con gli indirizzi già dati alle macchine.
+    #[cfg(target_os = "linux")]
+    fn dhcp(tipo: Tipo, nome: &str, conf: crate::reti::Dhcp4, arp: bool) -> crate::rete_host::Dhcp {
+        let file = socket(&crate::config::cartella_utente().join("dhcp"), tipo, nome).with_extension("txt");
+        crate::rete_host::Dhcp::nuovo(conf, arp).con_memoria(file)
+    }
+
     /// Rete con NAT: porta `id` = NAT, `id + 1` = DHCP.
     #[cfg(target_os = "linux")]
     fn avvia_nat(nome: &str, porte: &Arc<Mutex<Porte>>, id: u64) -> Result<Ricarica, String> {
-        use crate::{config::Globale, reti::ReteNat, rete_host::Dhcp};
+        use crate::{config::Globale, reti::ReteNat};
         let leggi = |nome: &str| Globale::carica().rete_nat(nome).cloned();
         let rete = leggi(nome).unwrap_or_else(|| ReteNat { nome: nome.into(), ..Default::default() });
-        let dhcp = avvia_dhcp(porte, id + 1, rete.dhcp4().map(|c| Dhcp::nuovo(c, false)));
+        let server = avvia_dhcp(porte, id + 1, rete.dhcp4().map(|c| dhcp(Tipo::Nat, nome, c, false)));
         let (invia, ricevi) = sync_channel(CODA);
         porte.lock().unwrap().aggiungi_servizio(id, invia, Servizio::Nat);
         let (nat, errori) = crate::nat::avvia(&rete, porte, id, ricevi)?;
@@ -402,7 +409,7 @@ mod processo {
             let Some(nuova) = leggi(&nome) else { return Vec::new() };
             let mut attuale = attuale.lock().unwrap();
             if nuova.dhcp4() != attuale.dhcp4() {
-                *dhcp.lock().unwrap() = nuova.dhcp4().map(|c| Dhcp::nuovo(c, false));
+                *server.lock().unwrap() = nuova.dhcp4().map(|c| dhcp(Tipo::Nat, &nome, c, false));
             }
             let errori = nat.configura(&nuova);
             *attuale = nuova;
@@ -413,9 +420,9 @@ mod processo {
     /// Rete solo host: porta `id` = computer, `id + 1` = DHCP.
     #[cfg(target_os = "linux")]
     fn avvia_solo_host(nome: &str, porte: &Arc<Mutex<Porte>>, id: u64, coda: impl Fn(u64) -> std::sync::mpsc::Receiver<Fotogramma>) -> Result<Ricarica, String> {
-        use crate::{config::Globale, rete_host::Dhcp};
+        use crate::config::Globale;
         let attuale = crate::rete_host::solo_host(nome, porte, id, coda)?;
-        let dhcp = avvia_dhcp(porte, id + 1, attuale.dhcp4().map(|c| Dhcp::nuovo(c, true)));
+        let server = avvia_dhcp(porte, id + 1, attuale.dhcp4().map(|c| dhcp(Tipo::SoloHost, nome, c, true)));
         let (attuale, nome) = (Mutex::new(attuale), nome.to_string());
         Ok(Box::new(move || {
             let Some(mut nuova) = Globale::carica().rete_solo_host(&nome).cloned() else { return Vec::new() };
@@ -428,7 +435,7 @@ mod processo {
                 return vec!["i nuovi indirizzi valgono da quando si spengono le macchine che la stanno usando".into()];
             }
             if nuova.dhcp4() != attuale.dhcp4() {
-                *dhcp.lock().unwrap() = nuova.dhcp4().map(|c| Dhcp::nuovo(c, true));
+                *server.lock().unwrap() = nuova.dhcp4().map(|c| dhcp(Tipo::SoloHost, &nome, c, true));
             }
             *attuale = nuova;
             Vec::new()
