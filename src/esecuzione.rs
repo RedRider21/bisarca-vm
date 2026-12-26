@@ -564,6 +564,7 @@ pub fn virtiofsd() -> Option<PathBuf> {
             }
             candidati.push("/usr/libexec/virtiofsd".into());
             candidati.push("/usr/lib/qemu/virtiofsd".into());
+            candidati.push("/usr/lib/virtiofsd".into()); // Arch
             candidati.into_iter().find(|c| {
                 c.is_file()
                     && Command::new(c)

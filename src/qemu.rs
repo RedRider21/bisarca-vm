@@ -52,12 +52,12 @@ impl Ovmf {
     pub fn cerca() -> Option<Ovmf> {
         // prima il firmware del motore incluso nel pacchetto
         let mut cartelle: Vec<PathBuf> = crate::motore::cartella_ovmf().into_iter().collect();
-        cartelle.extend(["/usr/share/OVMF", "/usr/share/edk2/ovmf", "/usr/share/qemu"].map(PathBuf::from));
+        cartelle.extend(["/usr/share/OVMF", "/usr/share/edk2/ovmf", "/usr/share/edk2/x64", "/usr/share/qemu"].map(PathBuf::from));
         for c in &cartelle {
             let c = c.as_path();
             let scegli = |nomi: &[&str]| nomi.iter().map(|n| c.join(n)).find(|p| p.is_file());
             if let (Some(codice), Some(variabili)) =
-                (scegli(&["OVMF_CODE_4M.fd", "OVMF_CODE.fd"]), scegli(&["OVMF_VARS_4M.fd", "OVMF_VARS.fd"]))
+                (scegli(&["OVMF_CODE_4M.fd", "OVMF_CODE.4m.fd", "OVMF_CODE.fd", "ovmf-x86_64-4m-code.bin"]), scegli(&["OVMF_VARS_4M.fd", "OVMF_VARS.4m.fd", "OVMF_VARS.fd", "ovmf-x86_64-4m-vars.bin"]))
             {
                 let quattro = codice.to_string_lossy().contains("_4M");
                 let (sb, ms) = if quattro {

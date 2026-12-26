@@ -34,7 +34,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [x] 3. Scheda «Gestore file» dell'ospite e finestra dal menu Macchina (provati con un ospite Linux; Windows scritto ma da provare con il punto 28; niente campo Password, vedi PROGETTO.md)
 
 **B. Rete e cifratura**
-- [ ] 4. Cifratura con i cloni collegati
+- [x] 4. Cifratura con i cloni collegati (tutta la famiglia insieme; provata con QEMU incluso e di sistema)
 - [ ] 5. Modalità promiscua «Permetti MV» e «Permetti tutto»
 - [ ] 6. Strumento Rete: creare e modificare reti NAT e solo host, indirizzi a scelta, inoltro delle porte, più di 16 macchine
 
@@ -76,12 +76,13 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [ ] 31. Bisarca per Windows, con QEMU incluso
 - [ ] 32. Traduzioni dell'interfaccia (inglese per prima)
 - [ ] 33. Riga di comando come VBoxManage
+- [ ] 34. Installatore: scelta fra QEMU incluso, del sistema o da scaricare, componenti a scelta, librerie mancanti installate al volo (scritto; scelte provate su Mint; manca l'installazione vera su Debian, Fedora, Arch, openSUSE)
 
 Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasporto, cloud Oracle.
 
 ## ▶ RIPARTIRE DA QUI (26/12/2026, mattina)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
-Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Prossimo: **punto 4**, cifratura con i cloni collegati.
+Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), da provare davvero su altre distribuzioni. Prossimo: **punto 5**, modalità promiscua.
 Da provare ancora: finestra sullo schermo vero e in una sessione Wayland, pacchetto zip con la finestra nuova. Poi proporre la 0.8.0.
 
 ### Punto precedente (26/12/2026)

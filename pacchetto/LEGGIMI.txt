@@ -8,8 +8,20 @@ AVVIO
   1. Scompatta lo zip dove vuoi (es. nella tua cartella personale).
   2. Avvia ./bisarca   — oppure ./installa.sh per controllare l'accelerazione e
      aggiungere «Bisarca VM» al menu delle applicazioni (senza sudo).
-  Non serve installare altro: QEMU e tutto il necessario sono nella cartella
-  motore/ (vedi COSA C'È DENTRO).
+  QEMU e tutto il necessario sono nella cartella motore/ (vedi COSA C'È DENTRO).
+
+INSTALLAZIONE E SCELTA DI QEMU (./installa.sh)
+  Chiede quale QEMU usare:
+    1) quello incluso (consigliato): non installa niente nel sistema;
+    2) quello del sistema: se c'è già usa quello, altrimenti lo scarica e lo
+       installa. Le aggiunte che mancano si scelgono una alla volta: swtpm
+       (TPM 2.0), ovmf (UEFI), virtiofsd (cartelle condivise con Windows).
+  Se mancano librerie (GTK 4 e altre) propone di scaricarle e installarle con
+  apt, dnf, pacman o zypper. Chiede sempre prima; per cambiare scelta basta
+  rilanciarlo. Senza domande: --qemu=incluso oppure --qemu=sistema, --si,
+  --componenti=swtpm,ovmf,virtiofsd; --prova mostra soltanto che cosa farebbe.
+  La finestra di Bisarca (menu, trascinamento, appunti) richiede QEMU 9 o
+  successivo con lo schermo D-Bus: con uno più vecchio si apre quella di QEMU.
 
 COSA C'È DENTRO (motore/, elenco esatto in motore/VERSIONI.txt)
   - QEMU 11.2.0 (qemu-system-x86_64, qemu-img, qemu-io), compilato per x86_64
@@ -44,7 +56,8 @@ RETE
 
 CIFRATURA DEI DISCHI
   Impostazioni → Generale → Cifratura del disco. La password viene chiesta a ogni
-  avvio e non è salvata da nessuna parte: se la perdi, i dati sono persi.
+  avvio e non è salvata da nessuna parte: se la perdi, i dati sono persi. Con i
+  cloni collegati cambia insieme per tutte le macchine che condividono il disco.
 
 REGISTRAZIONE DELLO SCHERMO
   Impostazioni → Schermo → Registrazione: filmato .webm (AV1 + Opus) nella
@@ -69,7 +82,9 @@ Bisarca VM @VERSIONE@ — Linux x86_64 (portable)
 
 Virtual machine manager with the VirtualBox 7.2 interface and QEMU as engine.
 Unzip and run ./bisarca (or ./installa.sh to add it to the applications menu):
-nothing else to install. QEMU 11.2, swtpm (TPM 2.0), virtiofsd and the UEFI
+nothing else to install on most systems. ./installa.sh lets you choose the bundled
+QEMU, the one on your system or your distribution's (downloaded on request) and
+installs missing libraries, asking first. QEMU 11.2, swtpm (TPM 2.0), virtiofsd and the UEFI
 firmware with Secure Boot are bundled in motore/ (licenses in motore/licenze/). Needs GTK >= 4.6 and
 glibc >= 2.35 (Ubuntu 22.04+, Mint 21+, Debian 12+, Fedora 36+). The interface
 is in Italian for now; translations are planned.

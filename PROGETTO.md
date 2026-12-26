@@ -147,7 +147,11 @@ comprese le schede nascoste.
   `qemu-img amend` (aggiunge la nuova, toglie la vecchia). Password verificata con `qemu-img map` (`info` non la
   controlla; `bench` di QEMU 7.0 non accetta `--object`). Password solo in file 0600 in `$XDG_RUNTIME_DIR`,
   cancellati appena QEMU risponde a QMP. Fuori dalla cartella della macchina l'originale in chiaro convertito resta
-  (può essere di VirtualBox) e Bisarca lo dice. Velocità misurata: circa 1,1 GiB/s in scrittura contro 1,8 in chiaro.
+  (può essere di VirtualBox) e Bisarca lo dice. Cloni collegati: `prepara` estende il lavoro a tutta la
+  famiglia (basi e differenziali delle macchine registrate). Ogni strato ha il suo LUKS e si converte da solo con
+  `create -u` + `convert -n -B`, che conserva i blocchi azzerati; QEMU e qemu-img ricevono un segreto per strato
+  (`backing.encrypt.key-secret`). Cambio password in due fasi: nuova ovunque, poi via la vecchia. Sposta riscrive il
+  percorso della base nell'intestazione (`supporti::cambia_percorso_base`): `rebase -u` vorrebbe la password. Velocità misurata: circa 1,1 GiB/s in scrittura contro 1,8 in chiaro.
 - Registrazione (`src/registrazione.rs`): processo a parte `bisarca --registra <run>/registra.json`, così
   sopravvive alla chiusura del gestore; legge schermo e audio da un secondo `-vnc unix:` locale, codifica
   con rav1e (AV1, serve `nasm` per compilarlo) e opus-rs, scrive il WebM. Le dimensioni del file si
@@ -449,6 +453,14 @@ riprende la macchina e spiega il limite.
 - Per avviare sé stesso Bisarca usa `motore::bisarca()`, che regge un aggiornamento a programma aperto.
 - Stati salvati: in coda al file c'è una marca (QEMU non la legge). Senza marca lo stato è della 0.7.0 o
   precedente e si riapre con i dispositivi che aveva allora.
+
+## Installatore e scelta di QEMU (26/12/2026)
+- `pacchetto/installa.sh`: QEMU incluso, del sistema o da scaricare; componenti a scelta. La scelta «sistema» è il file
+  `usa-qemu-del-sistema` accanto a `bisarca`, letto da `motore::cartella()`.
+- Librerie mancanti: `ldd`; in apt il pacchetto viene da `motore/LIBRERIE.txt` (creato da `crea-pacchetto.sh`) e, se
+  non c'è, si prova il nome con «t64»; dnf e zypper cercano da soli `libX.so.N()(64bit)`.
+- Provato: Mint vero (scelte 1 e 2, QEMU avviato quello giusto) e Debian 13 nudo solo con `--prova`. Da provare
+  l'installazione vera su Debian, Fedora, Arch, openSUSE (punto 34); i percorsi OVMF di Arch e openSUSE sono da verificare.
 
 ## Gestore file (26/12/2026)
 - `ospite/file.rs`: le operazioni (elenco, copia, sposta, elimina...), solo libreria standard. Lo stesso file è un

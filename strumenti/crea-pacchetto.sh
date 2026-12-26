@@ -22,6 +22,14 @@ cp pacchetto/installa.sh "dist/$NOME/"
 sed "s/@VERSIONE@/$V/g" pacchetto/LEGGIMI.txt > "dist/$NOME/LEGGIMI.txt"
 cp README.md LICENSE "dist/$NOME/"
 cp -a target/terzi/motore "dist/$NOME/motore"
+# librerie di sistema usate e pacchetto Debian che le contiene (per installa.sh)
+for f in "dist/$NOME/bisarca" "dist/$NOME/bisarca-rete" "dist/$NOME"/motore/bin/* "dist/$NOME"/motore/lib/*; do
+    objdump -p "$f" 2>/dev/null | awk '/NEEDED/{print $2}'
+done | sort -u | while read -r l; do
+    [ -e "dist/$NOME/motore/lib/$l" ] && continue
+    d=$(dpkg -S "*/$l" 2>/dev/null | grep -v ':i386:' | head -1 | cut -d: -f1)
+    [ -n "$d" ] && echo "$l $d"
+done > "dist/$NOME/motore/LIBRERIE.txt"
 # licenze delle librerie Rust e indicazione dei sorgenti di tutto il resto
 strumenti/licenze-rust.py . "dist/$NOME/LICENZE-LIBRERIE-RUST.txt"
 strumenti/licenze-rust.py target/terzi/virtiofsd-1.15.0 "dist/$NOME/motore/licenze/virtiofsd-librerie-rust.txt"

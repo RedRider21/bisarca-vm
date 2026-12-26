@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-/// Cartella del motore: `$BISARCA_MOTORE` («sistema» = QEMU del sistema), poi `motore/` accanto
+/// Cartella del motore: `$BISARCA_MOTORE` («sistema» = QEMU del sistema), poi, se accanto
+/// all'eseguibile non c'è il file `usa-qemu-del-sistema` (scelta di installa.sh), `motore/` accanto
 /// all'eseguibile, poi (sviluppo) `target/terzi/motore`.
 pub fn cartella() -> Option<PathBuf> {
     static C: OnceLock<Option<PathBuf>> = OnceLock::new();
@@ -23,6 +24,10 @@ pub fn cartella() -> Option<PathBuf> {
             candidati.push(PathBuf::from(m));
         }
         if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
+            // scelta fatta in installa.sh: QEMU del sistema
+            if d.join("usa-qemu-del-sistema").exists() {
+                return None;
+            }
             candidati.push(d.join("motore"));
             candidati.push(d.join("..").join("terzi").join("motore"));
             // i test stanno in target/debug/deps: devono provare lo stesso

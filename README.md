@@ -26,6 +26,7 @@ Versione portatile per Linux x86_64 (non serve installarla):
 
 1. Scompatta lo zip dove vuoi.
 2. Avvia `./bisarca`, oppure `./installa.sh` per controllare l'accelerazione KVM e aggiungere «Bisarca VM» al menu (senza sudo).
+   Dopo la 0.7.0 `installa.sh` lascia anche scegliere fra QEMU incluso, quello già presente nel sistema e quello della distribuzione da scaricare (con TPM, UEFI e virtiofsd a scelta), e installa le librerie mancanti con apt, dnf, pacman o zypper, chiedendo prima.
 
 **Non serve installare altro**: lo zip (23 MB) contiene nella cartella `motore/` QEMU 11.2.0, swtpm 0.10.2 con
 libtpms 0.10.3 (TPM 2.0 per Windows 11), virtiofsd 1.15.0 (cartelle condivise di Windows), spice-server 0.16.0 (appunti condivisi e scheda QXL), il firmware UEFI
@@ -85,7 +86,7 @@ Versione **0.7.0**, in sviluppo (tappa 1 di 4).
 | Limite di esecuzione della CPU (con il QEMU incluso, che ha un comando aggiunto da Bisarca: `strumenti/patch/`), puntatori multitocco, password dello schermo remoto (VNC) | ✅ |
 | Rete con NAT condivisa e Rete interna fra più macchine: uno switch scritto in Rust, senza permessi di amministratore; nella rete con NAT ci sono DHCP, DNS e uscita verso Internet (inoltro delle porte con il gestore delle reti, tappa 2) | ✅ Linux |
 | Scheda con bridge (cavo e Wi-Fi) e Scheda solo host con DHCP: al primo avvio Bisarca chiede la password per installare `bisarca-rete`, un piccolo programma che apre soltanto la scheda di rete; il resto gira senza permessi | ✅ Linux |
-| Cifratura dei dischi (Generale → Cifratura del disco): LUKS con AES-XTS, password chiesta all'avvio; si cambiano password e cifrario o si toglie la cifratura | ✅ |
+| Cifratura dei dischi (Generale → Cifratura del disco): LUKS con AES-XTS, password chiesta all'avvio; si cambiano password e cifrario o si toglie la cifratura. Dopo la 0.7.0 anche con i cloni collegati: disco di base e cloni cambiano insieme | ✅ |
 | Registrazione dello schermo e dell'audio come VirtualBox (Schermo → Registrazione): file WebM (video AV1, audio Opus) nella cartella della macchina o dove si sceglie; Video/Audio, Solo video, Solo audio; continua anche se si chiude Bisarca e termina quando la macchina si spegne; un filmato esistente non viene sovrascritto. Tutto in Rust, senza programmi esterni. Limiti: il puntatore del mouse non compare nel filmato (QEMU non ne comunica la posizione), si registra solo il primo monitor, il testo che scorre veloce risulta sgranato finché lo schermo non si ferma | ✅ Linux |
 | USB come VirtualBox 7.2: controller 1.1/2.0/3.0; filtri con la finestra «Dettagli filtro USB» (nome, ID venditore, ID prodotto, revisione, produttore, prodotto, numero di serie, porta, remoto; campi vuoti = qualsiasi, `*` `?`, intervalli `a-b`, elenchi `a,b`); «Aggiungi da dispositivo» compila tutti i campi; all'avvio la macchina prende i dispositivi che corrispondono e a macchina accesa quelli inseriti dopo (tolti → tornano al computer); permesso concesso una volta sola con «Consenti l'accesso...» (regola udev, come `vboxusers`). Provato con Alpine 3.25 e una webcam | ✅ |
 | Menu Aiuto come VirtualBox: Contenuto/F1 apre la guida (copia locale nello zip, altrimenti quella in linea), Documentazione in linea, Sito web, Tracciamento bug, Discussioni; link alla guida e al sito anche nella Home e in Informazioni; `bisarca --version` e `--help` | ✅ |
