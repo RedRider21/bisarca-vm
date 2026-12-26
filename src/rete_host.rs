@@ -613,7 +613,9 @@ mod linux {
                 } else if f[0..6] == mac {
                     match &traduzione {
                         Some(t) if t.lock().unwrap().dalla_rete(f) => {}
-                        _ => continue, // è per il computer
+                        // è per il computer: lo vede solo «Permetti tutto»
+                        _ if porte.lock().unwrap().vede_tutto() => {}
+                        _ => continue,
                     }
                 }
                 if !porte.lock().unwrap().accetta_da_fuori(id, f) {

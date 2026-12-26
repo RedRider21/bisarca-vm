@@ -428,8 +428,8 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         }
     };
 
-    for (tipo, nome) in &cmd.reti {
-        if let Err(e) = crate::rete::assicura(*tipo, nome) {
+    for (tipo, nome, scheda) in &cmd.reti {
+        if let Err(e) = crate::rete::assicura(*tipo, nome, *scheda) {
             if let Some(mut t) = tpm {
                 let _ = t.kill();
                 let _ = t.wait();

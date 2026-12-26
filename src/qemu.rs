@@ -154,7 +154,7 @@ pub struct Comando {
     /// uno per cartella (socket, cartella, sola lettura).
     pub virtiofs: Vec<(PathBuf, String, bool)>,
     /// Reti condivise fra macchine, da avviare prima di QEMU.
-    pub reti: Vec<(Tipo, String)>,
+    pub reti: Vec<(Tipo, String, Option<crate::rete::Scheda>)>,
 }
 
 /// UUID nel formato 8-4-4-4-12 (QEMU rifiuta gli altri).
@@ -698,9 +698,9 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                 match &avvio.reti {
                     Some(dir) => {
                         let sock = crate::rete::socket(dir, tipo, nome);
-                        if !reti.iter().any(|(t, x)| *t == tipo && x == nome) {
-                            reti.push((tipo, nome.to_string()));
-                        }
+                        let scheda = crate::rete::Scheda::nuova(&mac(&n.mac), crate::rete::Promiscua::da_testo(&n.modalita_promiscua));
+                        let sock = scheda.map_or(sock.clone(), |s| s.socket(&sock));
+                        reti.push((tipo, nome.to_string(), scheda));
                         // se lo switch si ferma e riparte la macchina si ricollega
                         Some(format!("stream,id={id},server=off,addr.type=unix,addr.path={},reconnect-ms=1000", esc(&sock.to_string_lossy())))
                     }
@@ -1023,6 +1023,9 @@ mod test {
         assert!(ha(&c, ("-device", "e1000,id=nic0,netdev=net0,mac=08:00:27:aa:bb:cc,bootindex=1")));
         assert!(contiene(&c, "stream,id=net1,server=off,addr.type=unix,addr.path=/r/interna-"));
         assert!(contiene(&c, "virtio-net-pci,id=nic1,netdev=net1"));
+        vm.rete[1].mac = "080027AABBDD".into();
+        vm.rete[1].modalita_promiscua = "Permetti MV".into();
+        assert!(contiene(&comando(&vm, &amb(), &avvio()).unwrap(), "-080027aabbdd-1.sock,reconnect-ms"));
     }
 
     #[test]
