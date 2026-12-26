@@ -444,6 +444,9 @@ riprende la macchina e spiega il limite.
   Il canale di QEMU (`qemu-vdagent`) porta solo testo: resta per la finestra di QEMU.
 - `src/ui/appunti.rs`: collega gli appunti di GTK; i contenuti si copiano solo quando si incolla.
 - Il canale c'è sempre, anche con gli appunti disabilitati, così la direzione si cambia a macchina accesa.
+- L'agente vero manda ogni messaggio in un blocco unico, anche di MB (il limite di 2048 byte vale solo verso l'ospite).
+- «Mostra» su una finestra già aperta: `puntatore_x11::porta_davanti` (`present()` non basta da un altro processo).
+- Per avviare sé stesso Bisarca usa `motore::bisarca()`, che regge un aggiornamento a programma aperto.
 - Stati salvati: in coda al file c'è una marca (QEMU non la legge). Senza marca lo stato è della 0.7.0 o
   precedente e si riapre con i dispositivi che aveva allora.
 

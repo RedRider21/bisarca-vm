@@ -123,7 +123,7 @@ pub fn esegui(percorso: &str) -> glib::ExitCode {
     });
     app.connect_activate(move |app| {
         if let Some(w) = app.windows().first() {
-            return w.present();
+            return crate::puntatore_x11::porta_davanti(w);
         }
         Finestra::apri(app, percorso.clone(), vm.clone());
     });

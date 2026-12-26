@@ -379,7 +379,7 @@ pub fn permesso_mancante() -> bool {
 /// Installa `bisarca-rete` (chiede la password di amministratore con pkexec).
 #[cfg(target_os = "linux")]
 pub fn concedi_permesso() -> Result<(), String> {
-    let origine = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("bisarca-rete");
+    let origine = crate::motore::bisarca().map_err(|e| e.to_string())?.with_file_name("bisarca-rete");
     if !origine.is_file() {
         return Err(format!("manca il file {}", origine.display()));
     }

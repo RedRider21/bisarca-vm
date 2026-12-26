@@ -740,7 +740,7 @@ pub fn avvia(p: &Parametri, run: &Path, registro: &Path) -> Result<(), String> {
     std::fs::write(&json, serde_json::to_string(p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let log = File::create(registro).map_err(|e| format!("{}: {e}", registro.display()))?;
     let log2 = log.try_clone().map_err(|e| e.to_string())?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = crate::motore::bisarca().map_err(|e| e.to_string())?;
     let mut figlio = std::process::Command::new(exe)
         .arg("--registra")
         .arg(&json)

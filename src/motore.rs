@@ -116,6 +116,16 @@ pub fn schermo_dbus() -> bool {
     *R.get_or_init(|| versione_qemu() >= (9, 0) && elenca("-display", "dbus"))
 }
 
+/// Il file di Bisarca. Se è stato sostituito da un aggiornamento mentre il
+/// programma è aperto, Linux lo indica come «(deleted)»: vale quello nuovo.
+pub fn bisarca() -> std::io::Result<PathBuf> {
+    let p = std::env::current_exe()?;
+    match p.to_string_lossy().strip_suffix(" (deleted)") {
+        Some(nuovo) if !p.exists() => Ok(nuovo.into()),
+        _ => Ok(p),
+    }
+}
+
 /// Appunti condivisi (canale con spice-vdagent).
 pub fn vdagent() -> bool {
     static R: OnceLock<bool> = OnceLock::new();

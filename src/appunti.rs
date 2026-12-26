@@ -112,12 +112,15 @@ impl Lettore {
             da.read_exact(&mut t)?;
             let porta = u32::from_le_bytes([t[0], t[1], t[2], t[3]]);
             let lungo = u32::from_le_bytes([t[4], t[5], t[6], t[7]]) as usize;
-            if lungo > 1 << 16 {
+            // spice-vdagent manda un messaggio intero, anche di MB, in un blocco solo
+            if lungo > MASSIMO + TESTATA {
                 return Err(guasto());
             }
             let prima = self.grezzi.len();
-            self.grezzi.resize(prima + lungo, 0);
-            da.read_exact(&mut self.grezzi[prima..])?;
+            // la memoria cresce con i dati arrivati, non con la lunghezza dichiarata
+            if da.by_ref().take(lungo as u64).read_to_end(&mut self.grezzi)? < lungo {
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            }
             if porta != 1 {
                 self.grezzi.truncate(prima);
             }
@@ -133,67 +136,82 @@ pub fn da_riga(run: &Path) -> Result<(), String> {
     let nostro = run.join("appunti.sock");
     let _ = std::fs::remove_file(&nostro);
     let ascolto = UnixListener::bind(&nostro).map_err(e)?;
-    let mut prove = 0;
-    let qemu = loop {
-        match UnixStream::connect(run.join("vdagent.sock")) {
-            Ok(s) => break s,
-            Err(x) if prove > 600 => return Err(e(x)),
-            Err(_) => prove += 1,
+    // la finestra collegata, col suo numero d'ordine, e il canale verso QEMU
+    let finestra: Finestra = Default::default();
+    let verso: Arc<Mutex<Option<UnixStream>>> = Default::default();
+    let (f, v) = (finestra.clone(), verso.clone());
+    let mut ascolto = Some(ascolto);
+    loop {
+        let mut prove = 0;
+        let mut qemu = loop {
+            match UnixStream::connect(run.join("vdagent.sock")) {
+                Ok(s) => break s,
+                Err(x) if prove > 600 => return Err(e(x)),
+                Err(_) => prove += 1,
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        *verso.lock().unwrap() = Some(qemu.try_clone().map_err(e)?);
+        if let Some(a) = ascolto.take() {
+            let (f, v) = (f.clone(), v.clone());
+            std::thread::spawn(move || accogli(a, f, v));
         }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    inoltra(qemu, ascolto)
+        let mut l = Lettore::default();
+        let errore = loop {
+            let m = match l.leggi(&mut qemu) {
+                Ok(m) => m,
+                Err(x) => break x,
+            };
+            let mut g = finestra.lock().unwrap();
+            if g.as_mut().is_some_and(|(_, s)| s.write_all(&m.in_byte()).is_err()) {
+                if let Some((_, s)) = g.take() {
+                    let _ = s.shutdown(std::net::Shutdown::Both);
+                }
+            }
+        };
+        if errore.kind() != std::io::ErrorKind::InvalidData {
+            return Ok(()); // la macchina è finita
+        }
+        // dati senza senso: ricollegandosi, l'agente ricomincia da capo
+        let _ = qemu.shutdown(std::net::Shutdown::Both);
+        std::thread::sleep(Duration::from_millis(500));
+    }
 }
 
-fn inoltra(mut qemu: UnixStream, ascolto: UnixListener) -> Result<(), String> {
-    let e = |x: std::io::Error| x.to_string();
-    // la finestra collegata, col suo numero d'ordine
-    let finestra: Arc<Mutex<Option<(u64, UnixStream)>>> = Default::default();
-    let verso = Arc::new(Mutex::new(qemu.try_clone().map_err(e)?));
-    let f = finestra.clone();
-    std::thread::spawn(move || {
-        for (n, s) in ascolto.incoming().flatten().enumerate() {
-            let (n, Ok(mut s2)) = (n as u64, s.try_clone()) else { continue };
-            let _ = s.set_write_timeout(Some(Duration::from_secs(10)));
-            if let Some((_, vecchia)) = f.lock().unwrap().replace((n, s)) {
-                let _ = vecchia.shutdown(std::net::Shutdown::Both);
-            }
-            let (f, verso) = (f.clone(), verso.clone());
-            std::thread::spawn(move || {
-                let mut l = Lettore::default();
-                let mut lascia = None;
-                while let Ok(m) = l.leggi(&mut s2) {
-                    match m.tipo {
-                        PRENDI => lascia = Some(m.dati.iter().take(4).copied().collect::<Vec<u8>>()),
-                        LASCIA => lascia = None,
-                        _ => {}
-                    }
-                    if verso.lock().unwrap().write_all(&m.in_byte()).is_err() {
-                        break;
-                    }
-                }
-                let mut g = f.lock().unwrap();
-                if g.as_ref().is_some_and(|(k, _)| *k == n) {
-                    *g = None;
-                    drop(g);
-                    // chiusa la finestra, nell'ospite non resta un contenuto che nessuno può più dare
-                    if let Some(sel) = lascia {
-                        let _ = verso.lock().unwrap().write_all(&Messaggio::nuovo(LASCIA, sel).in_byte());
-                    }
-                }
-            });
+type Finestra = Arc<Mutex<Option<(u64, UnixStream)>>>;
+
+fn accogli(ascolto: UnixListener, finestra: Finestra, verso: Arc<Mutex<Option<UnixStream>>>) {
+    let manda = |verso: &Mutex<Option<UnixStream>>, m: &Messaggio| verso.lock().unwrap().as_mut().is_some_and(|s| s.write_all(&m.in_byte()).is_ok());
+    for (n, s) in ascolto.incoming().flatten().enumerate() {
+        let (n, Ok(mut s2)) = (n as u64, s.try_clone()) else { continue };
+        let _ = s.set_write_timeout(Some(Duration::from_secs(10)));
+        if let Some((_, vecchia)) = finestra.lock().unwrap().replace((n, s)) {
+            let _ = vecchia.shutdown(std::net::Shutdown::Both);
         }
-    });
-    let mut l = Lettore::default();
-    while let Ok(m) = l.leggi(&mut qemu) {
-        let mut g = finestra.lock().unwrap();
-        if g.as_mut().is_some_and(|(_, s)| s.write_all(&m.in_byte()).is_err()) {
-            if let Some((_, s)) = g.take() {
-                let _ = s.shutdown(std::net::Shutdown::Both);
+        let (finestra, verso) = (finestra.clone(), verso.clone());
+        std::thread::spawn(move || {
+            let mut l = Lettore::default();
+            let mut lascia = None;
+            while let Ok(m) = l.leggi(&mut s2) {
+                match m.tipo {
+                    PRENDI => lascia = Some(m.dati.iter().take(4).copied().collect::<Vec<u8>>()),
+                    LASCIA => lascia = None,
+                    _ => {}
+                }
+                // se QEMU si sta ricollegando il messaggio si perde, ma la finestra resta
+                manda(&verso, &m);
             }
-        }
+            let mut g = finestra.lock().unwrap();
+            if g.as_ref().is_some_and(|(k, _)| *k == n) {
+                *g = None;
+                drop(g);
+                // chiusa la finestra, nell'ospite non resta un contenuto che nessuno può più dare
+                if let Some(sel) = lascia {
+                    manda(&verso, &Messaggio::nuovo(LASCIA, sel));
+                }
+            }
+        });
     }
-    Ok(())
 }
 
 /// Avvia il processo che tiene il canale.
@@ -204,7 +222,7 @@ pub fn avvia(run: &Path) -> Result<(), String> {
         std::thread::spawn(move || da_riga(&run));
         return Ok(());
     }
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = crate::motore::bisarca().map_err(|e| e.to_string())?;
     let nulla = std::process::Stdio::null;
     let mut p = std::process::Command::new(exe).arg("--appunti").arg(run).stdin(nulla()).stdout(nulla()).stderr(nulla()).spawn().map_err(|e| format!("appunti: {e}"))?;
     std::thread::spawn(move || p.wait());
@@ -267,6 +285,13 @@ mod test {
         assert_eq!(l.leggi(&mut da).unwrap(), grande);
         assert_eq!(l.leggi(&mut da).unwrap(), piccolo);
         assert!(l.leggi(&mut da).is_err());
+        // tutto in un blocco solo, come fa l'agente vero
+        let intero: Vec<u8> = [1u32.to_le_bytes(), (TESTATA as u32 + grande.dati.len() as u32).to_le_bytes(), 1u32.to_le_bytes(), APPUNTI.to_le_bytes(), [0; 4], [0; 4], (grande.dati.len() as u32).to_le_bytes()]
+            .concat()
+            .into_iter()
+            .chain(grande.dati.iter().copied())
+            .collect();
+        assert_eq!(Lettore::default().leggi(&mut &intero[..]).unwrap(), grande);
         // dati senza senso
         assert!(Lettore::default().leggi(&mut &[1, 0, 0, 0, 255, 255, 255, 255][..]).is_err());
     }
@@ -298,6 +323,13 @@ mod test {
             drop(f);
             assert_eq!(lo.leggi(&mut ospite).unwrap(), Messaggio::nuovo(LASCIA, vec![0; 4]));
         }
+        // dati non validi: il canale si riapre da solo
+        ospite.write_all(&[1, 0, 0, 0, 255, 255, 255, 255]).unwrap();
+        let (mut ospite, _) = qemu.accept().unwrap();
+        let mut f = UnixStream::connect(d.join("appunti.sock")).unwrap();
+        f.write_all(&prendi.in_byte()).unwrap();
+        ospite.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        assert_eq!(Lettore::default().leggi(&mut ospite).unwrap(), prendi);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

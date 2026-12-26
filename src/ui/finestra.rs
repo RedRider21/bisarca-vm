@@ -1630,9 +1630,9 @@ fn apri_indirizzo(finestra: Option<&gtk::Window>, uri: &str) {
 /// portatile: guida.html), così funziona anche senza Internet; altrimenti
 /// quella in linea.
 fn indirizzo_guida() -> String {
-    let vicino = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("guida.html")));
+    let vicino = crate::motore::bisarca().ok().and_then(|e| e.parent().map(|p| p.join("guida.html")));
     // in sviluppo: target/release/bisarca → docs/guida.html del progetto
-    let progetto = std::env::current_exe().ok().and_then(|e| e.ancestors().nth(3).map(|p| p.join("docs/guida.html")));
+    let progetto = crate::motore::bisarca().ok().and_then(|e| e.ancestors().nth(3).map(|p| p.join("docs/guida.html")));
     for f in [vicino, progetto].into_iter().flatten() {
         if f.is_file() {
             return gio::File::for_path(&f).uri().to_string();

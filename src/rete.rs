@@ -287,7 +287,7 @@ mod processo {
         } else {
             let log = std::fs::File::create(&registro).map_err(|e| e.to_string())?;
             let log2 = log.try_clone().map_err(|e| e.to_string())?;
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let exe = crate::motore::bisarca().map_err(|e| e.to_string())?;
             let figlio = Command::new(exe)
                 .args(["--rete", tipo.testo(), nome])
                 .stdin(Stdio::null())

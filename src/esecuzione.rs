@@ -282,7 +282,7 @@ pub fn finestra_apribile(uuid: &str) -> bool {
 /// Apre la finestra di una macchina accesa, o la porta davanti se c'è già
 /// (un processo per macchina: resta aperta anche chiudendo il gestore).
 pub fn apri_finestra(percorso_vm: &Path) {
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(exe) = crate::motore::bisarca() else { return };
     let registro = file_registro(percorso_vm).with_file_name("Finestra.log");
     let mut c = Command::new(exe);
     c.arg("--finestra").arg(percorso_vm).stdin(Stdio::null());
@@ -555,7 +555,7 @@ pub fn virtiofsd() -> Option<PathBuf> {
             if let Some(m) = crate::motore::cartella() {
                 candidati.push(m.join("bin").join("virtiofsd"));
             }
-            if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+            if let Some(d) = crate::motore::bisarca().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
                 candidati.push(d.join("virtiofsd"));
                 candidati.push(d.join("..").join("libexec").join("virtiofsd"));
             }

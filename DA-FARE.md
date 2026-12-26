@@ -30,7 +30,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 
 **A. Computer ↔ macchina**
 - [x] 1. Trascinamento di file fra computer e macchina (provato nei due sensi con un ospite Linux; Windows solo verso la macchina, da provare con il punto 28)
-- [ ] 2. Appunti: prova di copia e incolla in un ospite vero, e direzione unica (solo verso l'ospite o solo verso il computer) — scritto e provato con un agente simulato (testo, immagini, direzioni, stato salvato); manca la prova con spice-vdagent vero
+- [x] 2. Appunti: copia e incolla di testo e immagini in un ospite vero (spice-vdagent 0.22.1, Linux) e direzione unica; Windows da provare con il punto 28
 - [ ] 3. Scheda «Gestore file» dell'ospite (copiare file nei due sensi)
 
 **B. Rete e cifratura**
@@ -81,7 +81,7 @@ Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasport
 
 ## ▶ RIPARTIRE DA QUI (26/12/2026, mattina)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
-In corso: **punto 2**, appunti: codice finito; manca la prova con spice-vdagent vero (pacchetto Ubuntu 0.22.1-1ubuntu0.1, 60.240 byte, chiedere l'ok). Poi il punto 3.
+Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Prossimo: **punto 3**, scheda «Gestore file» dell'ospite.
 Da provare ancora: finestra sullo schermo vero e in una sessione Wayland, pacchetto zip con la finestra nuova. Poi proporre la 0.8.0.
 
 ### Punto precedente (26/12/2026)

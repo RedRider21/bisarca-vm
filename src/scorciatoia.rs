@@ -60,7 +60,7 @@ pub fn testo_desktop(eseguibile: &Path, nome: &str, uuid: &str, icona: &str) -> 
 pub fn crea(nome: &str, uuid: &str, icona_svg: Option<&[u8]>) -> Result<PathBuf, String> {
     let desktop = cartella_desktop();
     std::fs::create_dir_all(&desktop).map_err(|e| format!("{}: {e}", desktop.display()))?;
-    let eseguibile = std::env::current_exe().map_err(|e| e.to_string())?;
+    let eseguibile = crate::motore::bisarca().map_err(|e| e.to_string())?;
     crea_in(&desktop, &eseguibile, nome, uuid, icona_svg)
 }
 
