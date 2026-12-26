@@ -255,6 +255,27 @@ pub fn avvia(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &crate::
     r
 }
 
+/// La macchina usa la finestra di Bisarca invece di quella di QEMU?
+/// In prova: si attiva con BISARCA_FINESTRA=1.
+fn finestra_nostra(vm: &Vm) -> bool {
+    cfg!(target_os = "linux") && std::env::var_os("BISARCA_FINESTRA").is_some() && !vm.schermo.accelerazione_3d && crate::motore::schermo_dbus()
+}
+
+/// Apre la finestra di una macchina accesa, o la porta davanti se c'è già
+/// (un processo per macchina: resta aperta anche chiudendo il gestore).
+pub fn apri_finestra(percorso_vm: &Path) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let registro = file_registro(percorso_vm).with_file_name("Finestra.log");
+    let mut c = Command::new(exe);
+    c.arg("--finestra").arg(percorso_vm).stdin(Stdio::null());
+    if let Some((a, b)) = fs::File::create(registro).ok().and_then(|f| Some((f.try_clone().ok()?, f))) {
+        c.stdout(a).stderr(b);
+    }
+    if let Ok(mut f) = c.spawn() {
+        std::thread::spawn(move || f.wait());
+    }
+}
+
 /// Scrive un file leggibile solo dall'utente.
 pub fn scrivi_privato(f: &Path, dati: &[u8]) -> std::io::Result<()> {
     let mut o = fs::OpenOptions::new();
@@ -365,6 +386,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         registrazione: vm.schermo.registrazione.then(|| run.join("registra.sock")),
         // «reconnect-ms» esiste dalla 9.2
         reti: (crate::motore::versione_qemu() >= (9, 2)).then(crate::rete::cartella),
+        dbus: finestra_nostra(vm),
     };
     let mut cmd = match qemu::comando(vm, &amb, &avvio) {
         Ok(c) => c,
@@ -443,6 +465,9 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
                 cmd.avvisi.push(format!("La registrazione non è partita: {e}"));
             }
         }
+    }
+    if avvio.dbus && schermata == Schermata::Finestra {
+        apri_finestra(percorso_vm);
     }
     if !avvio.chiavi.is_empty() {
         let (sock, file) = (qmp.clone(), avvio.chiavi.values().cloned().collect::<Vec<_>>());
@@ -577,6 +602,32 @@ impl Qmp {
         serde_json::from_str(&riga).map_err(|e| format!("QMP: {e}"))
     }
 
+    /// Come `esegui`, consegnando a QEMU anche un descrittore di file.
+    #[cfg(target_os = "linux")]
+    pub fn esegui_con_fd(&mut self, comando: &str, argomenti: Value, fd: std::os::fd::RawFd) -> Result<Value, String> {
+        use std::os::fd::AsRawFd;
+        let testo = format!("{}\n", json!({ "execute": comando, "arguments": argomenti }));
+        let mut spazio = [0u64; 4]; // allineato per cmsghdr
+        let mut iov = libc::iovec { iov_base: testo.as_ptr() as *mut _, iov_len: testo.len() };
+        let mandati = unsafe {
+            let mut m: libc::msghdr = std::mem::zeroed();
+            m.msg_iov = &mut iov;
+            m.msg_iovlen = 1;
+            m.msg_control = spazio.as_mut_ptr().cast();
+            m.msg_controllen = libc::CMSG_SPACE(4) as _;
+            let c = libc::CMSG_FIRSTHDR(&m);
+            (*c).cmsg_level = libc::SOL_SOCKET;
+            (*c).cmsg_type = libc::SCM_RIGHTS;
+            (*c).cmsg_len = libc::CMSG_LEN(4) as _;
+            std::ptr::write_unaligned(libc::CMSG_DATA(c).cast::<libc::c_int>(), fd);
+            libc::sendmsg(self.scrittore.as_raw_fd(), &m, libc::MSG_NOSIGNAL)
+        };
+        if mandati != testo.len() as isize {
+            return Err(format!("QMP: {}", std::io::Error::last_os_error()));
+        }
+        self.risposta()
+    }
+
     /// Esegue un comando e restituisce "return" (gli eventi intermedi sono scartati).
     pub fn esegui(&mut self, comando: &str, argomenti: Value) -> Result<Value, String> {
         let mut msg = json!({ "execute": comando });
@@ -584,6 +635,10 @@ impl Qmp {
             msg["arguments"] = argomenti;
         }
         writeln!(self.scrittore, "{msg}").map_err(|e| format!("QMP: {e}"))?;
+        self.risposta()
+    }
+
+    fn risposta(&mut self) -> Result<Value, String> {
         loop {
             let r = self.leggi()?;
             if let Some(v) = r.get("return") {
@@ -1220,6 +1275,7 @@ mod test {
             nvram: None,
             tpm: None,
             chiavi: Default::default(),
+            dbus: false,
             qxl: false,
             vdagent: false,
             stato_salvato: None,

@@ -118,6 +118,8 @@ pub struct Avvio {
     pub password_vnc: Option<PathBuf>,
     /// File con la password di ogni disco cifrato.
     pub chiavi: std::collections::HashMap<String, PathBuf>,
+    /// Lo schermo va alla finestra di Bisarca (`-display dbus`).
+    pub dbus: bool,
     /// Socket del server VNC locale da cui si registra lo schermo.
     pub registrazione: Option<PathBuf>,
     /// Cartella dei socket delle reti condivise; None se il QEMU in uso è
@@ -360,6 +362,8 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         avvisi.push("L'accelerazione 3D è disponibile solo con le schede VMSVGA e VirtIO GPU su Linux.".into());
     }
     match avvio.schermata {
+        // anche senza interfaccia: la finestra si può aprire dopo
+        _ if avvio.dbus => arg(&["-display", "dbus,p2p=yes"]),
         Schermata::Finestra => arg(&["-display", if tre_d { "gtk,gl=on" } else { "gtk" }]),
         Schermata::Nessuna => arg(&["-display", "none"]),
     }
@@ -866,7 +870,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, qxl: true, vdagent: true, password_vnc: None, chiavi: Default::default(), registrazione: None, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, qxl: true, vdagent: true, password_vnc: None, chiavi: Default::default(), dbus: false, registrazione: None, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {

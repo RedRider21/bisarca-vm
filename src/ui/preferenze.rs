@@ -52,7 +52,7 @@ fn tasti_gestore(p: &Preferenze, chiave: &str, predefiniti: &str) -> String {
 }
 
 /// Tasti effettivi di una voce della tabella della macchina.
-fn tasti_macchina(p: &Preferenze, chiave: &str, predefiniti: &str) -> String {
+pub fn tasti_macchina(p: &Preferenze, chiave: &str, predefiniti: &str) -> String {
     p.scorciatoie_macchina.iter().find(|(k, _)| k == chiave).map(|(_, t)| t.clone()).unwrap_or_else(|| predefiniti.to_string())
 }
 

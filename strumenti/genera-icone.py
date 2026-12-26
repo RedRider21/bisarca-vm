@@ -163,6 +163,17 @@ def icone():
         '<rect x="3" y="21" width="8" height="7" rx="1" fill="url(#g)" stroke="#14508f"/>'
         '<rect x="21" y="21" width="8" height="7" rx="1" fill="url(#g)" stroke="#14508f"/>'
         '<path d="M16 10 V16 M7 21 V16 H25 V21" fill="none" stroke="#14508f" stroke-width="1.6"/>', grad("g", "blu"))
+    # barra di stato della finestra della macchina
+    I["stato-tastiera"] = svg(
+        '<rect x="3" y="3" width="26" height="26" rx="4" fill="url(#g)" stroke="#106c85"/>'
+        '<path d="M16 8 V22 M10 17 L16 23 L22 17" fill="none" stroke="#0b2f4a" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>', grad("g", "ciano"))
+    I["stato-mouse"] = svg(
+        '<rect x="8" y="3" width="16" height="26" rx="8" fill="url(#g)" stroke="#14508f"/>'
+        '<path d="M8 14 H24 M16 3 V14" fill="none" stroke="#14508f" stroke-width="1.4"/>', grad("g", "blu"))
+    I["stato-registrazione"] = svg(
+        '<rect x="3" y="8" width="18" height="16" rx="2" fill="url(#g)" stroke="#14508f"/>'
+        '<path d="M21 14 L29 9 V23 L21 18 Z" fill="url(#g)" stroke="#14508f" stroke-linejoin="round"/>'
+        '<circle cx="12" cy="16" r="4" fill="#e0402b"/>', grad("g", "blu"))
     I["tool-cloud"] = svg(
         '<path d="M9 25 A6 6 0 0 1 8 13 A8 8 0 0 1 23 11 A6 6 0 0 1 24 25 Z" fill="url(#g)" stroke="#14508f"/>',
         grad("g", "blu"))

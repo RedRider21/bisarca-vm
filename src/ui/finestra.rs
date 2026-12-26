@@ -2112,7 +2112,8 @@ impl Gestore {
                 && s.eventi.lock().map(|e| e.iter().any(|x| x == "SHUTDOWN:guest-reset")).unwrap_or(false);
             let schermata_prima = s.schermata;
             let breve = s.avviata.elapsed() < std::time::Duration::from_secs(15);
-            let salvata = s.salvataggio && esecuzione::file_stato(&percorso).exists();
+            // salvata da qui o dalla finestra della macchina
+            let salvata = (s.salvataggio || s.qmp.with_file_name("salvataggio").exists()) && esecuzione::file_stato(&percorso).exists();
             s.chiudi();
             sessioni.remove(&u);
             drop(sessioni);

@@ -110,6 +110,12 @@ pub fn qxl() -> bool {
     *R.get_or_init(|| elenca("-device", "qxl-vga"))
 }
 
+/// Schermo su D-Bus, con la memoria condivisa (QEMU 9 o successivo).
+pub fn schermo_dbus() -> bool {
+    static R: OnceLock<bool> = OnceLock::new();
+    *R.get_or_init(|| versione_qemu() >= (9, 0) && elenca("-display", "dbus"))
+}
+
 /// Appunti condivisi (canale con spice-vdagent).
 pub fn vdagent() -> bool {
     static R: OnceLock<bool> = OnceLock::new();

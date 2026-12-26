@@ -20,10 +20,13 @@ mod rete;
 mod rete_host;
 mod ritocco;
 mod motore;
+#[cfg(unix)]
+mod schermo_dbus;
 mod scorciatoia;
 mod so;
 mod spostamento;
 mod supporti;
+mod tasti;
 mod udf;
 mod usb;
 mod ui;
@@ -74,6 +77,11 @@ fn main() -> glib::ExitCode {
                 glib::ExitCode::FAILURE
             }
         };
+    }
+    // finestra di una macchina accesa (la avvia Bisarca)
+    #[cfg(unix)]
+    if arg.get(1).map(String::as_str) == Some("--finestra") {
+        return ui::macchina::esegui(arg.get(2).map(String::as_str).unwrap_or_default());
     }
     let app = gtk::Application::builder().application_id(ID_APP).flags(gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
     app.connect_startup(|app| {

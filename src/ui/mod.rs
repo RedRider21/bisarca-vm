@@ -7,10 +7,14 @@ pub mod dettagli;
 pub mod finestra;
 pub mod icone;
 pub mod impostazioni;
+#[cfg(unix)]
+pub mod macchina;
 pub mod menu;
 pub mod nuova_vm;
 pub mod password;
 pub mod preferenze;
+#[cfg(unix)]
+pub mod schermo;
 pub mod scorciatoie;
 pub mod util;
 

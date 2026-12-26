@@ -517,3 +517,9 @@ entry.nessun-risultato {
 .elenco-macchine row.non-trovata > box {
   filter: grayscale(100%) opacity(55%);
 }
+
+/* Finestra di una macchina accesa */
+window.finestra-macchina .barra-stato-macchina {
+    padding: 2px 8px;
+    min-height: 20px;
+}
