@@ -212,6 +212,14 @@ impl Globale {
 pub fn carica_vm(percorso: &Path) -> io::Result<Vm> {
     let s = fs::read_to_string(percorso)?;
     let mut vm: Vm = serde_json::from_str(&s).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    // un file scritto a mano può avere meno delle quattro schede e porte
+    while vm.rete.len() < 4 {
+        vm.rete.push(Default::default());
+    }
+    while vm.porte_seriali.len() < 4 {
+        let n = vm.porte_seriali.len() + 1;
+        vm.porte_seriali.push(crate::vm::PortaSeriale::com(n as _));
+    }
     vm.separa_mac();
     Ok(vm)
 }
