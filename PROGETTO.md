@@ -129,15 +129,25 @@ comprese le schede nascoste.
 - Configurazione di prova: `riferimenti/strumenti/demo-config.py <cartella>` (3 VM con dischi qcow2).
 - Reti condivise (`src/rete.rs`): processo a parte `bisarca --rete <nat|interna> <nome>`, uno per rete, con
   socket in `$XDG_RUNTIME_DIR/bisarca/reti/`; switch con apprendimento dei MAC, coda per macchina (chi è in
-  pausa perde fotogrammi senza fermare gli altri), termina dopo 30 s senza macchine. Il NAT è un QEMU
-  `-M none` con `-netdev user` (rete 10.0.2.0/24, router .1, DNS .3, macchine dal .4 come VirtualBox; al
-  massimo 16 macchine per rete, limite del DHCP di libslirp). Serve QEMU ≥ 9.2 (`reconnect-ms`).
+  pausa perde fotogrammi senza fermare gli altri), termina dopo 30 s senza macchine. Serve QEMU ≥ 9.2 (`reconnect-ms`).
+- NAT delle reti con NAT (`src/nat.rs`): libslirp caricata con `dlopen` (quella in `motore/lib`, altrimenti quella
+  del sistema), un thread con `poll` + eventfd. Router .1, DNS .3, macchine dal .4; IPv6 `prefisso::1` e `::3`. Il
+  DHCP è nostro (`rete_host::Dhcp`), su una porta a parte dello switch, perché quello di libslirp serve al massimo 16
+  macchine: indirizzi in ordine, ricordati in `<configurazione>/dhcp/*.txt`. «Pubblica la rotta predefinita IPv6»
+  spenta = durata del router azzerata negli annunci.
+- Strumento Rete (`src/ui/strumento_rete.rs`, dati in `src/reti.rs`, tabella delle porte in `src/ui/inoltro.rs`,
+  la stessa della scheda NAT): reti in `Bisarca.json` (`reti_nat`, `reti_solo_host`). Applica manda allo switch il
+  messaggio di un byte `[1]`, lui rilegge la configurazione e risponde con i problemi (per esempio porta occupata).
+  Gli indirizzi nuovi di una solo host valgono dalla prossima accensione della rete. Una macchina che usa una rete
+  non in elenco parte con gli indirizzi predefiniti e un avviso (VirtualBox invece non parte).
 - Bridge e solo host (`src/rete_host.rs`): `bisarca-rete` (`src/aiutante_rete.rs`, secondo eseguibile, solo
   libc) ha CAP_NET_ADMIN e CAP_NET_RAW, controlla l'utente in `/etc/bisarca/rete-utenti`, apre i descrittori,
   li passa con SCM_RIGHTS e termina. Bridge: socket AF_PACKET sulla scheda + TAP `bisarcabN` la cui entrata è
   deviata (tc mirred) sulla scheda, così anche il computer e le macchine si parlano; i pacchetti riuniti dal
   kernel (GRO/GSO) si ridividono. Wi-Fi: traduzione del MAC con tabella IP → macchina (IPv4, ARP, IPv6/ND) e
-  DHCP in broadcast. Solo host: TAP `bisarcaN` 192.168.56.1/24 e DHCP (.100, macchine .101-.254). Prove senza
+  DHCP in broadcast. Solo host: TAP `bisarcaN` 192.168.56.1/24 e DHCP (.100, macchine .101-.254),
+  oppure gli indirizzi scelti a mano: per questi serve la versione 2 di `bisarca-rete` (la password si ridà solo in quel
+  caso), che accetta soltanto reti private non già usate dal computer. Prove senza
   permessi: `BISARCA_RETE=<bisarca-rete>` in uno spazio `unshare -Urn`, `BISARCA_COME_WIFI=1` forza la traduzione.
 - Test e motore: `cargo test` usa `target/terzi/motore`, lo stesso del pacchetto; `BISARCA_MOTORE=sistema` prova
   invece il QEMU del sistema. `tutte_le_impostazioni` va passato con entrambi, in sequenza (stesse porte VNC).

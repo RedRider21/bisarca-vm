@@ -459,6 +459,31 @@ def icone():
         '<g fill="#7dff7d"><circle cx="20.5" cy="8" r="1"/><circle cx="20.5" cy="14" r="1"/><circle cx="20.5" cy="20" r="1"/></g>'
         '<path d="M11 25.5 H21" stroke="#fff" stroke-width="1.4"/>',
         grad("g", "blu"))
+    # --- strumento Rete: una scheda di rete con un simbolo in basso a destra ---
+    scheda = (
+        '<path d="M1.5 2.5V22" stroke="#6b6b6b" stroke-width="2"/>'
+        '<rect x="3" y="4" width="26" height="15" rx="1" fill="url(#s)" stroke="#14508f"/>'
+        '<rect x="6" y="7" width="7" height="6" fill="#fff" stroke="#14508f"/>'
+        '<path d="M16 8h9M16 11h6" stroke="#14508f"/>'
+        '<path d="M7 19v3h12v-3" fill="#f2c94c" stroke="#8a6d10"/>')
+    cielo = (
+        '<linearGradient id="s" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0" stop-color="#b9e2ff"/><stop offset="1" stop-color="#4aa3e8"/></linearGradient>')
+    I["rete-crea"] = svg(
+        scheda +
+        '<path d="M18 13h5v5h5v5h-5v5h-5v-5h-5v-5h5z" fill="url(#g)" stroke="#2a6e0c" stroke-linejoin="round"/>',
+        cielo +
+        '<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b6f27a"/><stop offset="1" stop-color="#4fbf1f"/></linearGradient>')
+    I["rete-rimuovi"] = svg(
+        scheda +
+        '<path d="M12.5 16 15.5 13 20.500 18 25.500 13 28.500 16 23.500 21 28.500 26 25.500 29 20.500 24 15.500 29 12.500 26 17.500 21Z" fill="url(#g)" stroke="#8f1a0e" stroke-linejoin="round"/>',
+        cielo +
+        '<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a8a"/><stop offset="1" stop-color="#e0402b"/></linearGradient>')
+    I["rete-proprieta"] = svg(
+        scheda +
+        '<path d="M28.8 19.4L28.8 22.6L26.0 24.3L24.3 26.0L22.6 28.8L19.4 28.8L17.7 26.0L16.0 24.3L13.2 22.6L13.2 19.4L16.0 17.7L17.7 16.0L19.4 13.2L22.6 13.2L24.3 16.0L26.0 17.7Z" fill="url(#g)" stroke="#8a5a00" stroke-linejoin="round"/><circle cx="21" cy="21" r="2.6" fill="#fff" stroke="#8a5a00"/>',
+        cielo +
+        '<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd98a"/><stop offset="1" stop-color="#f0a020"/></linearGradient>')
     # --- applicazione ---
     I["bisarca"] = svg(
         '<rect x="1" y="1" width="30" height="30" rx="6" fill="url(#g)" stroke="#14508f"/>'

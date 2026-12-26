@@ -109,10 +109,10 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 |---|---|---|---|
 | Non connesso | sì | scheda senza rete | ✅ |
 | NAT + inoltro delle porte | sì | `user` + `hostfwd` | ✅ |
-| Rete con NAT | sì | switch di Bisarca (`src/rete.rs`) + NAT di QEMU, collegati con `stream` | ✅ provata con 3 macchine: DHCP, DNS, Internet e macchine che si vedono fra loro. Indirizzi 10.0.2.0/24; l'inoltro delle porte di queste reti arriva con il gestore delle reti (tappa 2) |
+| Rete con NAT | sì | switch di Bisarca (`src/rete.rs`) + NAT su libslirp (`src/nat.rs`), collegati con `stream` | ✅ provata con 3 macchine vere (DHCP, DNS, Internet, macchine che si vedono fra loro) e 40 simulate con 40 indirizzi diversi; indirizzi, IPv6 e inoltro delle porte dallo strumento Rete, cambiati anche a macchina accesa |
 | Scheda con bridge | sì | switch di Bisarca collegato alla scheda (`src/rete_host.rs`), anche Wi-Fi | ✅ provata su un Wi-Fi vero (indirizzo dal router, router, Internet e computer raggiungibili) e in una rete simulata via cavo e Wi-Fi, con IPv4 e IPv6. La prima volta chiede la password per installare `bisarca-rete` |
 | Rete interna | sì | switch di Bisarca, uno per nome | ✅ 465 MiB/s fra due macchine (circa 100 con il multicast di prima); con un QEMU prima della 9.2 resta il multicast, solo sull'interfaccia locale |
-| Scheda solo host | sì | switch di Bisarca + interfaccia `bisarcaN` + DHCP nostro | ✅ rete 192.168.56.0/24 come VirtualBox (o la prima libera), circa 350 MiB/s; stesso permesso del bridge |
+| Scheda solo host | sì | switch di Bisarca + interfaccia `bisarcaN` + DHCP nostro | ✅ rete 192.168.56.0/24 come VirtualBox (o la prima libera), circa 350 MiB/s; stesso permesso del bridge. Indirizzi scelti nello strumento Rete: provati in uno spazio di rete isolato con un client DHCP di prova, non ancora con una macchina vera |
 | Driver generico | sì | specifica QEMU scritta a mano | ✅ |
 | Rete cloud [SPERIMENTALE] | sì, solo la voce | — | come VirtualBox senza un profilo cloud: la macchina non parte e il messaggio lo spiega |
 | PCnet-PCI II, PCnet-FAST III | sì (FAST III nuovo in 0.3.0) | `pcnet` | ✅ |

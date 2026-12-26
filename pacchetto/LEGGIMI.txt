@@ -52,6 +52,9 @@ RETE
   di amministratore per installare bisarca-rete in /usr/local/lib/bisarca. Lo
   possono usare solo gli utenti elencati in /etc/bisarca/rete-utenti: chi lo usa
   può vedere il traffico della scheda di rete del computer.
+  Le reti con NAT e solo host si creano e si modificano nello strumento Rete
+  (Ctrl+H): indirizzi, server DHCP e inoltro delle porte. Scegliere a mano gli
+  indirizzi di una rete solo host può richiedere di nuovo la password.
   Per toglierlo: sudo rm -r /usr/local/lib/bisarca /etc/bisarca
 
 CIFRATURA DEI DISCHI

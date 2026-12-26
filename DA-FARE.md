@@ -36,7 +36,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 **B. Rete e cifratura**
 - [x] 4. Cifratura con i cloni collegati (tutta la famiglia insieme; provata con QEMU incluso e di sistema)
 - [x] 5. Modalità promiscua «Permetti MV» e «Permetti tutto» (provata con rete interna e bridge)
-- [ ] 6. Strumento Rete: creare e modificare reti NAT e solo host, indirizzi a scelta, inoltro delle porte, più di 16 macchine
+- [x] 6. Strumento Rete: creare e modificare reti NAT e solo host, indirizzi a scelta, inoltro delle porte IPv4/IPv6, più di 16 macchine (solo host con indirizzi manuali: provata in uno spazio di rete isolato, da provare con una macchina vera; serve ridare la password)
 
 **C. Menu e finestre**
 - [ ] 7. Controlla aggiornamenti
@@ -82,7 +82,7 @@ Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasport
 
 ## ▶ RIPARTIRE DA QUI (26/12/2026, mattina)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
-Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Prossimo: **punto 6**, strumento Rete.
+Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Prossimo: **punto 7**, controlla aggiornamenti.
 Da provare ancora: finestra sullo schermo vero e in una sessione Wayland, pacchetto zip con la finestra nuova. Poi proporre la 0.8.0.
 
 ### Punto precedente (26/12/2026)

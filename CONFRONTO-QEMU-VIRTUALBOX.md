@@ -26,6 +26,7 @@ quando il programma gira su Linux o su Windows.
 | NAT + inoltro delle porte | `-netdev user,hostfwd=` | ✅ | ✅ |
 | Scheda con bridge | switch in Rust + `bisarca-rete` (permessi minimi), anche sul Wi-Fi | ✅ | ⚠️ tappa 3 |
 | Scheda solo host | switch in Rust, interfaccia `bisarcaN`, DHCP | ✅ | ⚠️ tappa 3 |
+| Reti con NAT e strumento Rete | switch in Rust + libslirp, DHCP nostro, inoltro delle porte IPv4/IPv6 | ✅ | ⚠️ tappa 3 |
 | Rete interna | switch in Rust dentro Bisarca (`stream` di QEMU) | ✅ | ⚠️ tappa 3 |
 | Modalità promiscua | switch in Rust: Nega, Permetti MV, Permetti tutto | ✅ | ⚠️ tappa 3 |
 | Rete NAT (condivisa fra VM) | switch in Rust + NAT di QEMU, senza permessi di amministratore | ✅ | ⚠️ tappa 3 |
