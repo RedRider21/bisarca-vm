@@ -1671,15 +1671,15 @@ fn installa_azioni(g: &Rc<Gestore>) {
     }
     {
         let g = g.clone();
-        semplice("reset", Box::new(move || g.chiedi("Vuoi davvero reimpostare la macchina virtuale?\n\nLe applicazioni aperte e i dati non salvati della macchina andranno persi.", "Reset", "system_reset")));
+        semplice("reset", Box::new(move || g.chiedi("Vuoi davvero reimpostare la macchina virtuale?\n\nLe applicazioni aperte e i dati non salvati della macchina andranno persi.", "Reset", "system_reset", "confirmResetMachine")));
     }
     {
         let g = g.clone();
-        semplice("spegnimento-acpi", Box::new(move || g.qmp_selezionata("system_powerdown")));
+        semplice("spegnimento-acpi", Box::new(move || g.chiedi("Vuoi inviare il segnale di arresto ACPI alla macchina virtuale?", "Spegnimento ACPI", "system_powerdown", "confirmACPIShutdownMachine")));
     }
     {
         let g = g.clone();
-        semplice("spegni", Box::new(move || g.chiedi("Vuoi davvero spegnere la macchina virtuale?\n\nÈ come staccare la spina: i dati non salvati della macchina andranno persi.", "Spegni", "quit")));
+        semplice("spegni", Box::new(move || g.chiedi("Vuoi davvero spegnere la macchina virtuale?\n\nÈ come staccare la spina: i dati non salvati della macchina andranno persi.", "Spegni", "quit", "confirmPowerOffMachine")));
     }
     {
         let g = g.clone();
@@ -1770,13 +1770,19 @@ pub fn installa_azioni_app(app: &gtk::Application) {
     for (nome, testo) in [
         ("importa", "Importa applicazione virtuale"),
         ("esporta", "Esporta applicazione virtuale"),
-        ("ripristina-avvisi", "Ripristina tutti gli avvisi"),
     ] {
         let a = gio::SimpleAction::new(nome, None);
         let app2 = app.clone();
         a.connect_activate(move |_, _| super::util::non_disponibile(finestra_attiva(&app2).as_ref(), &tr(testo)));
         app.add_action(&a);
     }
+
+    let ripristina = gio::SimpleAction::new("ripristina-avvisi", None);
+    {
+        let app = app.clone();
+        ripristina.connect_activate(move |_, _| super::avvisi::ripristina_tutti(finestra_attiva(&app).as_ref()));
+    }
+    app.add_action(&ripristina);
 
     let agg = gio::SimpleAction::new("aggiornamenti", None);
     {
@@ -1962,7 +1968,28 @@ impl Gestore {
 
     /// Con un gruppo selezionato si avviano tutte le sue macchine ferme.
     fn avvia_selezionata(self: &Rc<Self>, schermata: Schermata) {
-        for (percorso, vm) in self.bersagli() {
+        let avviabile = |vm: &Vm| matches!(vm.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata);
+        let bersagli = self.bersagli();
+        let nomi: Vec<String> = bersagli.iter().filter(|(_, v)| avviabile(v)).map(|(_, v)| v.nome.clone()).collect();
+        if nomi.len() < 2 {
+            return self.avvia_tutte(bersagli, schermata);
+        }
+        let testo = format!(
+            "{}\n\n<b>{}</b>\n\n{}",
+            tr("Stai per avviare tutte le seguenti macchine virtuali:"),
+            glib::markup_escape_text(&nomi.join(", ")),
+            tr("Questa operazione potrebbe richiedere del tempo e consumare molte risorse del computer. Vuoi continuare?")
+        );
+        let g = self.clone();
+        super::avvisi::conferma(&self.finestra(), "confirmStartMultipleMachines", &testo, "Annulla", "Avvia", move |si| {
+            if si {
+                g.avvia_tutte(bersagli, schermata);
+            }
+        });
+    }
+
+    fn avvia_tutte(self: &Rc<Self>, bersagli: Vec<(PathBuf, Vm)>, schermata: Schermata) {
+        for (percorso, vm) in bersagli {
             if matches!(vm.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata) {
                 self.avvia_vm(&percorso, schermata, true);
             } else if schermata == Schermata::Finestra && esecuzione::finestra_apribile(&vm.uuid) {
@@ -2069,10 +2096,7 @@ impl Gestore {
                         g.messaggio(gtk::MessageType::Error, &e);
                     }
                 });
-                if !avvisi.is_empty() {
-                    let testo = format!("«{}»:\n\n• {}", vm.nome, avvisi.iter().map(|a| tr(a)).collect::<Vec<_>>().join("\n• "));
-                    self.messaggio(gtk::MessageType::Warning, &testo);
-                }
+                super::avvisi::all_avvio(&self.finestra(), &vm.nome, &avvisi);
             }
         }
     }
@@ -2339,7 +2363,7 @@ impl Gestore {
     }
 
     /// Conferma (come VirtualBox) e poi comando QMP.
-    fn chiedi(self: &Rc<Self>, domanda: &str, pulsante: &str, comando: &'static str) {
+    fn chiedi(self: &Rc<Self>, domanda: &str, pulsante: &str, comando: &'static str, avviso: &'static str) {
         let accese: Vec<String> = {
             let sessioni = self.sessioni.borrow();
             self.bersagli().into_iter().filter(|(_, v)| sessioni.contains_key(&v.uuid)).map(|(_, v)| v.nome).collect()
@@ -2354,20 +2378,15 @@ impl Gestore {
         } else {
             tr(domanda)
         };
-        let d = gtk::MessageDialog::new(Some(&self.finestra()), gtk::DialogFlags::MODAL, gtk::MessageType::Question, gtk::ButtonsType::None, &testo);
-        d.add_button(&tr("Annulla"), gtk::ResponseType::Cancel);
-        d.add_button(&tr(pulsante), gtk::ResponseType::Accept);
         let g = self.clone();
-        d.connect_response(move |d, r| {
-            d.close();
-            if r == gtk::ResponseType::Accept {
+        super::avvisi::conferma(&self.finestra(), avviso, &glib::markup_escape_text(&testo), "Annulla", pulsante, move |si| {
+            if si {
                 g.qmp_selezionata(comando);
                 if comando == "quit" {
                     g.termina_se_bloccata();
                 }
             }
         });
-        d.present();
     }
 
     fn salva_stato(self: &Rc<Self>) {

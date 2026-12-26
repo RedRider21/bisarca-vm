@@ -235,7 +235,7 @@ pub fn salva_vm(vm: &Vm, percorso: &Path) -> io::Result<()> {
 }
 
 /// Scrive in un file temporaneo e poi lo rinomina: niente file a metà se si spegne il PC.
-fn scrivi_atomico(percorso: &Path, contenuto: &str) -> io::Result<()> {
+pub fn scrivi_atomico(percorso: &Path, contenuto: &str) -> io::Result<()> {
     let tmp = percorso.with_extension("tmp");
     fs::write(&tmp, contenuto)?;
     // Solo l'utente legge i file delle VM (possono contenere la password

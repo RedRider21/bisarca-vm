@@ -47,6 +47,14 @@ pub fn svuota(contenitore: &gtk::Box) {
     }
 }
 
+/// Pulsante Aiuto delle finestre. Non appartengono all'applicazione, quindi
+/// da lì l'azione «app.guida» non si trova: si passa dall'applicazione.
+pub fn apri_guida() {
+    if let Some(a) = gtk::gio::Application::default() {
+        a.activate_action("guida", None);
+    }
+}
+
 /// Finestra di avviso "funzione non ancora disponibile".
 pub fn non_disponibile(parent: Option<&gtk::Window>, funzione: &str) {
     let d = gtk::MessageDialog::new(

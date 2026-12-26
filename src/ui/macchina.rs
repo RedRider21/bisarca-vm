@@ -20,6 +20,8 @@ use crate::esecuzione;
 use crate::schermo_dbus::Collegamento;
 use crate::trascina;
 use super::appunti::Appunti;
+use super::avvisi;
+use crate::avvisi::nascosto;
 use crate::vm::{StatoVm, TipoDispositivo, Vm};
 
 /// Voci dei menu con una scorciatoia: (azione, voce della tabella in Preferenze → Input).
@@ -50,6 +52,10 @@ struct Finestra {
     /// Una per schermo della macchina; la prima è nella finestra principale.
     viste: RefCell<Vec<Rc<Vista>>>,
     minibarra: gtk::Revealer,
+    /// Promemoria nell'angolo in alto a destra.
+    promemoria: gtk::Box,
+    /// Integrazione del mouse già annunciata.
+    integrazione: Cell<Option<bool>>,
     gestore_file: RefCell<Option<(gtk::Window, Rc<super::gestore_file::GestoreFile>)>>,
     menu: gtk::PopoverMenuBar,
     stato: gtk::Box,
@@ -175,6 +181,13 @@ impl Finestra {
         let minibarra = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideUp).halign(gtk::Align::Center).visible(false).build();
         minibarra.set_valign(if vm.interfaccia.mini_barra_in_alto { gtk::Align::Start } else { gtk::Align::End });
         sopra.add_overlay(&minibarra);
+        let promemoria = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        promemoria.set_halign(gtk::Align::End);
+        promemoria.set_valign(gtk::Align::Start);
+        promemoria.set_margin_top(36);
+        promemoria.set_margin_end(10);
+        promemoria.set_visible(false);
+        sopra.add_overlay(&promemoria);
         finestra.set_child(Some(&sopra));
 
         let f = Rc::new(Finestra {
@@ -185,6 +198,8 @@ impl Finestra {
             schermo,
             viste: RefCell::new(vec![vista.clone()]),
             minibarra,
+            promemoria,
+            integrazione: Cell::new(None),
             gestore_file: RefCell::new(None),
             menu,
             stato,
@@ -230,6 +245,13 @@ impl Finestra {
         }
         f.finestra.present();
         f.schermo.grab_focus();
+        if f.acquisizione {
+            avvisi::promemoria(&f.promemoria, "remindAboutAutoCapture", "Acquisizione automatica della tastiera", &format!(
+                "{} {}",
+                tr("Hai attivato l'<b>acquisizione automatica della tastiera</b>: ogni volta che attivi la finestra della macchina, tutti i tasti (anche quelli di sistema come Alt+Tab) vanno alla macchina e non agli altri programmi."),
+                f.come_liberare()
+            ));
+        }
         if int == "Schermo intero" {
             f.finestra.fullscreen();
         } else if int == "Scalata" {
@@ -256,6 +278,7 @@ impl Finestra {
                 if let Some(st) = stato {
                     let pausa = st == "paused";
                     if g.in_pausa.replace(pausa) != pausa {
+                        avvisi::togli(&g.promemoria, "remindAboutPausedVMInput");
                         g.aggiorna_titolo();
                     }
                 }
@@ -402,7 +425,9 @@ impl Finestra {
         }
         semplice("sessione", true, Box::new(|g| g.informazioni()));
         semplice("reset", true, Box::new(|g| {
-            g.conferma("Vuoi davvero reimpostare la macchina virtuale?\n\nLe applicazioni aperte e i dati non salvati della macchina andranno persi.", "Reset", "system_reset")
+            let testo = tr("Vuoi davvero reimpostare la macchina virtuale?\n\nLe applicazioni aperte e i dati non salvati della macchina andranno persi.");
+            let g2 = g.clone();
+            avvisi::conferma(&g.finestra, "confirmResetMachine", &testo, "Annulla", "Reset", move |si| if si { g2.comando("system_reset") });
         }));
         semplice("spegni", true, Box::new(|g| g.comando("system_powerdown")));
         semplice("adatta", true, Box::new(|g| g.adatta_finestra()));
@@ -426,8 +451,24 @@ impl Finestra {
             self.finestra.add_action(&a);
         };
         spunta("pausa", false, Box::new(|g, v| g.comando(if v { "stop" } else { "cont" })));
-        spunta("schermo-intero", false, Box::new(|g, v| if v { g.finestra.fullscreen() } else { g.finestra.unfullscreen() }));
-        spunta("scala", false, Box::new(|g, v| g.imposta_scala(v)));
+        spunta("schermo-intero", false, Box::new(|g, v| {
+            if !v {
+                return g.finestra.unfullscreen();
+            }
+            let testo = format!(
+                "{}\n\n{}",
+                tr("La finestra della macchina virtuale passerà ora <b>a schermo intero</b>."),
+                tr("La barra dei menu sarà nascosta.")
+            );
+            g.cambia_modo("schermo-intero", "confirmGoingFullscreen", &testo, |g| g.finestra.fullscreen());
+        }));
+        spunta("scala", false, Box::new(|g, v| {
+            if !v {
+                return g.imposta_scala(false);
+            }
+            let testo = tr("La finestra della macchina virtuale passerà ora alla modalità <b>scalata</b>: lo schermo della macchina si ingrandisce o si riduce con la finestra.");
+            g.cambia_modo("scala", "confirmGoingScale", &testo, |g| g.imposta_scala(true));
+        }));
         spunta("adegua", true, Box::new(|g, v| g.adegua.set(v)));
         let (m, s) = (self.vm.borrow().interfaccia.barra_menu, self.vm.borrow().interfaccia.barra_stato);
         spunta("mostra-menu", m, Box::new(|g, v| {
@@ -518,20 +559,6 @@ impl Finestra {
                 }
             }
         });
-    }
-
-    fn conferma(self: &Rc<Self>, domanda: &str, pulsante: &str, comando: &'static str) {
-        let d = gtk::MessageDialog::new(Some(&self.finestra), gtk::DialogFlags::MODAL, gtk::MessageType::Question, gtk::ButtonsType::None, &tr(domanda));
-        d.add_button(&tr("Annulla"), gtk::ResponseType::Cancel);
-        d.add_button(&tr(pulsante), gtk::ResponseType::Accept);
-        let g = self.clone();
-        d.connect_response(move |d, r| {
-            d.close();
-            if r == gtk::ResponseType::Accept {
-                g.comando(comando);
-            }
-        });
-        d.present();
     }
 
     /// Menu e barra di stato visibili si ricordano nella macchina.
@@ -876,6 +903,87 @@ impl Finestra {
         }
     }
 
+    /// «Puoi premere il tasto Host (Ctrl destro) …», per avvisi e conferme.
+    fn come_liberare(&self) -> String {
+        format!(
+            "{} <b>{}</b> {}",
+            tr("Premi il tasto Host, cioè"),
+            glib::markup_escape_text(&preferenze::nome_tasto_host(&self.tasto_host)),
+            tr("in qualsiasi momento per <b>liberare</b> tastiera e mouse e riportarli al normale funzionamento.")
+        )
+    }
+
+    /// Dà tastiera e mouse alla macchina, dopo averlo spiegato.
+    fn chiedi_cattura(self: &Rc<Self>, schermo: &Schermo) {
+        if nascosto("confirmInputCapture") {
+            self.prendi_tastiera(true);
+            schermo.cattura_mouse(true);
+            return;
+        }
+        let testo = format!(
+            "{}\n\n{}",
+            tr("Hai <b>fatto clic con il mouse</b> nello schermo della macchina virtuale o premuto il <b>tasto Host</b>. La macchina <b>acquisirà</b> la tastiera e, se il suo sistema non supporta l'integrazione del mouse, anche il puntatore: gli altri programmi del computer non li riceveranno."),
+            self.come_liberare()
+        );
+        let (g, schermo) = (self.clone(), schermo.clone());
+        avvisi::conferma(&self.finestra, "confirmInputCapture", &testo, "Annulla", "Cattura", move |si| {
+            if !si {
+                return;
+            }
+            // solo quando la finestra è di nuovo attiva, altrimenti la presa si perde subito
+            glib::spawn_future_local(async move {
+                for _ in 0..40 {
+                    glib::timeout_future(std::time::Duration::from_millis(50)).await;
+                    if schermo.root().and_downcast::<gtk::Window>().is_some_and(|w| w.is_active()) {
+                        schermo.grab_focus();
+                        g.prendi_tastiera(true);
+                        schermo.cattura_mouse(true);
+                        return;
+                    }
+                }
+            });
+        });
+    }
+
+    fn avvisa_pausa(&self) {
+        let testo = tr("La macchina virtuale è <b>in pausa</b> e non riceve tastiera e mouse. Per riprendere il lavoro togli la spunta a <b>Macchina → Pausa</b>.");
+        avvisi::promemoria(&self.promemoria, "remindAboutPausedVMInput", "Macchina in pausa", &testo);
+    }
+
+    /// Il sistema della macchina ha cominciato o smesso di usare il puntatore del PC.
+    fn annuncia_integrazione(&self, si: bool) {
+        // il primo valore è solo lo stato di partenza
+        if self.integrazione.replace(Some(si)).unwrap_or(false) != si {
+            let testo = if si {
+                "La macchina segnala che il suo sistema supporta l'<b>integrazione del puntatore del mouse</b>: non serve <i>acquisire</i> il mouse per usarlo, tutto quello che fai con il puntatore sopra lo schermo della macchina arriva direttamente al suo sistema. Se il mouse era acquisito, viene liberato da solo."
+            } else {
+                "La macchina segnala che il suo sistema non supporta l'<b>integrazione del mouse</b> nella modalità video attuale. Per usare il mouse devi acquisirlo, facendo clic nello schermo della macchina o premendo il tasto Host."
+            };
+            avvisi::promemoria(&self.promemoria, "remindAboutMouseIntegration", "Integrazione del mouse", &tr(testo));
+        }
+    }
+
+    /// Schermo intero e modalità scalata: conferma con il modo per tornare indietro.
+    fn cambia_modo(self: &Rc<Self>, azione: &str, avviso: &'static str, testo: &str, poi: impl FnOnce(&Rc<Finestra>) + 'static) {
+        // la spunta arriva solo se il cambio avviene
+        if let Some(a) = self.azione(azione) {
+            a.set_state(&false.to_variant());
+        }
+        let host = preferenze::nome_tasto_host(&self.tasto_host);
+        let come = match self.tasto_di(azione).filter(|t| !t.is_empty()) {
+            Some(t) => format!(
+                "{} <b>Host+{}</b>. {} <b>{}</b>.",
+                tr("Puoi tornare alla finestra normale in qualunque momento premendo"),
+                glib::markup_escape_text(t),
+                tr("Il tasto Host è attualmente"),
+                glib::markup_escape_text(&host)
+            ),
+            None => tr("Puoi tornare alla finestra normale con la stessa voce del menu Visualizza o con la barretta a schermo intero."),
+        };
+        let g = self.clone();
+        avvisi::conferma(&self.finestra, avviso, &format!("{testo}\n\n{come}"), "Annulla", "Commuta", move |si| if si { poi(&g) });
+    }
+
     /// Tastiera, mouse e dimensioni di uno schermo e della sua finestra.
     fn comandi_vista(self: &Rc<Self>, vista: &Rc<Vista>) {
         let t = gtk::EventControllerKey::new();
@@ -897,6 +1005,10 @@ impl Finestra {
                 g.scorciatoia(val);
                 return glib::Propagation::Stop;
             }
+            if g.in_pausa.get() {
+                g.avvisa_pausa();
+                return glib::Propagation::Stop;
+            }
             schermo.premi(codice);
             glib::Propagation::Stop
         });
@@ -906,9 +1018,12 @@ impl Finestra {
             if val.name().as_deref() == Some(g.tasto_host.as_str()) {
                 // da solo: dà o toglie tastiera e mouse alla macchina
                 if g.host.take() == Some(false) {
-                    let si = !g.presa.get();
-                    g.prendi_tastiera(si);
-                    schermo.cattura_mouse(si);
+                    if g.presa.get() {
+                        g.prendi_tastiera(false);
+                        schermo.cattura_mouse(false);
+                    } else {
+                        g.chiedi_cattura(&schermo);
+                    }
                 }
                 return;
             }
@@ -946,11 +1061,26 @@ impl Finestra {
         let (g, schermo) = (Rc::downgrade(self), vista.schermo.clone());
         vista.schermo.alla_cattura(move || {
             if let Some(g) = g.upgrade() {
+                g.annuncia_integrazione(schermo.mouse_assoluto());
                 if schermo.mouse_catturato() {
                     g.prendi_tastiera(true);
                 }
                 g.costruisci_stato();
             }
+        });
+
+        let (g, schermo) = (Rc::downgrade(self), vista.schermo.clone());
+        vista.schermo.al_clic(move || {
+            let Some(g) = g.upgrade() else { return true };
+            if g.in_pausa.get() {
+                g.avvisa_pausa();
+                return false;
+            }
+            if schermo.da_catturare() {
+                g.chiedi_cattura(&schermo);
+                return false;
+            }
+            true
         });
 
         self.trascinamento(vista);

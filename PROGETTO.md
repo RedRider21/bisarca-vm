@@ -460,6 +460,12 @@ riprende la macchina e spiega il limite.
 - Il canale c'è sempre, anche con gli appunti disabilitati, così la direzione si cambia a macchina accesa.
 - L'agente vero manda ogni messaggio in un blocco unico, anche di MB (il limite di 2048 byte vale solo verso l'ospite).
 - «Mostra» su una finestra già aperta: `puntatore_x11::porta_davanti` (`present()` non basta da un altro processo).
+- Avvisi nascondibili (`src/avvisi.rs`, finestre in `src/ui/avvisi.rs`): i nomi (`confirmResetMachine`,
+  `confirmGoingFullscreen`, `remindAboutMouseIntegration`…) sono quelli di VirtualBox e stanno in
+  `avvisi-nascosti.txt`, fuori da `Bisarca.json` perché gestore e finestre sono processi diversi. `conferma()` =
+  domanda (nascosta: risponde sì; Invio vale Annulla dove si perdono dati), `promemoria()` = riquadro nell'angolo della
+  finestra della macchina, `all_avvio()` = avvisi all'accensione, uno per uno, `conferma_chiusura()` = modifiche non salvate.
+- Il pulsante Aiuto usa `util::apri_guida()`: da una finestra senza applicazione «app.guida» non si trova.
 - Controlla aggiornamenti (`src/aggiornamenti.rs`, finestre in `src/ui/aggiornamenti.rs`): legge le release da
   `api.github.com` con GIO (`SocketClient` + TLS del sistema, modulo `glib-networking`; proxy del sistema, diretto o
   manuale). Canali come VirtualBox: stesso primo numero, tutte le finali, anche le preliminari. Propone solo indirizzi

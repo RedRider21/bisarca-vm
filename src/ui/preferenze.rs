@@ -765,11 +765,11 @@ pub fn apri(app: &gtk::Application, padre: Option<&gtk::Window>, sezione: Option
         annulla.connect_clicked(move |_| f.close());
     }
     {
-        let f = finestra.clone();
-        aiuto.connect_clicked(move |_| {
-            let _ = WidgetExt::activate_action(&f, "app.guida", None);
-        });
+        aiuto.connect_clicked(|_| crate::ui::util::apri_guida());
     }
+    let foto = |g: &Globale| (g.cartella_macchine.clone(), g.preferenze.clone());
+    let (st, prima) = (stato.clone(), foto(&stato.borrow()));
+    let salvata = super::avvisi::conferma_chiusura(&finestra, move || foto(&st.borrow()) != prima);
     {
         let (f, st, app) = (finestra.clone(), stato.clone(), app.clone());
         ok.connect_clicked(move |_| {
@@ -782,6 +782,7 @@ pub fn apri(app: &gtk::Application, padre: Option<&gtk::Window>, sezione: Option
                 Ok(()) => {
                     applica_scorciatoie(&app, &g.preferenze);
                     applica_caratteri(g.preferenze.caratteri);
+                    salvata.set(true);
                     f.close();
                     salvato();
                 }

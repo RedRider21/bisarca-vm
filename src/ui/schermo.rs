@@ -51,6 +51,7 @@ mod imp {
         pub(super) nero: Cell<bool>,
         pub(super) collegamento: RefCell<Option<(Rc<Collegamento>, u32)>>,
         pub(super) assoluto: Cell<bool>,
+        pub(super) al_clic: RefCell<Option<Rc<dyn Fn() -> bool>>>,
         pub(super) puntatore: RefCell<Option<gdk::Cursor>>,
         pub(super) ultimo: Cell<(f64, f64)>,
         pub(super) premuti: RefCell<Vec<u32>>,
@@ -338,6 +339,17 @@ impl Schermo {
         *self.imp().alla_cattura.borrow_mut() = Some(Rc::new(f));
     }
 
+    /// Chiamata prima di ogni pressione del mouse: se risponde falso la macchina non la riceve.
+    pub fn al_clic(&self, f: impl Fn() -> bool + 'static) {
+        *self.imp().al_clic.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Un clic prenderebbe il mouse del PC?
+    pub fn da_catturare(&self) -> bool {
+        let i = self.imp();
+        !i.assoluto.get() && !i.catturato.get() && i.immagine.borrow().is_some() && crate::puntatore_x11::disponibile()
+    }
+
     fn avvisa_cattura(&self) {
         let f = self.imp().alla_cattura.borrow().clone();
         if let Some(f) = f {
@@ -513,6 +525,10 @@ impl Schermo {
             };
             if premuto {
                 s.grab_focus();
+                let f = s.imp().al_clic.borrow().clone();
+                if f.is_some_and(|f| !f()) {
+                    return glib::Propagation::Stop;
+                }
                 // il primo clic dà il mouse alla macchina, come in VirtualBox
                 if !s.imp().assoluto.get() && !s.imp().catturato.get() {
                     s.cattura_mouse(true);

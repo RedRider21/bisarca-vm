@@ -53,6 +53,10 @@ AGGIORNAMENTI
   legge soltanto l'elenco delle versioni su GitHub. Per aggiornare: scompatta lo
   zip nuovo e avvia installa.sh; le macchine restano dove sono.
 
+AVVISI
+  Molte domande hanno la casella «Non mostrare ancora questo messaggio».
+  Per farle tornare tutte: File → Ripristina tutti gli avvisi.
+
 RETE
   NAT, rete con NAT e rete interna funzionano senza permessi. Scheda con bridge
   (anche sul Wi-Fi) e scheda solo host: al primo avvio Bisarca chiede la password

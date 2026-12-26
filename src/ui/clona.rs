@@ -202,10 +202,7 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, clonata: Rc<dyn Fn(S
         annulla.connect_clicked(move |_| f.close());
     }
     {
-        let f = finestra.clone();
-        aiuto.connect_clicked(move |_| {
-            let _ = WidgetExt::activate_action(&f, "app.guida", None);
-        });
+        aiuto.connect_clicked(|_| super::util::apri_guida());
     }
     {
         let tasti = gtk::EventControllerKey::new();
