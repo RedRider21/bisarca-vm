@@ -242,7 +242,7 @@ pub fn canale_dello_stato(file: &Path, nostro: &Path) -> Canale {
     }
     if coda.ends_with(MARCA) {
         Canale::Nostro(nostro.into())
-    } else if coda.windows(12).any(|w| w == b"qemu-vdagent") {
+    } else if coda.windows(17).any(|w| w == b"\"name\": \"vdagent\"") {
         Canale::Qemu
     } else {
         Canale::Nessuno
@@ -309,7 +309,7 @@ mod test {
         assert_eq!(canale_dello_stato(&f, n), Canale::Nessuno);
         marca_stato(&f).unwrap();
         assert_eq!(canale_dello_stato(&f, n), Canale::Nostro(n.into()));
-        std::fs::write(&f, b"QEVM....{\"name\": \"qemu-vdagent\"}").unwrap();
+        std::fs::write(&f, b"QEVM....{\"name\": \"vdagent\", \"instance_id\": 0}").unwrap();
         assert_eq!(canale_dello_stato(&f, n), Canale::Qemu);
         std::fs::remove_file(&f).unwrap();
     }

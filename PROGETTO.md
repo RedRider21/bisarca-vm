@@ -438,6 +438,15 @@ riprende la macchina e spiega il limite.
   niente percorsi fuori dalla cartella di arrivo (`~/.cache/bisarca/trascinati`, pulita dopo un giorno).
 - Prova del canale senza macchina: `cargo test -- --ignored agente_vero`.
 
+## Appunti condivisi (26/12/2026)
+- `src/appunti.rs`: protocollo di spice-vdagent in Rust e processo `bisarca --appunti <cartella>` (uno per macchina)
+  che tiene sempre aperto il socket del canale: senza nessuno collegato l'agente nell'ospite girerebbe a vuoto.
+  Il canale di QEMU (`qemu-vdagent`) porta solo testo: resta per la finestra di QEMU.
+- `src/ui/appunti.rs`: collega gli appunti di GTK; i contenuti si copiano solo quando si incolla.
+- Il canale c'è sempre, anche con gli appunti disabilitati, così la direzione si cambia a macchina accesa.
+- Stati salvati: in coda al file c'è una marca (QEMU non la legge). Senza marca lo stato è della 0.7.0 o
+  precedente e si riapre con i dispositivi che aveva allora.
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con
