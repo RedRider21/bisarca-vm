@@ -46,6 +46,13 @@ DATI
   - Macchine: ~/Bisarca VMs (si cambia in File → Preferenze).
   - VirtualBox e le sue macchine non vengono toccati.
 
+AGGIORNAMENTI
+  File → Controlla aggiornamenti dice se c'è una versione nuova e dà il
+  collegamento per scaricarla. In File → Preferenze → Aggiornamento si può farlo
+  fare da solo, per esempio ogni settimana (all'inizio è spento). Bisarca
+  legge soltanto l'elenco delle versioni su GitHub. Per aggiornare: scompatta lo
+  zip nuovo e avvia installa.sh; le macchine restano dove sono.
+
 RETE
   NAT, rete con NAT e rete interna funzionano senza permessi. Scheda con bridge
   (anche sul Wi-Fi) e scheda solo host: al primo avvio Bisarca chiede la password

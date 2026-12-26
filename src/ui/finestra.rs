@@ -1507,6 +1507,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     g.mostra_scheda("dettagli");
     GESTORE.with(|x| *x.borrow_mut() = Rc::downgrade(&g));
     if mostra {
+        super::aggiornamenti::periodico(finestra.upcast_ref());
         finestra.present();
     }
     g
@@ -1769,7 +1770,6 @@ pub fn installa_azioni_app(app: &gtk::Application) {
     for (nome, testo) in [
         ("importa", "Importa applicazione virtuale"),
         ("esporta", "Esporta applicazione virtuale"),
-        ("aggiornamenti", "Controlla aggiornamenti"),
         ("ripristina-avvisi", "Ripristina tutti gli avvisi"),
     ] {
         let a = gio::SimpleAction::new(nome, None);
@@ -1777,6 +1777,13 @@ pub fn installa_azioni_app(app: &gtk::Application) {
         a.connect_activate(move |_, _| super::util::non_disponibile(finestra_attiva(&app2).as_ref(), &tr(testo)));
         app.add_action(&a);
     }
+
+    let agg = gio::SimpleAction::new("aggiornamenti", None);
+    {
+        let app = app.clone();
+        agg.connect_activate(move |_, _| super::aggiornamenti::controlla(finestra_attiva(&app)));
+    }
+    app.add_action(&agg);
 
     // Aiuto: guida, documentazione in linea, sito, segnalazioni, discussioni
     for (nome, indirizzo) in [

@@ -460,6 +460,11 @@ riprende la macchina e spiega il limite.
 - Il canale c'è sempre, anche con gli appunti disabilitati, così la direzione si cambia a macchina accesa.
 - L'agente vero manda ogni messaggio in un blocco unico, anche di MB (il limite di 2048 byte vale solo verso l'ospite).
 - «Mostra» su una finestra già aperta: `puntatore_x11::porta_davanti` (`present()` non basta da un altro processo).
+- Controlla aggiornamenti (`src/aggiornamenti.rs`, finestre in `src/ui/aggiornamenti.rs`): legge le release da
+  `api.github.com` con GIO (`SocketClient` + TLS del sistema, modulo `glib-networking`; proxy del sistema, diretto o
+  manuale). Canali come VirtualBox: stesso primo numero, tutte le finali, anche le preliminari. Propone solo indirizzi
+  del progetto e non scarica né installa. Periodico: spento finché l'utente non lo attiva, 3 s dopo l'avvio e poi ogni
+  ora se è scaduta la frequenza (`ultimo_controllo` in `Bisarca.json`). Prove: `BISARCA_AGGIORNAMENTI=<URL>`.
 - Per avviare sé stesso Bisarca usa `motore::bisarca()`, che regge un aggiornamento a programma aperto.
 - Stati salvati: in coda al file c'è una marca (QEMU non la legge). Senza marca lo stato è della 0.7.0 o
   precedente e si riapre con i dispositivi che aveva allora.

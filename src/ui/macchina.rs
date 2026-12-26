@@ -674,7 +674,7 @@ impl Finestra {
             ("Contenuto...", "app.guida"),
             ("Documentazione in linea...", "app.documentazione"),
             ("Sito web di Bisarca VM...", "app.sito"),
-            ("Tracciamento bug di Bisarca VM...", "app.segnalazioni"),
+            ("Tracciamento bug di Bisarca VM...", "app.bug"),
             ("Discussioni su Bisarca VM...", "app.discussioni"),
         ]);
         sezione(&m, &[("Informazioni su Bisarca VM...", "app.informazioni")]);

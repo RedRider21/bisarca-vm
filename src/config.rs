@@ -58,6 +58,8 @@ pub struct Globale {
     pub gruppi: Vec<crate::gruppi::GruppoSalvato>,
     /// File → Preferenze.
     pub preferenze: Preferenze,
+    /// Ultimo controllo degli aggiornamenti riuscito (secondi Unix, 0 = mai).
+    pub ultimo_controllo: i64,
     /// Strumento Rete.
     pub reti_nat: Vec<ReteNat>,
     pub reti_solo_host: Vec<ReteSoloHost>,
@@ -133,6 +135,7 @@ impl Default for Globale {
             dettagli_chiusi: Vec::new(),
             gruppi: Vec::new(),
             preferenze: Preferenze::default(),
+            ultimo_controllo: 0,
             reti_nat: vec![ReteNat::default()],
             reti_solo_host: vec![ReteSoloHost::default()],
         }

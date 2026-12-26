@@ -10,7 +10,7 @@
 # Uso: ./installa.sh                  controlla, chiede quale QEMU usare, voce nel menu
 #      ./installa.sh --qemu=incluso   usa QEMU della cartella motore/ (niente da installare)
 #      ./installa.sh --qemu=sistema   usa QEMU del sistema; se non c'è lo scarica e lo installa
-#      ./installa.sh --componenti=swtpm,ovmf,virtiofsd   con QEMU del sistema: quali
+#      ./installa.sh --componenti=swtpm,ovmf,virtiofsd,glib-networking   con QEMU del sistema: quali
 #                                     aggiunte installare («nessuno» per non averne)
 #      ./installa.sh --si             accetta tutte le proposte senza chiedere
 #      ./installa.sh --prova          mostra che cosa farebbe, senza cambiare niente
@@ -120,6 +120,7 @@ descrizione() {
         swtpm) echo "TPM 2.0: serve a Windows 11" ;;
         ovmf) echo "firmware UEFI e Secure Boot: serve a Windows 11 e alle macchine con UEFI" ;;
         virtiofsd) echo "cartelle condivise con gli ospiti Windows" ;;
+        glib-networking) echo "collegamenti sicuri: serve a controllare gli aggiornamenti di Bisarca" ;;
     esac
 }
 
@@ -128,6 +129,7 @@ presente() {
     case $1 in
         qemu) command -v qemu-system-x86_64 >/dev/null && command -v qemu-img >/dev/null ;;
         swtpm) command -v swtpm >/dev/null ;;
+        glib-networking) ls /usr/lib/*/gio/modules/libgio*tls.so /usr/lib/*/gio/modules/libgioopenssl.so /usr/lib64/gio/modules/libgio*tls.so /usr/lib64/gio/modules/libgioopenssl.so /usr/lib/gio/modules/libgio*tls.so /usr/lib/gio/modules/libgioopenssl.so 2>/dev/null | grep -q . ;;
         ovmf) ls /usr/share/OVMF/OVMF_CODE*.fd /usr/share/edk2/ovmf/OVMF_CODE*.fd /usr/share/edk2/x64/OVMF_CODE*.fd /usr/share/qemu/ovmf-x86_64*code.bin 2>/dev/null | grep -q . ;;
         virtiofsd) for f in /usr/libexec/virtiofsd /usr/lib/qemu/virtiofsd /usr/lib/virtiofsd; do [ -x $f ] && return 0; done; command -v virtiofsd >/dev/null ;;
     esac
@@ -205,6 +207,17 @@ else
             echo "  senza   $c"
         fi
     done
+fi
+
+c=glib-networking
+if presente $c; then
+    echo "  ok      $c"
+elif [ -n "$COMPONENTI" ]; then
+    case " $COMPONENTI " in *" $c "*) VOGLIO="$VOGLIO $c" ;; *) echo "  senza   $c ($(descrizione $c))" ;; esac
+elif chiedi "  manca $c ($(descrizione $c)). Lo installo?"; then
+    VOGLIO="$VOGLIO $c"
+else
+    echo "  senza   $c"
 fi
 
 if [ -n "$LIB$VOGLIO" ]; then

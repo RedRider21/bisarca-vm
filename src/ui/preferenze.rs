@@ -33,6 +33,11 @@ const FREQUENZE: [(&str, u32); 10] = [
     ("1 mese", 30),
 ];
 
+/// Giorni di una frequenza scritta nella configurazione.
+pub fn giorni(frequenza: &str) -> u32 {
+    FREQUENZE.iter().find(|(n, _)| *n == frequenza).map_or(1, |(_, g)| *g)
+}
+
 const DIMENSIONI: [&str; 3] = ["Automatica", "Nessuna", "Consigliata"];
 
 /// Lingue dell'interfaccia: (codice, nome). Le traduzioni arriveranno con i
@@ -466,12 +471,12 @@ fn aggiornamento(stato: &Stato) -> Sezione {
     let aggiorna = {
         let (st, freq, prossimo, g) = (stato.clone(), freq.clone(), prossimo.clone(), g.clone());
         Rc::new(move || {
-            let p = st.borrow().preferenze.clone();
+            let (p, ultimo) = (st.borrow().preferenze.clone(), st.borrow().ultimo_controllo);
             g.set_sensitive(p.controlla_aggiornamenti);
             let giorni = FREQUENZE.get(freq.selected() as usize).map(|f| f.1).unwrap_or(1);
             let testo = if p.controlla_aggiornamenti {
-                glib::DateTime::now_local()
-                    .and_then(|d| d.add_days(giorni as i32))
+                let quando = crate::aggiornamenti::prossimo(ultimo, giorni, crate::aggiornamenti::adesso());
+                glib::DateTime::from_unix_local(quando)
                     .and_then(|d| d.format("%d/%m/%Y"))
                     .map(|s| s.to_string())
                     .unwrap_or_default()
@@ -837,6 +842,18 @@ mod test {
             let base = azione.split("::").next().unwrap();
             let breve = base.split('.').nth(1).unwrap();
             assert!(menu.contains(azione) || finestra.contains(&format!("\"{breve}\"")), "{nome}: {azione}");
+        }
+    }
+
+    /// Una voce con un'azione che non esiste resta grigia senza che nessuno lo dica.
+    #[test]
+    fn azioni_dell_applicazione_nei_menu() {
+        let finestra = include_str!("finestra.rs");
+        for menu in [include_str!("menu.rs"), include_str!("macchina.rs")] {
+            for pezzo in menu.split("\"app.").skip(1) {
+                let nome = pezzo.split(['"', ':']).next().unwrap();
+                assert!(finestra.contains(&format!("\"{nome}\"")), "app.{nome}");
+            }
         }
     }
 
