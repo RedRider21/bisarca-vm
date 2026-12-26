@@ -83,7 +83,9 @@ struct Vista {
 impl Vista {
     fn nuova(finestra: &gtk::Window, schermo: &Schermo) -> Rc<Vista> {
         let scorri = gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).overlay_scrolling(false).build();
-        scorri.set_child(Some(schermo));
+        // senza questo la vista salta ogni volta che lo schermo riprende la tastiera
+        let area = gtk::Viewport::builder().scroll_to_focus(false).child(schermo).build();
+        scorri.set_child(Some(&area));
         Rc::new(Vista { finestra: finestra.clone(), schermo: schermo.clone(), scorri, console: Cell::new(0), chiesta: Cell::new((0, 0)), turno: Cell::new(0) })
     }
 }
