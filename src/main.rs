@@ -19,6 +19,9 @@ mod non_presidiata;
 mod qemu;
 mod registrazione;
 mod rete;
+mod reti;
+#[cfg(target_os = "linux")]
+mod nat;
 mod rete_host;
 mod ritocco;
 mod motore;

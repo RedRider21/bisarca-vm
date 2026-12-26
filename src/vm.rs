@@ -437,7 +437,7 @@ impl ModelloScheda {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InoltroPorta {
     pub nome: String,
     pub protocollo: String,

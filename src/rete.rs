@@ -9,8 +9,8 @@
 //! usa e terminato da sé quando non resta collegata nessuna. Le macchine vi si
 //! collegano con `-netdev stream` di QEMU su un socket leggibile solo
 //! dall'utente: nessun permesso di amministratore e nessun pacchetto sulla rete
-//! vera. Nella rete con NAT una porta dello switch è occupata dal NAT di QEMU
-//! (DHCP, DNS e uscita verso Internet).
+//! vera. Nella rete con NAT due porte dello switch sono del NAT (`nat.rs`: DNS,
+//! uscita verso Internet, inoltro delle porte) e del server DHCP.
 
 use std::collections::HashMap;
 use std::io::{self, Read};
@@ -47,9 +47,6 @@ impl Tipo {
     }
 }
 
-/// Indirizzi della rete con NAT, gli stessi di VirtualBox: rete 10.0.2.0/24,
-/// router .1, DNS .3, macchine dal .4.
-const INDIRIZZI_NAT: &str = "net=10.0.2.0/24,host=10.0.2.1,dns=10.0.2.3,dhcpstart=10.0.2.4";
 /// Lo switch termina dopo questo tempo senza macchine.
 const ATTESA_VUOTA: Duration = Duration::from_secs(30);
 /// Fotogrammi in coda per una macchina che non legge (in pausa): poi si perdono,
@@ -139,8 +136,19 @@ impl Scheda {
     }
 }
 
+/// Porte dei servizi di Bisarca.
+#[derive(Clone, Copy, PartialEq)]
+enum Servizio {
+    Nessuno,
+    /// Non riceve le richieste DHCP: libslirp ha un suo server, limitato.
+    Nat,
+    /// Riceve tutte le richieste DHCP, anche quelle mandate al router.
+    Dhcp,
+}
+
 struct Porta {
     coda: SyncSender<Fotogramma>,
+    servizio: Servizio,
     /// None: il computer, la rete vera, il NAT (lì gli indirizzi si imparano).
     scheda: Option<Scheda>,
     /// Il computer e la rete vera: il loro traffico lo vede solo «Permetti tutto».
@@ -156,7 +164,17 @@ pub struct Porte {
 
 impl Porte {
     pub fn aggiungi_esterna(&mut self, id: u64, coda: SyncSender<Fotogramma>) {
-        self.porte.insert(id, Porta { coda, scheda: None, esterna: true });
+        self.porte.insert(id, Porta { coda, servizio: Servizio::Nessuno, scheda: None, esterna: true });
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub fn aggiungi_nat(&mut self, id: u64, coda: SyncSender<Fotogramma>) {
+        self.aggiungi_servizio(id, coda, Servizio::Nat);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn aggiungi_servizio(&mut self, id: u64, coda: SyncSender<Fotogramma>, servizio: Servizio) {
+        self.porte.insert(id, Porta { coda, servizio, scheda: None, esterna: false });
     }
 
     /// Consegna un fotogramma arrivato dalla porta `da`.
@@ -180,7 +198,14 @@ impl Porte {
         let a_tutti = destinazione[0] & 1 != 0;
         let imparata = self.mac.get(&destinazione).filter(|(p, visto)| adesso.duration_since(*visto) < MEMORIA_MAC && self.porte.contains_key(p)).map(|(p, _)| *p);
         let nota = imparata.is_some() || self.porte.values().any(|p| p.scheda.is_some_and(|s| s.mac == destinazione));
+        let dhcp = crate::rete_host::per_il_dhcp(f);
         for (id, p) in self.porte.iter().filter(|(id, _)| **id != da) {
+            if p.servizio != Servizio::Nessuno && dhcp {
+                if p.servizio == Servizio::Dhcp {
+                    let _ = p.coda.try_send(f.clone());
+                }
+                continue;
+            }
             let consegna = a_tutti
                 || match p.scheda {
                     Some(s) => {
@@ -239,8 +264,12 @@ mod processo {
     use std::collections::HashSet;
     use std::io::Write;
     use std::os::unix::net::{UnixListener, UnixStream};
-    use std::process::{Child, Command, Stdio};
+    use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// Messaggio «rileggi la configurazione» e inizio della risposta.
+    const RICARICA: &[u8] = &[1];
+    const RISPOSTA: &[u8] = b"BISARCA\0";
 
     /// Ciò che serve per accettare nuove macchine.
     struct Switch {
@@ -249,6 +278,7 @@ mod processo {
         prossima: AtomicU64,
         /// Schede che hanno già il loro socket.
         schede: Mutex<HashSet<Scheda>>,
+        ricarica: Option<Ricarica>,
     }
 
     impl Switch {
@@ -288,7 +318,7 @@ mod processo {
         let mut scrittura = s;
         let (invia, ricevi) = sync_channel::<Fotogramma>(CODA);
         let risposta = invia.clone();
-        porte.lock().unwrap().porte.insert(id, Porta { coda: invia, scheda, esterna: false });
+        porte.lock().unwrap().porte.insert(id, Porta { coda: invia, servizio: Servizio::Nessuno, scheda, esterna: false });
         std::thread::spawn(move || {
             // più fotogrammi insieme quando ce ne sono: meno chiamate di sistema
             let mut b = Vec::with_capacity(128 * 1024);
@@ -310,6 +340,11 @@ mod processo {
         std::thread::spawn(move || {
             let risposta = scheda.is_none().then_some(risposta);
             while let Ok(f) = leggi_fotogramma(&mut lettura) {
+                if let (Some(r), RICARICA) = (&risposta, &f[..]) {
+                    let errori = switch.ricarica.as_ref().map(|r| r()).unwrap_or_default();
+                    let _ = r.try_send([RISPOSTA, errori.join("\n").as_bytes()].concat().into());
+                    continue;
+                }
                 if let (Some(r), Some(nuova)) = (&risposta, Scheda::da_byte(&f)) {
                     match switch.apri(nuova) {
                         Ok(()) => drop(r.try_send(f)),
@@ -324,26 +359,80 @@ mod processo {
         Ok(())
     }
 
-    /// Il NAT: un QEMU senza macchina, solo con la sua rete «user» collegata allo switch.
-    fn avvia_nat(sock: &Path) -> Result<Child, String> {
-        use std::os::unix::process::CommandExt;
-        let percorso = sock.to_string_lossy().replace(',', ",,");
-        let mut c = Command::new(crate::motore::programma("qemu-system-x86_64"));
-        c.args(["-M", "none", "-nodefaults", "-no-user-config", "-display", "none", "-monitor", "none", "-serial", "none"])
-            .args(["-netdev", &format!("user,id=nat,{INDIRIZZI_NAT}")])
-            .args(["-netdev", "hubport,id=a,hubid=0,netdev=nat"])
-            .args(["-netdev", &format!("stream,id=switch,server=off,addr.type=unix,addr.path={percorso}")])
-            .args(["-netdev", "hubport,id=b,hubid=0,netdev=switch"])
-            .stdin(Stdio::null());
-        // se lo switch viene terminato di forza il NAT non resta acceso da solo
-        #[cfg(target_os = "linux")]
-        unsafe {
-            c.pre_exec(|| {
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-                Ok(())
-            });
-        }
-        c.spawn().map_err(|e| format!("NAT: {e}"))
+    /// Dopo una modifica nello strumento Rete: rilegge la configurazione e
+    /// restituisce i problemi.
+    type Ricarica = Box<dyn Fn() -> Vec<String> + Send + Sync>;
+
+    /// Il server DHCP su una porta dello switch; si può cambiare o togliere.
+    #[cfg(target_os = "linux")]
+    type ServerDhcp = Arc<Mutex<Option<crate::rete_host::Dhcp>>>;
+
+    #[cfg(target_os = "linux")]
+    fn avvia_dhcp(porte: &Arc<Mutex<Porte>>, id: u64, dhcp: Option<crate::rete_host::Dhcp>) -> ServerDhcp {
+        let dhcp = Arc::new(Mutex::new(dhcp));
+        let (invia, ricevi) = sync_channel::<Fotogramma>(CODA);
+        porte.lock().unwrap().aggiungi_servizio(id, invia, Servizio::Dhcp);
+        let (porte, d) = (porte.clone(), dhcp.clone());
+        std::thread::spawn(move || {
+            for f in ricevi {
+                let r = d.lock().unwrap().as_mut().and_then(|d| d.rispondi(&f));
+                if let Some(r) = r {
+                    porte.lock().unwrap().inoltra(id, &r.into(), Instant::now());
+                }
+            }
+        });
+        dhcp
+    }
+
+    /// Rete con NAT: porta `id` = NAT, `id + 1` = DHCP.
+    #[cfg(target_os = "linux")]
+    fn avvia_nat(nome: &str, porte: &Arc<Mutex<Porte>>, id: u64) -> Result<Ricarica, String> {
+        use crate::{config::Globale, reti::ReteNat, rete_host::Dhcp};
+        let leggi = |nome: &str| Globale::carica().rete_nat(nome).cloned();
+        let rete = leggi(nome).unwrap_or_else(|| ReteNat { nome: nome.into(), ..Default::default() });
+        let dhcp = avvia_dhcp(porte, id + 1, rete.dhcp4().map(|c| Dhcp::nuovo(c, false)));
+        let (invia, ricevi) = sync_channel(CODA);
+        porte.lock().unwrap().aggiungi_servizio(id, invia, Servizio::Nat);
+        let (nat, errori) = crate::nat::avvia(&rete, porte, id, ricevi)?;
+        errori.iter().for_each(|e| eprintln!("inoltro delle porte {e}"));
+        let attuale = Mutex::new(rete);
+        let nome = nome.to_string();
+        Ok(Box::new(move || {
+            // tolta o rinominata: chi la sta usando continua con quella di prima
+            let Some(nuova) = leggi(&nome) else { return Vec::new() };
+            let mut attuale = attuale.lock().unwrap();
+            if nuova.dhcp4() != attuale.dhcp4() {
+                *dhcp.lock().unwrap() = nuova.dhcp4().map(|c| Dhcp::nuovo(c, false));
+            }
+            let errori = nat.configura(&nuova);
+            *attuale = nuova;
+            errori
+        }))
+    }
+
+    /// Rete solo host: porta `id` = computer, `id + 1` = DHCP.
+    #[cfg(target_os = "linux")]
+    fn avvia_solo_host(nome: &str, porte: &Arc<Mutex<Porte>>, id: u64, coda: impl Fn(u64) -> std::sync::mpsc::Receiver<Fotogramma>) -> Result<Ricarica, String> {
+        use crate::{config::Globale, rete_host::Dhcp};
+        let attuale = crate::rete_host::solo_host(nome, porte, id, coda)?;
+        let dhcp = avvia_dhcp(porte, id + 1, attuale.dhcp4().map(|c| Dhcp::nuovo(c, true)));
+        let (attuale, nome) = (Mutex::new(attuale), nome.to_string());
+        Ok(Box::new(move || {
+            let Some(mut nuova) = Globale::carica().rete_solo_host(&nome).cloned() else { return Vec::new() };
+            let mut attuale = attuale.lock().unwrap();
+            if nuova.automatica {
+                let x: Vec<u8> = attuale.ip.split('.').filter_map(|x| x.parse().ok()).collect();
+                nuova.imposta(x.get(2).copied().unwrap_or(56));
+            }
+            if nuova.automatica != attuale.automatica || nuova.prefisso4() != attuale.prefisso4() || nuova.prefisso6() != attuale.prefisso6() {
+                return vec!["i nuovi indirizzi valgono da quando si spengono le macchine che la stanno usando".into()];
+            }
+            if nuova.dhcp4() != attuale.dhcp4() {
+                *dhcp.lock().unwrap() = nuova.dhcp4().map(|c| Dhcp::nuovo(c, true));
+            }
+            *attuale = nuova;
+            Vec::new()
+        }))
     }
 
     /// Fa funzionare la rete finché c'è almeno una macchina. Bloccante.
@@ -363,13 +452,19 @@ mod processo {
             porte.lock().unwrap().aggiungi_esterna(id, invia);
             ricevi
         };
-        #[cfg(target_os = "linux")]
-        match tipo {
-            Tipo::Bridge => crate::rete_host::bridge(nome, &porte, FISSE, coda)?,
-            Tipo::SoloHost => crate::rete_host::solo_host(nome, &porte, FISSE, coda)?,
-            _ => {}
-        }
-        let switch = Arc::new(Switch { porte: porte.clone(), sock: sock.to_path_buf(), prossima: AtomicU64::new(0), schede: Default::default() });
+        let ricarica: Option<Ricarica> = match tipo {
+            #[cfg(target_os = "linux")]
+            Tipo::Bridge => {
+                crate::rete_host::bridge(nome, &porte, FISSE, coda)?;
+                None
+            }
+            #[cfg(target_os = "linux")]
+            Tipo::SoloHost => Some(avvia_solo_host(nome, &porte, FISSE, coda)?),
+            #[cfg(target_os = "linux")]
+            Tipo::Nat => Some(avvia_nat(nome, &porte, FISSE)?),
+            _ => None,
+        };
+        let switch = Arc::new(Switch { porte: porte.clone(), sock: sock.to_path_buf(), prossima: AtomicU64::new(0), schede: Default::default(), ricarica });
         // le macchine rimaste accese dopo uno switch terminato di forza si ricollegano
         for (_, scheda) in switch.rimasti() {
             switch.apri(scheda).map_err(errore)?;
@@ -377,7 +472,6 @@ mod processo {
         // il socket nasce quando la rete è pronta: chi aspetta si collega solo allora
         let ascolto = UnixListener::bind(sock).map_err(errore)?;
         ascolto.set_nonblocking(true).map_err(errore)?;
-        let mut nat = if tipo == Tipo::Nat { Some(avvia_nat(sock)?) } else { None };
         let mut ultima = Instant::now();
         let esito = loop {
             match ascolto.accept() {
@@ -392,15 +486,8 @@ mod processo {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
                 Err(e) => break Err(errore(e)),
             }
-            if let Some(n) = nat.as_mut() {
-                if let Ok(Some(stato)) = n.try_wait() {
-                    eprintln!("il NAT si è fermato ({stato}): lo riavvio");
-                    std::thread::sleep(Duration::from_secs(1));
-                    nat = Some(avvia_nat(sock)?);
-                }
-            }
             let macchine = porte.lock().unwrap().porte.keys().filter(|id| **id < FISSE).count();
-            if macchine > nat.is_some() as usize {
+            if macchine > 0 {
                 ultima = Instant::now();
             } else if ultima.elapsed() > attesa_vuota {
                 break Ok(());
@@ -411,11 +498,32 @@ mod processo {
         for (file, _) in switch.rimasti() {
             let _ = std::fs::remove_file(file);
         }
-        if let Some(mut n) = nat {
-            let _ = n.kill();
-            let _ = n.wait();
-        }
         esito
+    }
+
+    /// Manda un messaggio allo switch e aspetta la risposta che comincia con `attesa`.
+    fn chiedi(tipo: Tipo, nome: &str, messaggio: &[u8], attesa: &[u8]) -> io::Result<Fotogramma> {
+        let mut s = UnixStream::connect(socket(&cartella(), tipo, nome))?;
+        s.set_read_timeout(Some(Duration::from_millis(200)))?;
+        s.write_all(&[&(messaggio.len() as u32).to_be_bytes()[..], messaggio].concat())?;
+        // prima della risposta possono arrivare fotogrammi della rete
+        let inizio = Instant::now();
+        while inizio.elapsed() < Duration::from_secs(3) {
+            match leggi_fotogramma(&mut s) {
+                Ok(f) if f.starts_with(attesa) => return Ok(f),
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::Error::other("nessuna risposta"))
+    }
+
+    /// La configurazione di una rete è cambiata: se è in funzione la applica
+    /// subito e restituisce i problemi (vuoto = tutto bene).
+    pub fn ricarica(tipo: Tipo, nome: &str) -> Vec<String> {
+        let Ok(r) = chiedi(tipo, nome, RICARICA, RISPOSTA) else { return Vec::new() };
+        String::from_utf8_lossy(&r[RISPOSTA.len()..]).lines().map(str::to_string).collect()
     }
 
     /// Si assicura che la rete funzioni e che aspetti questa scheda;
@@ -423,23 +531,7 @@ mod processo {
     pub fn assicura(tipo: Tipo, nome: &str, scheda: Option<Scheda>) -> Result<(), String> {
         avvia(tipo, nome)?;
         let Some(scheda) = scheda else { return Ok(()) };
-        let chiedi = || -> io::Result<()> {
-            let mut s = UnixStream::connect(socket(&cartella(), tipo, nome))?;
-            s.set_read_timeout(Some(Duration::from_millis(200)))?;
-            s.write_all(&[&7u32.to_be_bytes()[..], &scheda.byte()].concat())?;
-            // prima della risposta possono arrivare fotogrammi della rete
-            let inizio = Instant::now();
-            while inizio.elapsed() < Duration::from_secs(3) {
-                match leggi_fotogramma(&mut s) {
-                    Ok(f) if f[..] == scheda.byte() => return Ok(()),
-                    Ok(_) => {}
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
-                    Err(e) => return Err(e),
-                }
-            }
-            Err(io::Error::other("nessuna risposta"))
-        };
-        chiedi().map_err(|e| {
+        chiedi(tipo, nome, &scheda.byte(), &scheda.byte()).map(drop).map_err(|e| {
             format!("la rete «{nome}» è ancora quella di una versione precedente di Bisarca o non risponde ({e}). Spegni le macchine che la usano, aspetta mezzo minuto e riprova.")
         })
     }
@@ -491,11 +583,16 @@ mod processo {
 }
 
 #[cfg(unix)]
-pub use processo::assicura;
+pub use processo::{assicura, ricarica};
 
 #[cfg(not(unix))]
 pub fn assicura(_tipo: Tipo, _nome: &str, _scheda: Option<Scheda>) -> Result<(), String> {
     Err("Le reti condivise su Windows arriveranno con la tappa 3.".into())
+}
+
+#[cfg(not(unix))]
+pub fn ricarica(_tipo: Tipo, _nome: &str) -> Vec<String> {
+    Vec::new()
 }
 
 /// `bisarca --rete <nat|interna|bridge|solohost> <nome>`.
@@ -524,7 +621,7 @@ mod test {
         let r: Vec<_> = (1..=3u64)
             .map(|i| {
                 let (t, r) = sync_channel(2);
-                p.porte.insert(i, Porta { coda: t, scheda: None, esterna: false });
+                p.porte.insert(i, Porta { coda: t, servizio: Servizio::Nessuno, scheda: None, esterna: false });
                 r
             })
             .collect();
@@ -567,7 +664,7 @@ mod test {
                 if i == 9 {
                     p.aggiungi_esterna(9, t);
                 } else {
-                    p.porte.insert(i, Porta { coda: t, scheda: Some(Scheda { mac: [2, 0, 0, 0, 0, i as u8], promiscua }), esterna: false });
+                    p.porte.insert(i, Porta { coda: t, servizio: Servizio::Nessuno, scheda: Some(Scheda { mac: [2, 0, 0, 0, 0, i as u8], promiscua }), esterna: false });
                 }
                 r
             })

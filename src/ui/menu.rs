@@ -255,8 +255,8 @@ fn menu_strumento(strumento: &str) -> (String, gio::Menu) {
             "Supporto"
         }
         "rete" => {
-            sezione(&m, &[("Crea...", "win.non-disponibile::Crea rete")]);
-            sezione(&m, &[("Rimuovi...", "win.non-disponibile::Rimuovi rete"), ("Proprietà", "win.non-disponibile::Proprietà rete")]);
+            sezione(&m, &[("Crea...", "win.rete-crea")]);
+            sezione(&m, &[("Rimuovi...", "win.rete-rimuovi"), ("Proprietà", "win.rete-proprieta")]);
             "Rete"
         }
         "cloud" => {
@@ -285,6 +285,7 @@ pub fn barra(strumento: &str, sel: &Selezione) -> gio::Menu {
             Selezione::Gruppo => barra.append_submenu(Some(&tr("_Gruppo")), &gruppo(true)),
         },
         altro => {
+            barra.append_submenu(Some(&tr("_Macchina")), &macchina_ridotto());
             let (titolo, m) = menu_strumento(altro);
             barra.append_submenu(Some(&tr(&titolo)), &m);
         }

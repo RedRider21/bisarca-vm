@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::reti::{ReteNat, ReteSoloHost};
 use crate::vm::{TipoDispositivo, Vm};
 
 pub const FILE_GLOBALE: &str = "Bisarca.json";
@@ -57,6 +58,9 @@ pub struct Globale {
     pub gruppi: Vec<crate::gruppi::GruppoSalvato>,
     /// File → Preferenze.
     pub preferenze: Preferenze,
+    /// Strumento Rete.
+    pub reti_nat: Vec<ReteNat>,
+    pub reti_solo_host: Vec<ReteSoloHost>,
 }
 
 /// Preferenze globali (File → Preferenze), le stesse di VirtualBox 7.2.
@@ -129,6 +133,8 @@ impl Default for Globale {
             dettagli_chiusi: Vec::new(),
             gruppi: Vec::new(),
             preferenze: Preferenze::default(),
+            reti_nat: vec![ReteNat::default()],
+            reti_solo_host: vec![ReteSoloHost::default()],
         }
     }
 }
@@ -179,6 +185,16 @@ impl Globale {
             }
         }
         out
+    }
+
+    pub fn rete_nat(&self, nome: &str) -> Option<&ReteNat> {
+        self.reti_nat.iter().find(|r| r.nome == nome)
+    }
+
+    /// Conta l'interfaccia: «vboxnet0» di una macchina di VirtualBox è «bisarca0».
+    pub fn rete_solo_host(&self, nome: &str) -> Option<&ReteSoloHost> {
+        let i = crate::rete_host::interfaccia_solo_host(nome);
+        self.reti_solo_host.iter().find(|r| crate::rete_host::interfaccia_solo_host(&r.nome) == i)
     }
 
     pub fn supporto(&self, percorso: &str) -> Option<&Supporto> {

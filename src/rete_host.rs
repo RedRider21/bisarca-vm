@@ -10,10 +10,13 @@
 //! esce quello del computer, al ritorno si riconosce la macchina dall'IP (IPv4,
 //! ARP, IPv6), come fa VirtualBox.
 //!
-//! Solo host: interfaccia `bisarcaN` con indirizzo 192.168.x.1 sul computer e
-//! server DHCP (.100, macchine da .101 a .254) come VirtualBox.
+//! Solo host: interfaccia `bisarcaN` con indirizzo 192.168.x.1 sul computer (o
+//! quello scelto nello strumento Rete) e server DHCP. Il server DHCP serve anche
+//! le reti con NAT.
 
-use std::collections::HashMap;
+use crate::reti::Dhcp4;
+use std::collections::{HashMap, HashSet};
+use std::net::Ipv4Addr;
 
 pub type Mac = [u8; 6];
 const IPV4: [u8; 2] = [8, 0];
@@ -221,42 +224,115 @@ impl Traduzione {
 
 // ----------------------------------------------------------------- DHCP
 
-/// Server DHCP della rete solo host.
+/// È una richiesta a un server DHCP?
+pub fn per_il_dhcp(f: &[u8]) -> bool {
+    udp(f).is_some_and(|u| be16(f, u + 2) == 67)
+}
+
+/// Toglie da un annuncio del router la rotta predefinita IPv6 («Pubblica la
+/// rotta predefinita IPv6» non spuntata): le macchine hanno gli indirizzi e si
+/// vedono fra loro, ma non escono in IPv6.
+pub fn togli_rotta6(f: &mut [u8]) {
+    if f.len() >= 70 && f[12..14] == IPV6 && f[20] == 58 && f[54] == 134 {
+        metti16(f, 60, 0); // durata del router
+        metti16(f, 56, 0);
+        let s = somma_trasporto(&f[14..], 40, 58);
+        metti16(f, 56, s);
+    }
+}
+
+/// Richiesta ARP o «neighbor solicitation» di una macchina, per le prove.
+#[cfg(test)]
+pub fn cerca_router(mac: Mac, da: std::net::IpAddr, router: std::net::IpAddr) -> Vec<u8> {
+    use std::net::IpAddr::{V4, V6};
+    let mut f = [&[255; 6][..], &mac].concat();
+    match (da, router) {
+        (V4(da), V4(r)) => f.extend([&ARP[..], &[0, 1, 8, 0, 6, 4, 0, 1], &mac, &da.octets(), &[0; 6], &r.octets()].concat()),
+        (V6(da), V6(r)) => {
+            f.extend([&IPV6[..], &[0x60, 0, 0, 0, 0, 32, 58, 255], &da.octets(), &r.octets(), &[135, 0, 0, 0, 0, 0, 0, 0], &r.octets(), &[1, 1], &mac].concat());
+            let s = somma_trasporto(&f[14..], 40, 58);
+            metti16(&mut f, 56, s);
+        }
+        _ => unreachable!(),
+    }
+    f
+}
+
+/// Un pacchetto UDP mandato da una macchina, per le prove.
+#[cfg(test)]
+pub fn fotogramma_udp(mac: Mac, da: std::net::IpAddr, porta: u16, a: std::net::IpAddr, porta_a: u16, dati: &[u8]) -> Vec<u8> {
+    use std::net::IpAddr::{V4, V6};
+    let lungo = 8 + dati.len() as u16;
+    let mut f = [&[0x52, 0x55, 0, 0, 0, 1][..], &mac].concat();
+    let ip = match (da, a) {
+        (V4(da), V4(a)) => {
+            f.extend(IPV4);
+            f.extend([0x45, 0]);
+            f.extend((20 + lungo).to_be_bytes());
+            f.extend([0, 1, 0, 0, 64, 17, 0, 0]);
+            f.extend(da.octets());
+            f.extend(a.octets());
+            let s = chiudi_somma(somma(&f[14..34], 0));
+            metti16(&mut f, 24, s);
+            20
+        }
+        (V6(da), V6(a)) => {
+            f.extend(IPV6);
+            f.extend([0x60, 0, 0, 0]);
+            f.extend(lungo.to_be_bytes());
+            f.extend([17, 64]);
+            f.extend(da.octets());
+            f.extend(a.octets());
+            40
+        }
+        _ => unreachable!(),
+    };
+    [porta, porta_a, lungo, 0].iter().for_each(|x| f.extend(x.to_be_bytes()));
+    f.extend(dati);
+    let s = somma_trasporto(&f[14..], ip, 17);
+    metti16(&mut f, 14 + ip + 6, s);
+    f
+}
+
+/// Server DHCP di una rete solo host o con NAT.
 pub struct Dhcp {
-    rete: [u8; 3],
+    conf: Dhcp4,
     mac: Mac,
-    assegnati: HashMap<Mac, u8>,
+    /// Risponde alle richieste ARP per il suo indirizzo (nel NAT lo fa il router).
+    arp: bool,
+    assegnati: HashMap<Mac, u32>,
+    occupati: HashSet<u32>,
 }
 
 impl Dhcp {
-    const PRIMO: u8 = 101;
-    const ULTIMO: u8 = 254;
-
-    pub fn nuovo(rete: u8) -> Self {
-        Dhcp { rete: [192, 168, rete], mac: [0x02, 0x42, 0x49, 0x53, 0x41, rete], assegnati: HashMap::new() }
-    }
-
-    fn ip(&self, n: u8) -> [u8; 4] {
-        [self.rete[0], self.rete[1], self.rete[2], n]
+    pub fn nuovo(conf: Dhcp4, arp: bool) -> Self {
+        let i = conf.server.octets();
+        Dhcp { conf, arp, mac: [0x02, 0x42, i[0], i[1], i[2], i[3]], assegnati: HashMap::new(), occupati: HashSet::new() }
     }
 
     /// La stessa macchina riceve di solito lo stesso indirizzo anche la volta
-    /// dopo: si parte da un numero ricavato dal suo MAC.
-    fn assegna(&mut self, mac: Mac) -> Option<u8> {
+    /// dopo: quello che chiede se è libero, altrimenti si parte da un numero
+    /// ricavato dal suo MAC.
+    fn assegna(&mut self, mac: Mac, chiesto: Option<[u8; 4]>) -> Option<[u8; 4]> {
         if let Some(n) = self.assegnati.get(&mac) {
-            return Some(*n);
+            return Some(n.to_be_bytes());
         }
-        let quanti = (Self::ULTIMO - Self::PRIMO) as u32 + 1;
-        let inizio = mac.iter().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(*b as u32)) % quanti;
-        let n = (0..quanti).map(|i| Self::PRIMO + ((inizio + i) % quanti) as u8).find(|n| !self.assegnati.values().any(|x| x == n))?;
+        let (da, a) = (u32::from(self.conf.da), u32::from(self.conf.a));
+        let quanti = a.checked_sub(da)? as u64 + 1;
+        let inizio = mac.iter().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(*b as u32)) as u64 % quanti;
+        let riservati = [Some(self.conf.server), self.conf.router, self.conf.dns].map(|x| x.map(u32::from));
+        let libero = |n: &u32| !self.occupati.contains(n) && !riservati.contains(&Some(*n));
+        let chiesto = chiesto.map(u32::from_be_bytes).filter(|n| (da..=a).contains(n));
+        let n = chiesto.into_iter().chain((0..quanti).map(|i| da + ((inizio + i) % quanti) as u32)).find(libero)?;
         self.assegnati.insert(mac, n);
-        Some(n)
+        self.occupati.insert(n);
+        Some(n.to_be_bytes())
     }
 
     /// Risposta a un fotogramma arrivato da una macchina, se lo riguarda.
     pub fn rispondi(&mut self, f: &[u8]) -> Option<Vec<u8>> {
-        let io = self.ip(100);
-        if f.len() >= 42 && f[12..14] == ARP && f[21] == 1 && f[38..42] == io {
+        let io = self.conf.server.octets();
+        if self.arp && f.len() >= 42 && f[12..14] == ARP && f[21] == 1 && f[38..42] == io {
             let mut r = [&f[6..12], &self.mac, &f[12..20], &[0, 2], &self.mac, &io, &f[22..32]].concat();
             r.resize(60, 0);
             return Some(r);
@@ -277,7 +353,7 @@ impl Dhcp {
             let v = o.get(2..2 + o[1] as usize)?;
             match (o[0], v.len()) {
                 (53, 1) => tipo = v[0],
-                (50, 4) => chiesto = Some(v),
+                (50, 4) => chiesto = Some(<[u8; 4]>::try_from(v).unwrap()),
                 (54, 4) => server = Some(v),
                 _ => {}
             }
@@ -289,17 +365,17 @@ impl Dhcp {
         let attuale = &b[12..16];
         let (risposta, ip) = match tipo {
             1 => {
-                let n = self.assegna(cliente)?;
-                (2, self.ip(n))
+                (2, self.assegna(cliente, chiesto)?)
             }
             3 => {
-                let n = self.assegna(cliente)?;
-                let ip = self.ip(n);
-                let vuole = chiesto.unwrap_or(attuale);
+                let vuole = chiesto.unwrap_or(attuale.try_into().unwrap());
+                let ip = self.assegna(cliente, Some(vuole))?;
                 if vuole == ip { (5, ip) } else { (6, [0; 4]) }
             }
             7 => {
-                self.assegnati.remove(&cliente);
+                if let Some(n) = self.assegnati.remove(&cliente) {
+                    self.occupati.remove(&n);
+                }
                 return None;
             }
             8 => (5, [0; 4]), // vuole solo le informazioni
@@ -321,7 +397,10 @@ impl Dhcp {
             if tipo != 8 {
                 d.extend([51, 4, 0, 1, 0x51, 0x80]); // un giorno
             }
-            d.extend([1, 4, 255, 255, 255, 0]);
+            let voce = |codice: u8, ip: Option<Ipv4Addr>| ip.map(|x| [&[codice, 4][..], &x.octets()].concat()).unwrap_or_default();
+            d.extend(voce(1, Some(self.conf.maschera)));
+            d.extend(voce(3, self.conf.router));
+            d.extend(voce(6, self.conf.dns));
         }
         d.push(255);
         d.resize(d.len().max(300), 0);
@@ -346,9 +425,24 @@ impl Dhcp {
 
 // ------------------------------------------------- Programma con permessi
 
-/// Versione di `bisarca-rete` richiesta (`--versione`).
-#[cfg(target_os = "linux")]
-const VERSIONE: &str = "1";
+/// Versioni di `bisarca-rete` (`--versione`): la 1 basta per il bridge e per il
+/// solo host automatico, la 2 accetta gli indirizzi scelti a mano. Chi ha già la 1
+/// ridà la password solo se gli serve la 2.
+pub const VERSIONE_BASE: u32 = 1;
+pub const VERSIONE_INDIRIZZI: u32 = 2;
+
+/// Versione che serve a queste schede; None se nessuna ha bisogno del permesso.
+pub fn versione_richiesta(schede: &[crate::vm::SchedaRete]) -> Option<u32> {
+    let g = crate::config::Globale::carica();
+    schede
+        .iter()
+        .filter(|s| s.abilitata && s.connessione.con_permesso())
+        .map(|s| {
+            let a_mano = s.connessione == crate::vm::Connessione::SoloHost && g.rete_solo_host(&s.nome).is_some_and(|r| !r.automatica);
+            if a_mano { VERSIONE_INDIRIZZI } else { VERSIONE_BASE }
+        })
+        .max()
+}
 #[cfg(target_os = "linux")]
 const INSTALLATO: &str = "/usr/local/lib/bisarca/bisarca-rete";
 
@@ -360,7 +454,7 @@ fn programma() -> String {
 
 /// Bridge e solo host non si possono usare finché non si concede il permesso.
 #[cfg(target_os = "linux")]
-pub fn permesso_mancante() -> bool {
+pub fn permesso_mancante(versione_minima: u32) -> bool {
     use std::os::unix::fs::MetadataExt;
     if std::env::var_os("BISARCA_RETE").is_some() {
         return false;
@@ -368,11 +462,11 @@ pub fn permesso_mancante() -> bool {
     let uid = std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0).to_string();
     let utente = std::fs::read_to_string("/etc/bisarca/rete-utenti").is_ok_and(|t| t.lines().any(|r| r.trim() == uid));
     let versione = std::process::Command::new(INSTALLATO).arg("--versione").output();
-    !(utente && versione.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == VERSIONE))
+    !(utente && versione.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim().parse().is_ok_and(|v: u32| v >= versione_minima)))
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn permesso_mancante() -> bool {
+pub fn permesso_mancante(_versione_minima: u32) -> bool {
     false
 }
 
@@ -398,7 +492,7 @@ grep -qx "$PKEXEC_UID" /etc/bisarca/rete-utenti || echo "$PKEXEC_UID" >> /etc/bi
         let e = String::from_utf8_lossy(&esito.stderr).trim().to_string();
         return Err(if e.is_empty() { "operazione annullata".into() } else { e });
     }
-    if permesso_mancante() {
+    if permesso_mancante(VERSIONE_INDIRIZZI) {
         return Err("il programma di rete è installato ma non risponde".into());
     }
     Ok(())
@@ -425,6 +519,7 @@ pub use linux::{bridge, solo_host};
 mod linux {
     use super::*;
     use crate::rete::{Fotogramma, Porte};
+    use crate::reti::ReteSoloHost;
     use std::fs::File;
     use std::io::{self, Error, Read, Write};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -501,38 +596,40 @@ mod linux {
         v
     }
 
-    /// Collega la rete solo host: porta `id` = computer, `id + 1` = DHCP.
-    pub fn solo_host(nome: &str, porte: &Arc<Mutex<Porte>>, id: u64, coda: impl Fn(u64) -> Receiver<Fotogramma>) -> Result<(), String> {
+    /// Collega la rete solo host: la porta `id` è il computer. Restituisce la
+    /// configurazione con gli indirizzi davvero usati.
+    pub fn solo_host(nome: &str, porte: &Arc<Mutex<Porte>>, id: u64, coda: impl Fn(u64) -> Receiver<Fotogramma>) -> Result<ReteSoloHost, String> {
         let interfaccia = interfaccia_solo_host(nome);
         let numero = interfaccia["bisarca".len()..].parse().unwrap_or(0);
-        let rete = rete_libera(numero);
-        let [mut tap] = chiedi(&["solohost", &interfaccia, &rete.to_string()])?;
+        let mut rete = crate::config::Globale::carica().rete_solo_host(nome).cloned().unwrap_or_else(|| ReteSoloHost::nuova(numero));
+        let [mut tap] = if rete.automatica {
+            let x = rete_libera(numero);
+            rete.imposta(x);
+            chiedi(&["solohost", &interfaccia, &x.to_string()])?
+        } else {
+            rete.controlla()?;
+            let (quattro, sei) = (rete.prefisso4(), rete.prefisso6());
+            let mut a = vec!["solohost", &interfaccia, &quattro];
+            if !sei.is_empty() {
+                a.push(&sei);
+            }
+            chiedi(&a)?
+        };
         let mut scrittura = tap.try_clone().map_err(|e| e.to_string())?;
         let ricevi = coda(id);
         std::thread::spawn(move || ricevi.iter().for_each(|f| drop(scrittura.write_all(&f))));
-        {
-            let porte = porte.clone();
-            std::thread::spawn(move || {
-                let mut b = vec![0; 65536];
-                loop {
-                    match tap.read(&mut b) {
-                        Ok(n) => porte.lock().unwrap().inoltra(id, &b[..n].into(), Instant::now()),
-                        Err(e) if riprova(&e) => {}
-                        Err(e) => return eprintln!("{interfaccia}: {e}"),
-                    }
-                }
-            });
-        }
-        let (ricevi, porte) = (coda(id + 1), porte.clone());
+        let porte = porte.clone();
         std::thread::spawn(move || {
-            let mut dhcp = Dhcp::nuovo(rete);
-            for f in ricevi {
-                if let Some(r) = dhcp.rispondi(&f) {
-                    porte.lock().unwrap().inoltra(id + 1, &r.into(), Instant::now());
+            let mut b = vec![0; 65536];
+            loop {
+                match tap.read(&mut b) {
+                    Ok(n) => porte.lock().unwrap().inoltra(id, &b[..n].into(), Instant::now()),
+                    Err(e) if riprova(&e) => {}
+                    Err(e) => return eprintln!("{interfaccia}: {e}"),
                 }
             }
         });
-        Ok(())
+        Ok(rete)
     }
 
     fn mac_di(interfaccia: &str) -> Option<Mac> {
@@ -684,12 +781,13 @@ mod test {
         assert_eq!(f[80..86], HOST);
         assert_eq!(somma_trasporto(&f[14..], 40, 58), 0);
         // pacchetti troncati: nessun errore
-        let mut d = Dhcp::nuovo(56);
+        let mut d = Dhcp::nuovo(crate::reti::ReteSoloHost::nuova(0).dhcp4().unwrap(), true);
         for mut p in [n, ipv4([0; 4], [255; 4], 17, &[0, 68, 0, 67, 0, 50, 0, 0, 1, 1, 6, 0]), ipv4([1; 4], [2; 4], 6, &[0x50; 40])] {
             for i in 14..p.len() {
                 t.verso_rete(&p[..i]);
                 t.dalla_rete(&mut p[..i]);
                 d.rispondi(&p[..i]);
+                togli_rotta6(&mut p[..i]);
                 for gso in [0, 1, 4] {
                     normalizza(&[1, gso, 0, 0, 1, 0, 34, 0, 16, 0], &p[..i]);
                 }
@@ -697,19 +795,51 @@ mod test {
         }
     }
 
+    fn richiesta(mac: Mac, opzioni: &[u8]) -> Vec<u8> {
+        let mut b = vec![1, 1, 6, 0, 1, 2, 3, 4, 0, 0, 0, 0];
+        b.resize(28, 0);
+        b.extend(mac);
+        b.resize(236, 0);
+        b.extend([99, 130, 83, 99]);
+        b.extend(opzioni);
+        b.push(255);
+        ipv4([0; 4], [255; 4], 17, &[&[0, 68, 0, 67][..], &((8 + b.len()) as u16).to_be_bytes(), &[0, 0], &b].concat())
+    }
+
+    /// Più delle 16 macchine del DHCP di libslirp, tutte con indirizzi diversi.
+    #[test]
+    fn dhcp_di_una_rete_con_nat() {
+        let rete = crate::reti::ReteNat { ipv4: "10.7.0.0/23".into(), ..Default::default() };
+        let mut d = Dhcp::nuovo(rete.dhcp4().unwrap(), false);
+        let mut visti = std::collections::HashSet::new();
+        for i in 0..507u16 {
+            let mac = [2, 0, 0, 0, (i >> 8) as u8, i as u8];
+            let o = d.rispondi(&richiesta(mac, &[53, 1, 1])).unwrap();
+            assert!(visti.insert(o[58..62].to_vec()));
+            assert!(o.windows(6).any(|x| x == [3, 4, 10, 7, 0, 1]) && o.windows(6).any(|x| x == [6, 4, 10, 7, 0, 3]) && o.windows(6).any(|x| x == [1, 4, 255, 255, 254, 0]));
+        }
+        assert!(d.rispondi(&richiesta([4; 6], &[53, 1, 1])).is_none(), "finiti: da .0.4 a .1.254");
+        // chi torna con il suo indirizzo lo riottiene anche dopo un riavvio della rete
+        let mut d = Dhcp::nuovo(rete.dhcp4().unwrap(), false);
+        let c = d.rispondi(&richiesta([4; 6], &[53, 1, 3, 50, 4, 10, 7, 1, 77])).unwrap();
+        assert_eq!((c[42 + 242], &c[58..62]), (5, &[10, 7, 1, 77][..]));
+        assert!(per_il_dhcp(&richiesta(VM, &[])));
+    }
+
+    #[test]
+    fn annuncio_senza_rotta() {
+        let mut f = [&VM[..], &ROUTER, &IPV6, &[0x60, 0, 0, 0, 0, 16, 58, 255], &[0xfe; 16], &[0xff; 16], &[134, 0, 0, 0, 64, 0, 7, 8], &[0; 8]].concat();
+        let s = somma_trasporto(&f[14..], 40, 58);
+        metti16(&mut f, 56, s);
+        togli_rotta6(&mut f);
+        assert_eq!(f[60..62], [0, 0]);
+        assert_eq!(somma_trasporto(&f[14..], 40, 58), 0);
+    }
+
     #[test]
     fn dhcp_solo_host() {
-        let mut d = Dhcp::nuovo(56);
-        let richiesta = |opzioni: &[u8]| {
-            let mut b = vec![1, 1, 6, 0, 1, 2, 3, 4, 0, 0, 0, 0];
-            b.resize(28, 0);
-            b.extend(VM);
-            b.resize(236, 0);
-            b.extend([99, 130, 83, 99]);
-            b.extend(opzioni);
-            b.push(255);
-            ipv4([0; 4], [255; 4], 17, &[&[0, 68, 0, 67][..], &((8 + b.len()) as u16).to_be_bytes(), &[0, 0], &b].concat())
-        };
+        let mut d = Dhcp::nuovo(crate::reti::ReteSoloHost::nuova(0).dhcp4().unwrap(), true);
+        let richiesta = |opzioni: &[u8]| richiesta(VM, opzioni);
         let offerta = d.rispondi(&richiesta(&[53, 1, 1])).unwrap();
         let ip: [u8; 4] = offerta[42 + 16..42 + 20].try_into().unwrap();
         assert_eq!(ip[..3], [192, 168, 56]);

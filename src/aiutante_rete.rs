@@ -10,6 +10,7 @@
 //!
 //! uso: bisarca-rete bridge <interfaccia>
 //!      bisarca-rete solohost <bisarcaN> <terzo numero di 192.168.x.1>
+//!      bisarca-rete solohost <bisarcaN> <IPv4/lunghezza> [IPv6/lunghezza]
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -68,14 +69,80 @@ mod linux {
         unsafe { std::mem::transmute(a) }
     }
 
-    fn solohost(s: i32, nome: &str, rete: u8) -> std::result::Result<Vec<i32>, String> {
+    /// Indirizzo e lunghezza scritti come 192.168.56.1/24. Solo reti private e non
+    /// già usate dal computer: chi usa questo programma non può dirottare altro traffico.
+    fn quattro(testo: &str) -> std::result::Result<([u8; 4], [u8; 4]), String> {
+        let (ip, l) = testo.split_once('/').ok_or("indirizzo non valido")?;
+        let ip: std::net::Ipv4Addr = ip.parse().map_err(|_| "indirizzo non valido")?;
+        let l: u32 = l.parse().ok().filter(|l| (8..=30).contains(l)).ok_or("maschera non valida")?;
+        // il blocco privato deve contenere tutta la rete, non solo l'indirizzo
+        let blocco = match ip.octets() {
+            [10, ..] => 8,
+            [172, b, ..] if (16..32).contains(&b) => 12,
+            [192, 168, ..] => 16,
+            _ => return Err("l'indirizzo non è di una rete privata".into()),
+        };
+        if l < blocco {
+            return Err("la rete è più grande del blocco privato".into());
+        }
+        let m = u32::MAX << (32 - l);
+        let mut lista: *mut libc::ifaddrs = std::ptr::null_mut();
+        let mut usata = None;
+        unsafe {
+            if libc::getifaddrs(&mut lista) == 0 {
+                let mut p = lista;
+                while let Some(i) = p.as_ref() {
+                    if !i.ifa_addr.is_null() && !i.ifa_netmask.is_null() && (*i.ifa_addr).sa_family as i32 == libc::AF_INET {
+                        let v = |a: *mut libc::sockaddr| u32::from_be((*a.cast::<libc::sockaddr_in>()).sin_addr.s_addr);
+                        if (v(i.ifa_addr) ^ u32::from(ip)) & m & v(i.ifa_netmask) == 0 {
+                            usata = Some(std::ffi::CStr::from_ptr(i.ifa_name).to_string_lossy().into_owned());
+                        }
+                    }
+                    p = i.ifa_next;
+                }
+                libc::freeifaddrs(lista);
+            }
+        }
+        match usata {
+            Some(i) => Err(format!("la rete {testo} è già usata dal computer ({i}): scegline un'altra nello strumento Rete")),
+            None => Ok((ip.octets(), m.to_be_bytes())),
+        }
+    }
+
+    fn sei(nome: &str, testo: &str) -> std::result::Result<(), String> {
+        #[repr(C)]
+        struct Richiesta6 {
+            ip: [u8; 16],
+            lunghezza: u32,
+            interfaccia: i32,
+        }
+        let (ip, l) = testo.split_once('/').ok_or("indirizzo IPv6 non valido")?;
+        let ip: std::net::Ipv6Addr = ip.parse().map_err(|_| "indirizzo IPv6 non valido")?;
+        let lunghezza: u32 = l.parse().ok().filter(|l| (8..=126).contains(l)).ok_or("prefisso IPv6 non valido")?;
+        if ip.octets()[0] & 0xfe != 0xfc {
+            return Err("l'indirizzo IPv6 non è privato (fd00::/8)".into());
+        }
+        let nome = std::ffi::CString::new(nome).map_err(|e| e.to_string())?;
+        unsafe {
+            let s = ok(libc::socket(libc::AF_INET6, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0), "IPv6")?;
+            let mut r = Richiesta6 { ip: ip.octets(), lunghezza, interfaccia: libc::if_nametoindex(nome.as_ptr()) as i32 };
+            let e = ok(libc::ioctl(s, libc::SIOCSIFADDR as _, &mut r as *mut Richiesta6), "indirizzo IPv6").map(|_| ());
+            libc::close(s);
+            e
+        }
+    }
+
+    fn solohost(s: i32, nome: &str, (ip, maschera): ([u8; 4], [u8; 4]), ip6: Option<&str>) -> std::result::Result<Vec<i32>, String> {
         let (fd, nome) = tap(nome)?;
-        for (codice, ip) in [(libc::SIOCSIFADDR, [192, 168, rete, 1]), (libc::SIOCSIFNETMASK, [255, 255, 255, 0])] {
+        for (codice, ip) in [(libc::SIOCSIFADDR, ip), (libc::SIOCSIFNETMASK, maschera)] {
             let mut r = richiesta(&nome);
             r.ifr_ifru.ifru_addr = indirizzo(ip);
             controlla(s, codice as _, &mut r, "indirizzo")?;
         }
         accendi(s, &nome, 0)?;
+        if let Some(t) = ip6 {
+            sei(&nome, t)?;
+        }
         Ok(vec![fd])
     }
 
@@ -199,7 +266,7 @@ mod linux {
     pub fn esegui(a: &[String]) -> std::result::Result<(), String> {
         let a: Vec<&str> = a.iter().map(String::as_str).collect();
         if a == ["--versione"] {
-            println!("1");
+            println!("2");
             return Ok(());
         }
         if !autorizzato() {
@@ -208,15 +275,19 @@ mod linux {
         let s = ok(unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0) }, "socket")?;
         let fd = match a[..] {
             ["bridge", i] if nome_valido(i) => bridge(s, i)?,
-            ["solohost", n, r] => {
+            ["solohost", n, r, ref altro @ ..] if altro.len() < 2 => {
                 let numero = n.strip_prefix("bisarca").unwrap_or("");
-                let rete: u8 = r.parse().map_err(|_| "rete non valida")?;
-                if !(1..=2).contains(&numero.len()) || !numero.bytes().all(|b| b.is_ascii_digit()) || !(56..=99).contains(&rete) {
-                    return Err("nome o rete non validi".into());
+                if !(1..=2).contains(&numero.len()) || !numero.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err("nome non valido".into());
                 }
-                solohost(s, n, rete)?
+                let indirizzi = match r.parse::<u8>() {
+                    Ok(x) if (56..=99).contains(&x) => ([192, 168, x, 1], [255, 255, 255, 0]),
+                    Ok(_) => return Err("rete non valida".into()),
+                    Err(_) => quattro(r)?,
+                };
+                solohost(s, n, indirizzi, altro.first().copied())?
             }
-            _ => return Err("uso: bisarca-rete bridge <interfaccia> | solohost <bisarcaN> <56-99>".into()),
+            _ => return Err("uso: bisarca-rete bridge <interfaccia> | solohost <bisarcaN> <56-99 | IPv4/lunghezza> [IPv6/lunghezza]".into()),
         };
         consegna(&fd).map_err(|e| format!("consegna: {e}"))
     }

@@ -845,7 +845,7 @@ mod test {
         // nei menu del gestore di VirtualBox 7.2 nessuna voce usa Maiusc: le
         // scorciatoie con Maiusc sono degli strumenti Supporti, Rete e Cloud
         for (chiave, _, tasti, azione) in GESTORE {
-            if !azione.is_empty() {
+            if !azione.is_empty() && !azione.starts_with("win.rete-") {
                 assert!(!tasti.contains("<Shift>"), "{chiave} → {azione}: {tasti}");
             }
         }

@@ -12,6 +12,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 
+use super::strumento_rete::Strumento as StrumentoRete;
 use super::util::{etichetta, etichetta_markup, svuota, tr};
 use super::{dettagli, icone, menu};
 use crate::config::{self, Globale};
@@ -74,6 +75,7 @@ pub struct Gestore {
     vm: RefCell<Vec<(PathBuf, Vm)>>,
     strumento: RefCell<String>,
     w: std::cell::OnceCell<Widget>,
+    rete: std::cell::OnceCell<Rc<StrumentoRete>>,
     aggiornando: Cell<bool>,
     /// Righe dell'elenco (gruppi e macchine), nello stesso ordine del ListBox.
     righe: RefCell<Vec<Voce>>,
@@ -680,7 +682,7 @@ impl Gestore {
 
     fn mostra_strumento(&self, id: &str) {
         let w = self.w();
-        let pagina = if id == "home" || id == "macchine" { id } else { "altro" };
+        let pagina = if matches!(id, "home" | "macchine" | "rete") { id } else { "altro" };
         if pagina == "altro" {
             if let Some(p) = w.pagine.child_by_name("altro") {
                 w.pagine.remove(&p);
@@ -689,6 +691,12 @@ impl Gestore {
         }
         w.pagine.set_visible_child_name(pagina);
         *self.strumento.borrow_mut() = id.to_string();
+        match self.rete.get() {
+            Some(r) if id == "rete" => r.ricarica(None),
+            // fuori dallo strumento le sue scorciatoie non devono agire
+            Some(_) => azioni_rete(&w.finestra, false, false, false),
+            None => {}
+        }
         if let Some(pos) = STRUMENTI.iter().position(|(s, _, _)| *s == id) {
             let riga = w.strumenti.row_at_index(pos as i32);
             if w.strumenti.selected_row() != riga {
@@ -939,6 +947,82 @@ fn pagina_home() -> gtk::Box {
     pagina
 }
 
+fn azioni_rete(finestra: &gtk::ApplicationWindow, crea: bool, rimuovi: bool, proprieta: bool) {
+    for (nome, si) in [("rete-crea", crea), ("rete-rimuovi", rimuovi), ("rete-proprieta", proprieta)] {
+        if let Some(a) = finestra.lookup_action(nome).and_downcast::<gio::SimpleAction>() {
+            a.set_enabled(si);
+        }
+    }
+}
+
+/// Lo strumento Rete legge e salva la configurazione attraverso il gestore.
+struct CustodeRete(gtk::ApplicationWindow);
+
+impl super::strumento_rete::Custode for CustodeRete {
+    fn leggi(&self) -> Globale {
+        Globale::carica()
+    }
+
+    fn cambia(&self, f: &mut dyn FnMut(&mut Globale)) -> Result<(), String> {
+        // si rilegge dal disco: altre finestre possono aver salvato nel frattempo
+        let mut g = Globale::carica();
+        f(&mut g);
+        g.salva().map_err(|e| e.to_string())
+    }
+
+    fn finestra(&self) -> gtk::Window {
+        self.0.clone().upcast()
+    }
+
+    fn azioni(&self, crea: bool, rimuovi: bool) {
+        azioni_rete(&self.0, crea, rimuovi, true);
+    }
+}
+
+fn installa_strumento_rete(g: &Rc<Gestore>) {
+    let win = g.w().finestra.clone();
+    let s = StrumentoRete::nuovo(Rc::new(CustodeRete(win.clone())));
+    let crea = gio::SimpleAction::new("rete-crea", None);
+    let rimuovi = gio::SimpleAction::new("rete-rimuovi", None);
+    let proprieta = gio::SimpleAction::new_stateful("rete-proprieta", None, &false.to_variant());
+    {
+        let s = s.clone();
+        crea.connect_activate(move |_, _| s.crea());
+    }
+    {
+        let s = s.clone();
+        rimuovi.connect_activate(move |_, _| s.rimuovi());
+    }
+    {
+        let s = s.clone();
+        proprieta.connect_change_state(move |a, v| {
+            if let Some(v) = v {
+                a.set_state(v);
+                s.proprieta(v.get().unwrap_or(false));
+            }
+        });
+    }
+    for a in [&crea, &rimuovi, &proprieta] {
+        a.set_enabled(false);
+        win.add_action(a);
+    }
+    let pagina = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let barra = barra_pulsanti();
+    barra.append(&pulsante_grande("rete-crea", "Crea", Some("win.rete-crea")));
+    barra.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+    barra.append(&pulsante_grande("rete-rimuovi", "Rimuovi", Some("win.rete-rimuovi")));
+    let p = gtk::ToggleButton::new();
+    p.add_css_class("pulsante-grande");
+    p.set_child(Some(&contenuto_pulsante("rete-proprieta", "Proprietà")));
+    p.set_tooltip_text(Some(&tr("Proprietà")));
+    p.set_action_name(Some("win.rete-proprieta"));
+    barra.append(&p);
+    pagina.append(&barra);
+    pagina.append(&s.radice);
+    g.w().pagine.add_named(&pagina, Some("rete"));
+    let _ = g.rete.set(s);
+}
+
 fn pagina_segnaposto(id: &str) -> gtk::Box {
     let pagina = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let (_, nome, icona) = STRUMENTI.iter().find(|(s, _, _)| *s == id).copied().unwrap_or(("", "", "tool-home"));
@@ -946,7 +1030,6 @@ fn pagina_segnaposto(id: &str) -> gtk::Box {
     let pulsanti: &[(&str, &str)] = match id {
         "estensioni" => &[("apri", "Installa"), ("elimina", "Disinstalla")],
         "supporti" => &[("apri", "Aggiungi"), ("nuova", "Crea"), ("clona", "Copia"), ("elimina", "Rimuovi"), ("proprieta", "Proprietà")],
-        "rete" => &[("apri", "Crea"), ("elimina", "Rimuovi"), ("proprieta", "Proprietà")],
         "cloud" => &[("apri", "Aggiungi"), ("importa", "Importa"), ("elimina", "Rimuovi"), ("proprieta", "Proprietà")],
         _ => &[],
     };
@@ -1029,6 +1112,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         sessioni: RefCell::new(HashMap::new()),
         strumento: RefCell::new("home".into()),
         w: std::cell::OnceCell::new(),
+        rete: std::cell::OnceCell::new(),
         aggiornando: Cell::new(false),
         righe: RefCell::new(Vec::new()),
         contatori: RefCell::new(Vec::new()),
@@ -1403,6 +1487,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     }
 
     installa_azioni(&g);
+    installa_strumento_rete(&g);
     g.ricarica();
     g.ricollega_sessioni();
     {
@@ -1939,7 +2024,7 @@ impl Gestore {
             d.present();
             return;
         }
-        if vm.rete.iter().any(|r| r.abilitata && r.connessione.con_permesso()) && crate::rete_host::permesso_mancante() {
+        if crate::rete_host::versione_richiesta(&vm.rete).is_some_and(crate::rete_host::permesso_mancante) {
             return self.chiedi_permesso_rete(percorso, schermata);
         }
         // come esecuzione::avvia: conta il file, non l'etichetta

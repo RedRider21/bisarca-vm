@@ -428,6 +428,17 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         }
     };
 
+    let configurate = crate::config::Globale::carica();
+    for (tipo, nome, _) in &cmd.reti {
+        let manca = match tipo {
+            crate::rete::Tipo::Nat => configurate.rete_nat(nome).is_none(),
+            crate::rete::Tipo::SoloHost => configurate.rete_solo_host(nome).is_none(),
+            _ => false,
+        };
+        if manca {
+            cmd.avvisi.push(format!("La rete «{nome}» non è fra quelle dello strumento Rete: funziona con gli indirizzi predefiniti."));
+        }
+    }
     for (tipo, nome, scheda) in &cmd.reti {
         if let Err(e) = crate::rete::assicura(*tipo, nome, *scheda) {
             if let Some(mut t) = tpm {

@@ -691,7 +691,10 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                 if tipo == Tipo::Bridge && n.nome.trim().is_empty() {
                     return Err(format!("Scheda {}: scegli l'interfaccia per la rete con bridge.", i + 1));
                 }
+                // «vboxnet0» e «bisarca0» sono la stessa rete
+                let interfaccia = crate::rete_host::interfaccia_solo_host(&n.nome);
                 let nome = match n.nome.trim() {
+                    _ if tipo == Tipo::SoloHost => &interfaccia,
                     "" => tipo.nome_predefinito(),
                     x => x,
                 };

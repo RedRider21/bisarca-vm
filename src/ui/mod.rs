@@ -9,6 +9,7 @@ pub mod icone;
 pub mod impostazioni;
 #[cfg(unix)]
 pub mod macchina;
+pub mod inoltro;
 pub mod menu;
 pub mod nuova_vm;
 pub mod password;
@@ -22,6 +23,7 @@ pub mod gestore_file;
 pub mod appunti;
 #[cfg(unix)]
 pub mod uscita_file;
+pub mod strumento_rete;
 pub mod util;
 
 use gtk::gdk;

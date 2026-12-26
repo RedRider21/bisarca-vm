@@ -11,7 +11,7 @@ use super::campi::*;
 use crate::host;
 use crate::ui::icone;
 use crate::ui::util::tr;
-use crate::vm::{genera_mac, Connessione, ControllerAudio, InoltroPorta, ModelloScheda, SchedaGrafica};
+use crate::vm::{genera_mac, Connessione, ControllerAudio, ModelloScheda, SchedaGrafica};
 
 const AUTENTICAZIONE: [&str; 2] = ["Nessuna", "Password"];
 const MODALITA_REG: [&str; 3] = ["Video/Audio", "Solo video", "Solo audio"];
@@ -287,8 +287,8 @@ fn nomi_per(c: Connessione) -> Vec<String> {
     match c {
         Connessione::Bridge => host::interfacce_rete(),
         Connessione::ReteInterna => vec!["intnet".into()],
-        Connessione::SoloHost => vec!["bisarca0".into()],
-        Connessione::ReteNat => vec!["NatNetwork".into()],
+        Connessione::SoloHost => crate::config::Globale::carica().reti_solo_host.into_iter().map(|r| r.nome).collect(),
+        Connessione::ReteNat => crate::config::Globale::carica().reti_nat.into_iter().map(|r| r.nome).collect(),
         Connessione::Generico => vec!["socket".into(), "vde".into()],
         _ => vec![],
     }
@@ -424,128 +424,9 @@ fn scheda_rete(m: &Modello, i: usize, finestra: Rc<RefCell<Option<gtk::Window>>>
 
 /// Finestra "Regole di inoltro delle porte" per la scheda NAT `i`.
 fn finestra_inoltro(m: &Modello, i: usize, padre: Option<&gtk::Window>) {
-    let d = gtk::Window::builder().title(tr("Regole di inoltro delle porte")).modal(true).default_width(760).default_height(320).build();
-    d.add_css_class("bisarca");
-    if let Some(p) = padre {
-        d.set_transient_for(Some(p));
-    }
-    let regole: Rc<RefCell<Vec<InoltroPorta>>> = Rc::new(RefCell::new(m.borrow().rete[i].inoltro_porte.clone()));
-    let radice = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    radice.set_margin_top(8);
-    radice.set_margin_bottom(8);
-    radice.set_margin_start(8);
-    radice.set_margin_end(8);
-    let corpo = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let griglia_regole = gtk::Grid::new();
-    griglia_regole.set_column_spacing(4);
-    griglia_regole.set_row_spacing(3);
-    let scorri = gtk::ScrolledWindow::new();
-    scorri.set_child(Some(&griglia_regole));
-    scorri.set_hexpand(true);
-    scorri.set_vexpand(true);
-    scorri.add_css_class("riquadro");
-    corpo.append(&scorri);
-    let pulsanti = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    let aggiungi = gtk::Button::new();
-    aggiungi.set_child(Some(&icone::immagine("apri", 16)));
-    aggiungi.set_tooltip_text(Some(&tr("Aggiungi una nuova regola di inoltro delle porte")));
-    let rimuovi = gtk::Button::new();
-    rimuovi.set_child(Some(&icone::immagine("elimina", 16)));
-    rimuovi.set_tooltip_text(Some(&tr("Rimuovi l'ultima regola")));
-    for b in [&aggiungi, &rimuovi] {
-        b.add_css_class("flat");
-        pulsanti.append(b);
-    }
-    corpo.append(&pulsanti);
-    radice.append(&corpo);
-
-    let ridisegna: Rc<dyn Fn()> = {
-        let (griglia_regole, regole) = (griglia_regole.clone(), regole.clone());
-        Rc::new(move || {
-            while let Some(f) = griglia_regole.first_child() {
-                griglia_regole.remove(&f);
-            }
-            for (c, t) in ["Nome", "Protocollo", "IP host", "Porta host", "IP guest", "Porta guest"].iter().enumerate() {
-                let l = gtk::Label::new(Some(&tr(t)));
-                l.add_css_class("intestazione-colonna");
-                l.set_xalign(0.0);
-                griglia_regole.attach(&l, c as i32, 0, 1, 1);
-            }
-            let n = regole.borrow().len();
-            for r in 0..n {
-                let reg = regole.borrow()[r].clone();
-                let campi = [reg.nome.clone(), String::new(), reg.ip_host.clone(), reg.porta_host.to_string(), reg.ip_ospite.clone(), reg.porta_ospite.to_string()];
-                for (c, val) in campi.iter().enumerate() {
-                    if c == 1 {
-                        let p = tendina_valore(&["TCP", "UDP"], &reg.protocollo);
-                        let regole = regole.clone();
-                        p.connect_selected_notify(move |d| regole.borrow_mut()[r].protocollo = valore_tendina(&["TCP", "UDP"], d));
-                        griglia_regole.attach(&p, 1, r as i32 + 1, 1, 1);
-                        continue;
-                    }
-                    let e = campo_testo(val);
-                    e.set_width_chars(if c == 0 { 14 } else { 10 });
-                    let regole = regole.clone();
-                    e.connect_changed(move |e| {
-                        let t = e.text().to_string();
-                        let mut v = regole.borrow_mut();
-                        let x = &mut v[r];
-                        match c {
-                            0 => x.nome = t,
-                            2 => x.ip_host = t,
-                            3 => x.porta_host = t.parse().unwrap_or(0),
-                            4 => x.ip_ospite = t,
-                            _ => x.porta_ospite = t.parse().unwrap_or(0),
-                        }
-                    });
-                    griglia_regole.attach(&e, c as i32, r as i32 + 1, 1, 1);
-                }
-            }
-        })
-    };
-    ridisegna();
-    {
-        let (regole, rd) = (regole.clone(), ridisegna.clone());
-        aggiungi.connect_clicked(move |_| {
-            let n = regole.borrow().len() + 1;
-            regole.borrow_mut().push(InoltroPorta {
-                nome: format!("Regola {n}"),
-                protocollo: "TCP".into(),
-                ip_host: String::new(),
-                porta_host: 0,
-                ip_ospite: String::new(),
-                porta_ospite: 0,
-            });
-            rd();
-        });
-    }
-    {
-        let (regole, rd) = (regole.clone(), ridisegna.clone());
-        rimuovi.connect_clicked(move |_| {
-            regole.borrow_mut().pop();
-            rd();
-        });
-    }
-    let fondo = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    fondo.set_halign(gtk::Align::End);
-    let annulla = gtk::Button::with_mnemonic(&tr("_Annulla"));
-    let ok = gtk::Button::with_mnemonic(&tr("_OK"));
-    fondo.append(&annulla);
-    fondo.append(&ok);
-    radice.append(&fondo);
-    d.set_child(Some(&radice));
-    {
-        let d = d.clone();
-        annulla.connect_clicked(move |_| d.close());
-    }
-    {
-        let (d, m) = (d.clone(), m.clone());
-        ok.connect_clicked(move |_| {
-            m.borrow_mut().rete[i].inoltro_porte = regole.borrow().iter().filter(|r| r.porta_host > 0 && r.porta_ospite > 0).cloned().collect();
-            d.close();
-        });
-    }
-    d.present();
+    let regole = m.borrow().rete[i].inoltro_porte.clone();
+    let m = m.clone();
+    crate::ui::inoltro::finestra(padre, &regole, move |r| m.borrow_mut().rete[i].inoltro_porte = r);
 }
 
 pub fn rete(m: &Modello, finestra: Rc<RefCell<Option<gtk::Window>>>) -> Sezione {
