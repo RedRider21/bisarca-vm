@@ -85,7 +85,7 @@ comprese le schede nascoste.
 - Attenzione GTK4: `vexpand` su un figlio si propaga ai contenitori (bug dell'anteprima risolto così).
 
 ## Finestra Impostazioni (0.2.0)
-- `src/ui/impostazioni/`: `mod.rs` (finestra, Base/Esperto ricordata nella sessione, ricerca sui testi
+- `src/ui/impostazioni/`: `mod.rs` (finestra, Base/Esperto comune a tutto il programma, ricerca sui testi
   di ogni sezione, navigazione ↔ scorrimento, avvisi aggiornati ogni 0,5 s, OK con rinomina+salvataggio),
   `campi.rs` (gruppi, righe, tendine, cursore con barra verde/arancio/rossa), `generale.rs` (Generale,
   Sistema), `periferiche.rs` (Schermo, Audio, Rete + inoltro porte, Porte seriali), `archiviazione.rs`,
@@ -271,11 +271,27 @@ comprese le schede nascoste.
 - Interfaccia: `Gestore::sposta` apre il selettore «Seleziona una cartella di destinazione per spostare la macchina
   virtuale selezionata» (testo di VirtualBox) e poi una finestrella con la barra di avanzamento.
 - Verificato sul VirtualBox vero: in modalità **Base** (che in VirtualBox vale per tutto il programma) il gestore
-  nasconde Clona, Sposta e la scheda Gestore file. In Bisarca Base/Esperto vale per ora solo nelle finestre a sezioni:
-  da fare.
+  nasconde Clona, Sposta e la scheda Gestore file. Anche in Bisarca, vedi «Modalità Base/Esperto».
 - Correzione: «Rimuovi...» nella tabella delle scorciatoie era collegata alla prima voce omonima (quella dei Supporti,
   Ctrl+Maiusc+R); ora è la terza, senza scorciatoia come in VirtualBox. Un test controlla che nessuna azione del
   gestore abbia scorciatoie con Maiusc.
+
+## Modalità Base/Esperto (dopo 0.7.0)
+
+- Una sola scelta per tutto il programma: `Globale.modalita` (`config::Modalita`: `NonScelta`, `Base`, `Esperto`; `Mancante`
+  solo per i file delle versioni vecchie). `NonScelta` vale Base; chi aggiorna e ha già delle macchine parte in Esperto.
+- `ui/modalita.rs`: `esperto()` e `imposta()`, che scrive subito su disco (anche se poi si preme Annulla) e avvisa il
+  gestore. Il gestore sorveglia anche `Bisarca.json`, perché le finestre delle macchine sono altri processi.
+- `menu::Vista` decide che cosa si vede. Rilevato sul VirtualBox 7.2 vero: in Base mancano gli strumenti Supporti e Rete,
+  Clona e Sposta (menu Macchina e tasto destro) e la scheda Gestore file. Lo strumento Macchine c'è solo se c'è almeno una
+  macchina. Le scorciatoie di ciò che è nascosto non fanno niente; se era aperto si torna alla Home o ai Dettagli.
+- Home: finché non si sceglie, in basso il riquadro «Scegli la modalità!» con i due pulsanti.
+- `ui/nuova_vm.rs`: in Base la procedura è a pagine (nome e SO, installazione non presidiata solo se richiesta, hardware con
+  la dimensione del disco, riepilogo); i campi e la creazione sono gli stessi della versione Esperto. Disco sempre nuovo.
+- Correzione: `util::apri_al_volo` per i menu creati al volo. Staccandoli alla chiusura, GTK 4.6 li credeva ancora sotto il
+  puntatore e il programma cadeva (tasto destro su una macchina, Esc, cambio di strumento da tastiera). C'era già prima.
+- Correzione: dalla seconda apertura le Preferenze non si chiudevano più con Esc, Annulla o la X, perché veniva ripresentata
+  la finestra già distrutta. Ora `preferenze::APERTA` si svuota con «unrealize» (GTK 4.6 non manda «hide» né «destroy»).
 
 ## Gruppi (dopo 0.4.1)
 

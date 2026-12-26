@@ -42,7 +42,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [x] 7. Controlla aggiornamenti: dal menu File e periodico (Preferenze → Aggiornamento), con i tre canali e il proxy; provato con GitHub vero e con una versione finta
 - [x] 8. Ripristina tutti gli avvisi: conferme e promemoria con «Non mostrare ancora questo messaggio» (stessi nomi di VirtualBox), domanda se si chiudono Impostazioni e Preferenze con modifiche
 - [x] 9. Pulsanti «Aiuto» in Impostazioni, Preferenze, Clona e «Nuova macchina virtuale»: aprono la guida sull'argomento della finestra, anche senza Internet
-- [ ] 10. Modalità Base/Esperto per tutto il gestore
+- [x] 10. Modalità Base/Esperto per tutto il gestore, con la procedura «Nuova» a pagine in Base
 - [ ] 11. Icone nei menu, «Aggiorna» grigio, link della Home sottolineati
 - [ ] 12. Selezione di più macchine insieme e trascinamento nei gruppi
 - [ ] 13. Impostazioni a macchina accesa (in forma ridotta, come VirtualBox)
@@ -78,11 +78,13 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [ ] 33. Riga di comando come VBoxManage
 - [ ] 34. Installatore: scelta fra QEMU incluso, del sistema o da scaricare, componenti a scelta, librerie mancanti installate al volo (scritto; provato su Mint e con installazione vera su Debian 13; mancano Fedora, Arch, openSUSE)
 
+Proposta, da confermare: «Scarica un sistema…» nella procedura «Nuova» (come quickget: ISO ufficiale, dimensione mostrata prima, impronta controllata; poi eventualmente le immagini cloud già installate).
+
 Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasporto, cloud Oracle.
 
 ## ▶ RIPARTIRE DA QUI (26/12/2026, mattina)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
-Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Fatto il punto 7 (controlla aggiornamenti). Fatto il punto 8 (ripristina tutti gli avvisi). Fatto il punto 9 (Aiuto). Prossimo: **punto 10**, modalità Base/Esperto per tutto il gestore.
+Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Fatto il punto 7 (controlla aggiornamenti). Fatto il punto 8 (ripristina tutti gli avvisi). Fatto il punto 9 (Aiuto). Fatto il punto 10 (Base/Esperto). Prossimo: **punto 11**, icone nei menu, «Aggiorna» grigio, link della Home sottolineati.
 Da provare ancora: finestra sullo schermo vero e in una sessione Wayland, pacchetto zip con la finestra nuova. Poi proporre la 0.8.0.
 
 ### Punto precedente (26/12/2026)

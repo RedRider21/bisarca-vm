@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 RedRider21
-//! Procedura "Nuova macchina virtuale", come in VirtualBox 7.2: una sola
-//! pagina con quattro sezioni richiudibili (nome e SO, installazione non
-//! presidiata, hardware, disco fisso), Aiuto / Fine / Annulla in basso.
+//! Procedura "Nuova macchina virtuale", come in VirtualBox 7.2. In modalità
+//! Esperto una sola pagina con quattro sezioni richiudibili (nome e SO,
+//! installazione non presidiata, hardware, disco fisso). In modalità Base più
+//! pagine con Indietro e Avanti: nome e SO, installazione non presidiata (solo
+//! se richiesta), hardware con la dimensione del disco, riepilogo.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -132,6 +134,58 @@ fn campo_file(segnaposto: &str) -> (gtk::Box, gtk::Entry, gtk::Button) {
     (h, e, b)
 }
 
+/// Pagine della modalità Base.
+const NOME: usize = 0;
+const NON_PRESIDIATA: usize = 1;
+const HARDWARE: usize = 2;
+const RIEPILOGO: usize = 3;
+
+/// Pagina che segue o precede `da`: quella dell'installazione non presidiata
+/// c'è solo se serve.
+fn vicina(da: usize, avanti: bool, non_presidiata: bool) -> usize {
+    match (da, avanti) {
+        (NOME, true) if !non_presidiata => HARDWARE,
+        (HARDWARE, false) if !non_presidiata => NOME,
+        (_, true) => (da + 1).min(RIEPILOGO),
+        (_, false) => da.saturating_sub(1),
+    }
+}
+
+/// Pagina della modalità Base che contiene i campi di un pannello.
+fn pagina_di(pannello: usize) -> usize {
+    pannello.min(HARDWARE)
+}
+
+/// Quello che c'è solo in modalità Base.
+struct Pagine {
+    pila: gtk::Stack,
+    attuale: Cell<usize>,
+    indietro: gtk::Button,
+    avanti: gtk::Button,
+    /// Nota sotto la scelta del sistema.
+    nota: gtk::Label,
+    riepilogo: gtk::Box,
+}
+
+fn pagina(titolo: &str, spiegazione: &str, contenuto: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    b.set_margin_start(8);
+    b.set_margin_end(10);
+    b.set_margin_top(10);
+    b.set_margin_bottom(10);
+    let t = gtk::Label::new(Some(&tr(titolo)));
+    t.set_xalign(0.0);
+    t.add_css_class("titolo-pagina-procedura");
+    b.append(&t);
+    let s = gtk::Label::new(Some(&tr(spiegazione)));
+    s.set_xalign(0.0);
+    s.set_wrap(true);
+    s.set_margin_start(4);
+    b.append(&s);
+    b.append(contenuto);
+    b
+}
+
 struct Procedura {
     finestra: gtk::Window,
     tipo: Cell<&'static TipoSo>,
@@ -174,6 +228,7 @@ struct Procedura {
     scelta_disco: gtk::DropDown,
     // fondo
     pannelli: Vec<Pannello>,
+    pagine: Option<Pagine>,
     fine: gtk::Button,
     annulla: gtk::Button,
     stato: gtk::Label,
@@ -256,7 +311,7 @@ impl Procedura {
         if !iso.is_empty() && !Path::new(&iso).is_file() {
             e.push((0, tr("Il file dell'immagine ISO non esiste.")));
         }
-        if self.procedi_np.is_active() && self.procedi_np.is_sensitive() {
+        if self.vuole_non_presidiata() {
             if self.utente.text().trim().is_empty() {
                 e.push((1, tr("Il nome utente è vuoto.")));
             }
@@ -312,6 +367,119 @@ impl Procedura {
             w.set_sensitive(self.crea.is_active());
         }
         self.scelta_disco.set_sensitive(self.esistente.is_active());
+        if let Some(pg) = &self.pagine {
+            let attuale = pg.attuale.get();
+            let qui = errori.iter().find(|(i, _)| pagina_di(*i) == attuale).map(|(_, m)| m.as_str());
+            pg.avanti.set_sensitive(qui.is_none());
+            // il nome ancora da scrivere non è uno sbaglio da segnalare
+            let da_dire = qui.filter(|_| attuale != NOME || !self.nome.text().trim().is_empty());
+            self.stato.set_text(da_dire.unwrap_or(""));
+            let nota = if self.iso.text().trim().is_empty() {
+                tr("Nessuna immagine ISO è selezionata: il sistema operativo dovrà essere installato a mano.")
+            } else if self.vuole_non_presidiata() {
+                format!(
+                    "{} {}. {}",
+                    tr("Sistema operativo rilevato:"),
+                    self.tipo.get().descrizione,
+                    tr("Bisarca VM lo installerà da solo alla creazione della macchina. Nella prossima pagina inserisci le informazioni richieste.")
+                )
+            } else {
+                tr("Il sistema operativo dovrà essere installato a mano dall'immagine ISO.")
+            };
+            pg.nota.set_text(&nota);
+        }
+    }
+
+    fn vuole_non_presidiata(&self) -> bool {
+        self.procedi_np.is_active() && self.procedi_np.is_sensitive()
+    }
+
+    /// Modalità Base: mostra la pagina `n` con i suoi pulsanti.
+    fn vai_a_pagina(&self, n: usize) {
+        let Some(pg) = &self.pagine else { return };
+        pg.attuale.set(n);
+        if n == RIEPILOGO {
+            self.riempi_riepilogo(&pg.riepilogo);
+        }
+        pg.pila.set_visible_child_name(&n.to_string());
+        pg.indietro.set_sensitive(n != NOME);
+        pg.avanti.set_visible(n != RIEPILOGO);
+        self.fine.set_visible(n == RIEPILOGO);
+        self.finestra.set_default_widget(Some(if n == RIEPILOGO { &self.fine } else { &pg.avanti }));
+        self.verifica();
+        match n {
+            NOME => self.nome.grab_focus(),
+            NON_PRESIDIATA => self.password.grab_focus(),
+            RIEPILOGO => self.fine.grab_focus(),
+            _ => pg.avanti.grab_focus(),
+        };
+    }
+
+    fn riempi_riepilogo(&self, b: &gtk::Box) {
+        super::util::svuota(b);
+        let si_no = |v: bool| tr(if v { "Sì" } else { "No" });
+        let mut parti: Vec<(&str, &str, Vec<(&str, String)>)> = vec![(
+            "nuova",
+            "Nome della macchina virtuale e sistema operativo",
+            vec![
+                ("Nome MV", self.nome.text().trim().to_string()),
+                ("Cartella MV", self.cartella.text().trim().to_string()),
+                ("Immagine ISO", self.iso.text().trim().to_string()),
+                ("Tipo sistema operativo guest", self.tipo.get().descrizione.to_string()),
+            ],
+        )];
+        if self.vuole_non_presidiata() {
+            let mut v = vec![
+                ("Nome utente", self.utente.text().trim().to_string()),
+                ("Nome host", self.host.text().trim().to_string()),
+                ("Nome dominio", self.dominio.text().trim().to_string()),
+                ("Installa sullo sfondo", si_no(self.sfondo.is_active())),
+                ("Strumenti ospite", si_no(self.strumenti.is_active())),
+            ];
+            if !self.product_key.text().trim().is_empty() {
+                v.insert(1, ("Product key", self.product_key.text().trim().to_string()));
+            }
+            parti.push(("sez-generale", "Installazione non presidiata", v));
+        }
+        parti.push((
+            "sez-sistema",
+            "Hardware virtuale",
+            vec![
+                ("Memoria di base", format!("{} MB", self.memoria.value() as u32)),
+                ("Processori", (self.cpu.value() as u32).to_string()),
+                ("Utilizza EFI", si_no(self.efi.is_active())),
+                ("Dimensione disco fisso", dimensione(leggi_dimensione(&self.dimensione_testo.text()).unwrap_or(0))),
+            ],
+        ));
+        let mut pari = false;
+        for (icona, titolo, righe) in parti {
+            let h = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            h.append(&icone::immagine(icona, 16));
+            h.append(&super::util::etichetta_markup(&format!("<b>{}</b>", glib::markup_escape_text(&tr(titolo)))));
+            for (nome, valore) in std::iter::once((None, String::new())).chain(righe.into_iter().map(|(n, v)| (Some(n), v))) {
+                let r = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                r.add_css_class("riga-riepilogo");
+                if pari {
+                    r.add_css_class("pari");
+                }
+                pari = !pari;
+                match nome {
+                    None => r.append(&h),
+                    Some(n) => {
+                        let n = super::util::etichetta(&tr(n));
+                        n.set_margin_start(26);
+                        n.set_size_request(300, -1);
+                        r.append(&n);
+                        let v = super::util::etichetta(&valore);
+                        v.set_hexpand(true);
+                        v.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                        v.set_tooltip_text(Some(&valore));
+                        r.append(&v);
+                    }
+                }
+                b.append(&r);
+            }
+        }
     }
 
     /// ISO scelta: riconosce il sistema dall'etichetta del volume o dal nome del file.
@@ -342,7 +510,7 @@ impl Procedura {
     }
 
     fn dati_non_presidiata(&self) -> Option<NonPresidiata> {
-        if !(self.procedi_np.is_active() && self.procedi_np.is_sensitive()) {
+        if !self.vuole_non_presidiata() {
             return None;
         }
         Some(NonPresidiata {
@@ -378,12 +546,13 @@ fn iso_driver_predefinita() -> String {
 /// Apre la procedura. `creata` riceve l'uuid della nuova VM, a creazione finita.
 pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
     let glob = Rc::new(RefCell::new(Globale::carica()));
+    let base = !super::modalita::esperto();
     let finestra = gtk::Window::builder()
         .title(tr("Nuova macchina virtuale"))
         .transient_for(padre)
         .modal(true)
-        .default_width(1000)
-        .default_height(760)
+        .default_width(if base { 876 } else { 1000 })
+        .default_height(if base { 470 } else { 760 })
         .build();
     finestra.add_css_class("bisarca");
     finestra.add_css_class("procedura");
@@ -472,7 +641,7 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
     let l = riga(&g3, 1, "Numero di _CPU", &c_cpu);
     l.set_valign(gtk::Align::Start);
     let efi = casella("_Utilizza EFI", false);
-    g3.attach(&efi, 0, 2, 2, 1);
+    g3.attach(&efi, 0, 3, 2, 1);
 
     // ---------- 4. Disco fisso ----------
     let corpo_disco = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -488,18 +657,33 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
     gp.set_margin_end(10);
     let (h, percorso_disco, sfoglia_disco) = campo_file("");
     gp.attach(&h, 0, 0, 3, 1);
+    // in modalità Base la dimensione del disco sta nella pagina dell'hardware
+    let (gdim, r0) = if base {
+        let g = gtk::Grid::new();
+        g.set_column_spacing(8);
+        (g, 0)
+    } else {
+        (gp.clone(), 1)
+    };
     let l = gtk::Label::with_mnemonic(&tr("D_imensione disco"));
-    gp.attach(&l, 0, 1, 1, 1);
+    if base {
+        l.set_xalign(1.0);
+        l.set_valign(gtk::Align::Start);
+        g3.attach(&l, 0, 2, 1, 1);
+        g3.attach(&gdim, 1, 2, 1, 1);
+    } else {
+        gp.attach(&l, 0, 1, 1, 1);
+    }
     let dimensione_adj = gtk::Adjustment::new(25.0f64.log2() + 30.0, (DISCO_MIN as f64).log2(), (DISCO_MAX as f64).log2(), 0.05, 1.0, 0.0);
     let scala = gtk::Scale::new(gtk::Orientation::Horizontal, Some(&dimensione_adj));
     scala.set_draw_value(false);
     scala.set_hexpand(true);
     l.set_mnemonic_widget(Some(&scala));
-    gp.attach(&scala, 1, 1, 1, 1);
+    gdim.attach(&scala, 1, r0, 1, 1);
     let dimensione_testo = gtk::Entry::new();
     dimensione_testo.set_width_chars(10);
     EntryExt::set_alignment(&dimensione_testo, 1.0);
-    gp.attach(&dimensione_testo, 2, 1, 1, 1);
+    gdim.attach(&dimensione_testo, 2, r0, 1, 1);
     let lmin = gtk::Label::new(Some(&dimensione(DISCO_MIN)));
     lmin.set_xalign(0.0);
     lmin.add_css_class("etichetta-limite");
@@ -510,7 +694,7 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
     lmin.set_hexpand(true);
     limiti.append(&lmin);
     limiti.append(&lmax);
-    gp.attach(&limiti, 1, 2, 1, 1);
+    gdim.attach(&limiti, 1, r0 + 1, 1, 1);
     let rp = riquadro("Posizione e dimensione del file di disco fisso", &gp);
     rp.set_margin_start(20);
     corpo_disco.append(&rp);
@@ -551,12 +735,13 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
     corpo_disco.append(&nessuno);
 
     // ---------- pannelli ----------
-    let pannelli = vec![
+    let mut pagine = None;
+    let pannelli = if base { Vec::new() } else { vec![
         pannello("Nome macchina virtuale e sistema _operativo", &g1),
         pannello("Config_ura l'installazione del SO non presidiata", &corpo_np),
         pannello("Specificare l'h_ardware virtuale", &g3),
         pannello("Specifi_ca il disco fisso virtuale", &corpo_disco),
-    ];
+    ] };
     let colonna = gtk::Box::new(gtk::Orientation::Vertical, 4);
     colonna.set_margin_start(14);
     colonna.set_margin_end(18);
@@ -564,7 +749,9 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
     for p in &pannelli {
         colonna.append(&p.espansore);
     }
-    pannelli[0].espansore.set_expanded(true);
+    if let Some(p) = pannelli.first() {
+        p.espansore.set_expanded(true);
+    }
     // un solo pannello aperto alla volta
     let espansori: Vec<gtk::Expander> = pannelli.iter().map(|p| p.espansore.clone()).collect();
     for (i, e) in espansori.iter().enumerate() {
@@ -581,9 +768,43 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
     }
     let scorri = gtk::ScrolledWindow::new();
     scorri.set_hscrollbar_policy(gtk::PolicyType::Never);
-    scorri.set_child(Some(&colonna));
     scorri.set_hexpand(true);
     scorri.set_vexpand(true);
+    if base {
+        let nota = gtk::Label::new(None);
+        nota.set_xalign(0.0);
+        nota.set_wrap(true);
+        nota.set_max_width_chars(70);
+        let h = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+        let i = icone::immagine("info", 16);
+        i.set_valign(gtk::Align::Start);
+        h.append(&i);
+        h.append(&nota);
+        g1.attach(&h, 1, 8, 1, 1);
+        let riepilogo = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let rs = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&riepilogo).build();
+        rs.add_css_class("riepilogo-procedura");
+        let pila = gtk::Stack::new();
+        for (n, titolo, testo, corpo) in [
+            (NOME, "Nome della macchina virtuale e sistema operativo", "L'immagine ISO viene utilizzata per installare il sistema operativo sulla MV.", g1.upcast_ref::<gtk::Widget>()),
+            (NON_PRESIDIATA, "Configura l'installazione del SO non presidiata", "Inserisci le informazioni che saranno richieste durante l'installazione del sistema operativo.", corpo_np.upcast_ref()),
+            (HARDWARE, "Specificare l'hardware virtuale", "Specifica l'hardware della MV. Le risorse assegnate alla MV non saranno disponibili per il computer quando la MV è in esecuzione.", g3.upcast_ref()),
+            (RIEPILOGO, "Riepilogo", "Sarà creata una nuova MV con la seguente configurazione.", rs.upcast_ref()),
+        ] {
+            pila.add_named(&pagina(titolo, testo, corpo), Some(&n.to_string()));
+        }
+        scorri.set_child(Some(&pila));
+        pagine = Some(Pagine {
+            pila,
+            attuale: Cell::new(NOME),
+            indietro: gtk::Button::with_mnemonic(&tr("_Indietro")),
+            avanti: gtk::Button::with_mnemonic(&tr("A_vanti")),
+            nota,
+            riepilogo,
+        });
+    } else {
+        scorri.set_child(Some(&colonna));
+    }
 
     let illustrazione = gtk::Picture::new();
     if let Some(t) = icone::texture("procedura-illustrazione", 500) {
@@ -613,6 +834,10 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
     fondo.append(&attesa);
     let fine = gtk::Button::with_mnemonic(&tr("_Fine"));
     let annulla = gtk::Button::with_mnemonic(&tr("A_nnulla"));
+    if let Some(pg) = &pagine {
+        fondo.append(&pg.indietro);
+        fondo.append(&pg.avanti);
+    }
     fondo.append(&fine);
     fondo.append(&annulla);
     let radice = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -658,6 +883,7 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
         dischi: RefCell::new(Vec::new()),
         scelta_disco,
         pannelli,
+        pagine,
         fine,
         annulla,
         stato,
@@ -926,8 +1152,20 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
         finestra.add_controller(tasti);
     }
 
+    if let Some(pg) = &p.pagine {
+        for (b, avanti) in [(&pg.indietro, false), (&pg.avanti, true)] {
+            let p2 = p.clone();
+            b.connect_clicked(move |_| {
+                if let Some(pg) = &p2.pagine {
+                    p2.vai_a_pagina(vicina(pg.attuale.get(), avanti, p2.vuole_non_presidiata()));
+                }
+            });
+        }
+    }
+
     p.aggiorna_percorso_disco();
     p.verifica();
+    p.vai_a_pagina(NOME);
     finestra.present();
     p.nome.grab_focus();
 }
@@ -968,6 +1206,9 @@ fn conferma_fine(p: Rc<Procedura>, creata: Rc<dyn Fn(String)>) {
     for w in [p.fine.upcast_ref::<gtk::Widget>(), p.annulla.upcast_ref()] {
         w.set_sensitive(false);
     }
+    if let Some(pg) = &p.pagine {
+        pg.indietro.set_sensitive(false);
+    }
     p.attesa.start();
     p.stato.set_text(&tr(if nuovo_disco.is_some() { "Creazione del disco fisso virtuale..." } else { "Creazione della macchina virtuale..." }));
 
@@ -1000,6 +1241,9 @@ fn conferma_fine(p: Rc<Procedura>, creata: Rc<dyn Fn(String)>) {
                 p.stato.set_text("");
                 p.fine.set_sensitive(true);
                 p.annulla.set_sensitive(true);
+                if let Some(pg) = &p.pagine {
+                    pg.indietro.set_sensitive(true);
+                }
                 avviso_errore(&p.finestra, &format!("{}\n\n{e}", tr("Impossibile creare la macchina virtuale.")));
             }
         }
@@ -1018,6 +1262,24 @@ mod test {
         assert_eq!(leggi_dimensione("20"), Some(20 * GB));
         assert_eq!(leggi_dimensione("abc"), None);
         assert_eq!(arrotonda(80 * GB + 3 * MB), 80 * GB);
+    }
+
+    #[test]
+    fn ordine_delle_pagine() {
+        let giro = |np| {
+            let mut v = vec![NOME];
+            while v[v.len() - 1] != RIEPILOGO {
+                v.push(vicina(v[v.len() - 1], true, np));
+            }
+            v
+        };
+        for (np, attese) in [(true, vec![NOME, NON_PRESIDIATA, HARDWARE, RIEPILOGO]), (false, vec![NOME, HARDWARE, RIEPILOGO])] {
+            assert_eq!(giro(np), attese);
+            for c in attese.windows(2) {
+                assert_eq!(vicina(c[1], false, np), c[0]);
+            }
+        }
+        assert_eq!(pagina_di(3), HARDWARE);
     }
 
     #[test]

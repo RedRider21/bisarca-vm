@@ -4,7 +4,7 @@
 //! stesso ordine e con le stesse voci del gestore di VirtualBox 7.x.
 
 use gtk::prelude::*;
-use gtk::{gio, glib};
+use gtk::gio;
 use std::rc::Rc;
 use std::cell::{Cell, RefCell};
 
@@ -478,11 +478,7 @@ fn riquadro(ancora: &gtk::Widget, contenuto: &impl IsA<gtk::Widget>, ok: impl Fn
         });
     }
     pop.set_default_widget(Some(&pulsante));
-    pop.connect_closed(|p| {
-        let p = p.clone();
-        glib::idle_add_local_once(move || p.unparent());
-    });
-    pop.popup();
+    super::util::apri_al_volo(&pop);
 }
 
 /// Menu sotto il valore cliccato: (testo, azione con il suo valore, attiva).
@@ -505,11 +501,7 @@ fn menu(ancora: &gtk::Widget, voci: &[(&str, &str, bool)], scelto: impl Fn(Strin
     pop.set_halign(gtk::Align::Start);
     pop.insert_action_group("editor", Some(&gruppo));
     pop.set_parent(ancora);
-    pop.connect_closed(|p| {
-        let p = p.clone();
-        glib::idle_add_local_once(move || p.unparent());
-    });
-    pop.popup();
+    super::util::apri_al_volo(&pop);
 }
 
 fn riga_campo(testo: &str, campo: &impl IsA<gtk::Widget>) -> gtk::Grid {

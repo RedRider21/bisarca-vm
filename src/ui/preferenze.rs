@@ -715,6 +715,8 @@ pub fn apri(app: &gtk::Application, padre: Option<&gtk::Window>, sezione: Option
     }
     finestra.add_css_class("bisarca");
     APERTA.with(|a| *a.borrow_mut() = Some(finestra.downgrade()));
+    // chiusa, non va ripresentata: resta in memoria ma non risponde più
+    finestra.connect_unrealize(|_| APERTA.with(|a| *a.borrow_mut() = None));
     let rif: Rc<RefCell<Option<gtk::Window>>> = Rc::new(RefCell::new(Some(finestra.clone())));
 
     // gli avvisi si aggiornano dopo ogni scorciatoia cambiata e ogni mezzo secondo

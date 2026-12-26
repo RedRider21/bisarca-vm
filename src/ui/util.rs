@@ -61,6 +61,36 @@ pub fn non_disponibile(parent: Option<&gtk::Window>, funzione: &str) {
     d.present();
 }
 
+thread_local! {
+    /// L'ultimo menu creato al volo, ancora attaccato al suo widget.
+    static MENU_AL_VOLO: std::cell::RefCell<Option<gtk::glib::WeakRef<gtk::Popover>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Apre un menu creato al volo, già attaccato al suo widget. Alla chiusura non
+/// lo si stacca: GTK 4.6 lo crederebbe ancora sotto il puntatore e alla
+/// successiva impaginazione il programma cadrebbe. Si stacca quando se ne apre
+/// un altro o quando sparisce il widget che lo contiene.
+pub fn apri_al_volo(pop: &impl IsA<gtk::Popover>) {
+    let stacca = |p: gtk::Popover| {
+        if p.parent().is_some() {
+            p.unparent();
+        }
+    };
+    let pop = pop.upcast_ref::<gtk::Popover>();
+    if let Some(p) = MENU_AL_VOLO.with(|m| m.replace(Some(pop.downgrade()))).and_then(|p| p.upgrade()) {
+        stacca(p);
+    }
+    if let Some(padre) = pop.parent() {
+        let debole = pop.downgrade();
+        padre.connect_destroy(move |_| {
+            if let Some(p) = debole.upgrade() {
+                stacca(p);
+            }
+        });
+    }
+    pop.popup();
+}
+
 #[cfg(test)]
 mod test {
     #[test]

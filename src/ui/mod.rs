@@ -13,6 +13,7 @@ pub mod impostazioni;
 pub mod macchina;
 pub mod inoltro;
 pub mod menu;
+pub mod modalita;
 pub mod nuova_vm;
 pub mod password;
 pub mod preferenze;

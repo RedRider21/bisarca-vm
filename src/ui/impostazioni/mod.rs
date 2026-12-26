@@ -24,10 +24,6 @@ use crate::ui::util::tr;
 use crate::vm::{Firmware, Vm};
 use campi::Sezione;
 
-thread_local! {
-    /// Ultima modalità scelta (Base/Esperto), ricordata fra un'apertura e l'altra.
-    static ESPERTO: Cell<bool> = const { Cell::new(true) };
-}
 
 /// Controlli prima di salvare: (errori bloccanti, avvisi).
 fn verifica(vm: &Vm) -> (Vec<String>, Vec<String>) {
@@ -157,6 +153,8 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
             let mut vm = m.borrow().clone();
             vm.nome = vm.nome.trim().to_string();
             let mut g = glob.borrow_mut();
+            // cambiata forse con questa finestra aperta
+            g.modalita = Globale::carica().modalita;
             let risultato = config::rinomina_vm(&mut g, &percorso, &mut vm, &vecchio_nome)
                 .and_then(|nuovo| {
                     if vm.sistema.ripristina_chiavi {
@@ -341,7 +339,7 @@ pub fn telaio(finestra: &gtk::Window, sezioni: &[Sezione]) -> Telaio {
             }
         })
     };
-    if ESPERTO.with(|e| e.get()) {
+    if crate::ui::modalita::esperto() {
         esperto.set_active(true);
     } else {
         base.set_active(true);
@@ -350,7 +348,7 @@ pub fn telaio(finestra: &gtk::Window, sezioni: &[Sezione]) -> Telaio {
     {
         let (ap, scorri) = (applica.clone(), scorri.clone());
         esperto.connect_toggled(move |b| {
-            ESPERTO.with(|e| e.set(b.is_active()));
+            crate::ui::modalita::imposta(b.is_active());
             ap();
             // come VirtualBox: cambiando modalità la pagina riparte dall'inizio
             scorri.vadjustment().set_value(0.0);

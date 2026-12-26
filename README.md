@@ -72,9 +72,10 @@ Versione **0.7.0**, in sviluppo (tappa 1 di 4).
 | Finestra principale: strumenti, elenco macchine, scheda Dettagli, menu, menu col tasto destro sulle macchine e scorciatoie da tastiera come VirtualBox 7.2 | ✅ |
 | Tipi di sistema operativo: tutti i 228 di VirtualBox 7.2 (196 su un computer x86, 32 e 64 bit; gli ARM solo su un computer ARM), con gli stessi valori consigliati e la stessa scelta automatica dal nome | ✅ |
 | Pagina Home | ✅ |
+| Modalità Base/Esperto per tutto il programma, come VirtualBox: si sceglie dalla Home al primo avvio, dalle Preferenze o dalle Impostazioni e vale subito. In Base spariscono gli strumenti Supporti e Rete, «Clona», «Sposta» e il Gestore file, e la procedura «Nuova» va a pagine | ✅ |
 | Configurazione su disco (`Bisarca.json` + un file `.bvm` per VM) | ✅ |
 | Finestra Impostazioni: tutte le 10 sezioni, modalità Base/Esperto, ricerca, avvisi, rinomina della VM | ✅ |
-| Procedura "Nuova macchina virtuale": sezioni richiudibili, riconoscimento del sistema dal nome e dalla ISO, installazione non presidiata (dati raccolti), creazione del disco con qemu-img (QCOW2, VDI, VHD, VMDK, RAW) | ✅ |
+| Procedura "Nuova macchina virtuale": sezioni richiudibili in Esperto, pagine con Indietro, Avanti e riepilogo in Base, riconoscimento del sistema dal nome e dalla ISO, installazione non presidiata (dati raccolti), creazione del disco con qemu-img (QCOW2, VDI, VHD, VMDK, RAW) | ✅ |
 | Avvio delle VM con QEMU su Linux: Avvia (normale / senza interfaccia), Pausa, Reset, Spegnimento ACPI, Spegni, Salva lo stato e ripresa, Scarta lo stato; stato aggiornato nell'elenco, ricollegamento alle VM accese alla riapertura, avvisi per le impostazioni che QEMU non permette, errori con il registro `Logs/Bisarca.log` | ✅ |
 | Tutte le impostazioni provate con QEMU vero (38 configurazioni): [VERIFICA-IMPOSTAZIONI.md](VERIFICA-IMPOSTAZIONI.md) | ✅ |
 | Rimuovi (solo dall'elenco o eliminando tutti i file, con i dischi non usati da altre macchine) e Apri una macchina esistente (`.bvm`) | ✅ |

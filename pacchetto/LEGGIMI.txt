@@ -44,6 +44,9 @@ REQUISITI
 DATI
   - Configurazione: ~/.config/BisarcaVM (oppure la cartella in $BISARCA_USER_HOME).
   - Macchine: ~/Bisarca VMs (si cambia in File → Preferenze).
+  - Al primo avvio Bisarca è in modalità Base, più semplice. Per vedere tutto
+    (Supporti, Rete, Clona, Sposta, Gestore file) scegli Esperto nella Home o in
+    File → Preferenze.
   - VirtualBox e le sue macchine non vengono toccati.
 
 AGGIORNAMENTI

@@ -391,6 +391,20 @@ expander-widget.sezione-procedura > box > title > expander {
   background-color: #ebeae9;
   padding: 8px 10px;
 }
+.titolo-pagina-procedura {
+  font-size: 130%;
+  font-weight: bold;
+}
+.riepilogo-procedura {
+  border: 1px solid #c9c8c6;
+  background-color: #ffffff;
+}
+.riga-riepilogo {
+  padding: 1px 6px;
+}
+.riga-riepilogo.pari {
+  background-color: #eeedeb;
+}
 .fondo-procedura button {
   min-width: 64px;
 }

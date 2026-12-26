@@ -58,11 +58,30 @@ pub struct Globale {
     pub gruppi: Vec<crate::gruppi::GruppoSalvato>,
     /// File → Preferenze.
     pub preferenze: Preferenze,
+    /// Base o Esperto, per tutto il programma.
+    #[serde(default = "modalita_mancante")]
+    pub modalita: Modalita,
     /// Ultimo controllo degli aggiornamenti riuscito (secondi Unix, 0 = mai).
     pub ultimo_controllo: i64,
     /// Strumento Rete.
     pub reti_nat: Vec<ReteNat>,
     pub reti_solo_host: Vec<ReteSoloHost>,
+}
+
+/// Quanto mostra l'interfaccia. Finché l'utente non sceglie vale Base, come in
+/// VirtualBox, e la Home propone la scelta.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Modalita {
+    #[default]
+    NonScelta,
+    Base,
+    Esperto,
+    /// File scritto da una versione che non aveva la scelta: si decide leggendo.
+    Mancante,
+}
+
+fn modalita_mancante() -> Modalita {
+    Modalita::Mancante
 }
 
 /// Preferenze globali (File → Preferenze), le stesse di VirtualBox 7.2.
@@ -135,6 +154,7 @@ impl Default for Globale {
             dettagli_chiusi: Vec::new(),
             gruppi: Vec::new(),
             preferenze: Preferenze::default(),
+            modalita: Modalita::NonScelta,
             ultimo_controllo: 0,
             reti_nat: vec![ReteNat::default()],
             reti_solo_host: vec![ReteSoloHost::default()],
@@ -159,16 +179,29 @@ pub fn cartella_utente() -> PathBuf {
     }
 }
 
+/// Il file della configurazione globale, per accorgersi se cambia.
+pub fn file_globale() -> gtk::gio::File {
+    gtk::gio::File::for_path(cartella_utente().join(FILE_GLOBALE))
+}
+
 impl Globale {
     pub fn carica() -> Globale {
         let file = cartella_utente().join(FILE_GLOBALE);
         match fs::read_to_string(&file) {
-            Ok(s) => serde_json::from_str(&s).unwrap_or_else(|e| {
+            Ok(s) => serde_json::from_str(&s).map(Globale::completa).unwrap_or_else(|e| {
                 eprintln!("bisarca: {} non leggibile ({e}); uso i valori predefiniti", file.display());
                 Globale::default()
             }),
             Err(_) => Globale::default(),
         }
+    }
+
+    /// Chi aggiorna e ha già delle macchine continua a vedere tutto (Esperto).
+    fn completa(mut self) -> Globale {
+        if self.modalita == Modalita::Mancante {
+            self.modalita = if self.macchine.is_empty() { Modalita::NonScelta } else { Modalita::Esperto };
+        }
+        self
     }
 
     pub fn salva(&self) -> io::Result<()> {
@@ -403,6 +436,17 @@ pub fn percorso_nuova_vm(cartella_macchine: &Path, nome: &str) -> PathBuf {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn modalita_alla_prima_lettura() {
+        let leggi = |t: &str| serde_json::from_str::<Globale>(t).unwrap().completa().modalita;
+        // chi aggiorna con delle macchine continua a vedere tutto
+        assert_eq!(leggi(r#"{"macchine":[{"uuid":"u","percorso":"/a.bvm"}]}"#), Modalita::Esperto);
+        assert_eq!(leggi(r#"{"macchine":[]}"#), Modalita::NonScelta);
+        // una scelta fatta (o non ancora fatta) resta anche creando macchine
+        assert_eq!(leggi(r#"{"modalita":"Base","macchine":[{"uuid":"u","percorso":"/a.bvm"}]}"#), Modalita::Base);
+        assert_eq!(leggi(r#"{"modalita":"NonScelta","macchine":[{"uuid":"u","percorso":"/a.bvm"}]}"#), Modalita::NonScelta);
+    }
 
     #[test]
     fn salva_e_ricarica_in_cartella_isolata() {

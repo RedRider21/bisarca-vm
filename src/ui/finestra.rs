@@ -15,7 +15,7 @@ use gtk::{gio, glib};
 use super::strumento_rete::Strumento as StrumentoRete;
 use super::util::{etichetta, etichetta_markup, svuota, tr};
 use super::{dettagli, icone, menu};
-use crate::config::{self, Globale};
+use crate::config::{self, Globale, Modalita};
 use crate::esecuzione::{self, Sessione};
 use crate::gruppi::{self, Voce};
 use crate::qemu::Schermata;
@@ -58,6 +58,8 @@ struct Widget {
     btn_avvia: gtk::Button,
     btn_avvia_menu: gtk::MenuButton,
     btn_impostazioni: gtk::Button,
+    /// Home: scelta fra Base ed Esperto, finché non è fatta.
+    scelta_modalita: gtk::Box,
     barra_cerca: gtk::Box,
     campo_cerca: gtk::Entry,
     conta_cerca: gtk::Label,
@@ -76,6 +78,7 @@ pub struct Gestore {
     strumento: RefCell<String>,
     w: std::cell::OnceCell<Widget>,
     rete: std::cell::OnceCell<Rc<StrumentoRete>>,
+    sorveglia: std::cell::OnceCell<gio::FileMonitor>,
     aggiornando: Cell<bool>,
     /// Righe dell'elenco (gruppi e macchine), nello stesso ordine del ListBox.
     righe: RefCell<Vec<Voce>>,
@@ -161,8 +164,8 @@ impl Gestore {
 
     fn menu_contestuale(&self) -> gio::Menu {
         match self.selezione_menu() {
-            menu::Selezione::Gruppo => menu::gruppo(false),
-            s => menu::contestuale_macchina(&s),
+            menu::Selezione::Gruppo => menu::gruppo(false, self.vista()),
+            s => menu::contestuale_macchina(&s, self.vista()),
         }
     }
 
@@ -244,6 +247,7 @@ impl Gestore {
             w.elenco.select_row(w.elenco.row_at_index(pos as i32).as_ref());
         }
         self.aggiornando.set(false);
+        self.applica_vista();
         self.selezione_cambiata();
     }
 
@@ -641,9 +645,10 @@ impl Gestore {
 
     /// Abilita o disabilita le azioni: pulsanti e voci di menu le seguono da soli.
     fn abilita(&self, azioni: &[&str], si: bool) {
+        let vista = self.vista();
         for nome in azioni {
             if let Some(a) = self.w().finestra.lookup_action(nome).and_then(|a| a.downcast::<gio::SimpleAction>().ok()) {
-                a.set_enabled(si);
+                a.set_enabled(si && vista.azione(nome));
             }
         }
     }
@@ -676,11 +681,41 @@ impl Gestore {
     }
 
     fn aggiorna_menu(&self) {
-        let modello = menu::barra(&self.strumento.borrow(), &self.selezione_menu());
+        let modello = menu::barra(&self.strumento.borrow(), &self.selezione_menu(), self.vista());
         self.w().barra_menu.set_menu_model(Some(&modello));
     }
 
+    fn vista(&self) -> menu::Vista {
+        menu::Vista { esperto: self.glob.borrow().modalita == Modalita::Esperto, macchine: !self.vm.borrow().is_empty() }
+    }
+
+    /// Mostra solo gli strumenti, le schede e le voci della modalità attuale.
+    fn applica_vista(&self) {
+        let (w, vista) = (self.w(), self.vista());
+        for (i, (id, _, _)) in STRUMENTI.iter().enumerate() {
+            if let Some(r) = w.strumenti.row_at_index(i as i32) {
+                r.set_visible(vista.strumento(id));
+            }
+        }
+        for ((id, _, _), (b, _)) in SCHEDE.iter().zip(&w.pulsanti_scheda) {
+            b.set_visible(vista.scheda(id));
+        }
+        w.scelta_modalita.set_visible(self.glob.borrow().modalita == Modalita::NonScelta);
+        // se quello che si stava guardando è sparito
+        let strumento = self.strumento.borrow().clone();
+        if !vista.strumento(&strumento) {
+            self.mostra_strumento("home");
+        }
+        if w.schede.visible_child_name().is_some_and(|s| !vista.scheda(&s)) {
+            let _ = WidgetExt::activate_action(&w.finestra, "win.scheda", Some(&"dettagli".to_variant()));
+        }
+    }
+
     fn mostra_strumento(&self, id: &str) {
+        // le scorciatoie di uno strumento nascosto non fanno niente
+        if !self.vista().strumento(id) {
+            return;
+        }
         let w = self.w();
         let pagina = if matches!(id, "home" | "macchine" | "rete") { id } else { "altro" };
         if pagina == "altro" {
@@ -710,6 +745,9 @@ impl Gestore {
     }
 
     fn mostra_scheda(&self, id: &str) {
+        if !self.vista().scheda(id) {
+            return;
+        }
         let w = self.w();
         w.schede.set_visible_child_name(id);
         for ((sid, _, _), (btn, lab)) in SCHEDE.iter().zip(&w.pulsanti_scheda) {
@@ -885,7 +923,42 @@ fn riga_gruppo(percorso: &str, livello: usize, aperto: bool, sottogruppi: usize,
     (riga, contatori)
 }
 
-fn pagina_home() -> gtk::Box {
+/// Home, in basso finché non si sceglie: «Base» o «Esperto», come VirtualBox.
+fn scelta_modalita() -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    b.set_margin_start(9);
+    b.set_margin_end(10);
+    b.set_margin_top(24);
+    b.set_margin_bottom(12);
+    let testi = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    testi.set_hexpand(true);
+    let titolo = etichetta(&tr("Scegli la modalità!"));
+    titolo.add_css_class("titolo-home");
+    testi.append(&titolo);
+    for t in [
+        "All'inizio Bisarca VM nasconde alcune opzioni e alcuni strumenti e semplifica le procedure guidate.",
+        "La <b>modalità di base</b> è per chi non ha bisogno delle funzioni avanzate e preferisce un'interfaccia più semplice e pulita.",
+        "La <b>modalità esperta</b> è per chi vuole usare tutte le funzioni di Bisarca VM.",
+        "Scegli con i pulsanti a destra. Puoi sempre cambiare idea nelle Preferenze o nelle Impostazioni di una macchina.",
+    ] {
+        let l = etichetta_markup(&tr(t));
+        l.set_wrap(true);
+        testi.append(&l);
+    }
+    b.append(&testi);
+    let pulsanti = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    pulsanti.set_size_request(200, -1);
+    for (t, esperto) in [("Modalità di base", false), ("Modalità esperta", true)] {
+        let p = gtk::Button::with_label(&tr(t));
+        p.connect_clicked(move |_| super::modalita::imposta(esperto));
+        pulsanti.append(&p);
+    }
+    b.append(&pulsanti);
+    b
+}
+
+/// La pagina e il riquadro con la scelta della modalità.
+fn pagina_home() -> (gtk::Box, gtk::Box) {
     let pagina = gtk::Box::new(gtk::Orientation::Vertical, 0);
     pagina.add_css_class("pagina-home");
     let barra = barra_pulsanti();
@@ -944,7 +1017,9 @@ fn pagina_home() -> gtk::Box {
     illustrazione.set_margin_end(10);
     corpo.append(&illustrazione);
     pagina.append(&corpo);
-    pagina
+    let scelta = scelta_modalita();
+    pagina.append(&scelta);
+    (pagina, scelta)
 }
 
 fn azioni_rete(finestra: &gtk::ApplicationWindow, crea: bool, rimuovi: bool, proprieta: bool) {
@@ -1069,6 +1144,17 @@ thread_local! {
     static GESTORE: RefCell<std::rc::Weak<Gestore>> = RefCell::new(std::rc::Weak::new());
 }
 
+/// La modalità Base/Esperto è cambiata (da questa o da un'altra finestra).
+pub fn modalita_cambiata() {
+    let Some(g) = GESTORE.with(|g| g.borrow().upgrade()) else { return };
+    let nuova = Globale::carica().modalita;
+    if g.glob.borrow().modalita != nuova {
+        g.glob.borrow_mut().modalita = nuova;
+        g.applica_vista();
+        g.selezione_cambiata();
+    }
+}
+
 /// Mostra il gestore, creandolo se non c'è ancora.
 pub fn mostra(app: &gtk::Application) {
     match GESTORE.with(|g| g.borrow().upgrade()) {
@@ -1113,6 +1199,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         strumento: RefCell::new("home".into()),
         w: std::cell::OnceCell::new(),
         rete: std::cell::OnceCell::new(),
+        sorveglia: std::cell::OnceCell::new(),
         aggiornando: Cell::new(false),
         righe: RefCell::new(Vec::new()),
         contatori: RefCell::new(Vec::new()),
@@ -1132,7 +1219,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     finestra.add_css_class("bisarca");
 
     let radice = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let barra_menu = gtk::PopoverMenuBar::from_model(Some(&menu::barra("home", &menu::Selezione::Niente)));
+    let barra_menu = gtk::PopoverMenuBar::from_model(Some(&menu::barra("home", &menu::Selezione::Niente, g.vista())));
     barra_menu.add_css_class("barra-menu");
     radice.append(&barra_menu);
 
@@ -1173,7 +1260,8 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     // --- pagine degli strumenti ---
     let pagine = gtk::Stack::new();
     pagine.set_hexpand(true);
-    pagine.add_named(&pagina_home(), Some("home"));
+    let (home, scelta_modalita) = pagina_home();
+    pagine.add_named(&home, Some("home"));
 
     let macchine = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let barra = barra_pulsanti();
@@ -1247,12 +1335,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
                     });
                 });
             }
-            pop.connect_closed(|p| {
-                let p = p.clone();
-                // si stacca dopo che l'azione scelta è partita
-                glib::idle_add_local_once(move || p.unparent());
-            });
-            pop.popup();
+            super::util::apri_al_volo(&pop);
         });
         elenco.add_controller(clic);
     }
@@ -1347,6 +1430,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     finestra.set_child(Some(&radice));
 
     let _ = g.w.set(Widget {
+        scelta_modalita,
         finestra: finestra.clone(),
         barra_menu,
         pagine,
@@ -1506,6 +1590,11 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     g.mostra_strumento(iniziale);
     g.mostra_scheda("dettagli");
     GESTORE.with(|x| *x.borrow_mut() = Rc::downgrade(&g));
+    // le finestre delle macchine sono altri processi: anche da lì si apre Preferenze
+    if let Ok(m) = config::file_globale().monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) {
+        m.connect_changed(|_, _, _, _| modalita_cambiata());
+        let _ = g.sorveglia.set(m);
+    }
     if mostra {
         super::aggiornamenti::periodico(finestra.upcast_ref());
         finestra.present();
@@ -1531,7 +1620,7 @@ fn installa_azioni(g: &Rc<Gestore>) {
     {
         let g = g.clone();
         scheda.connect_activate(move |a, p| {
-            if let Some(id) = p.and_then(|v| v.get::<String>()) {
+            if let Some(id) = p.and_then(|v| v.get::<String>()).filter(|id| g.vista().scheda(id)) {
                 a.set_state(&id.to_variant());
                 g.mostra_scheda(&id);
             }

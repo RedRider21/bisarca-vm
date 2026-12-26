@@ -28,6 +28,47 @@ fn sottomenu(m: &gio::Menu, testo: &str, voci: &[(&str, &str)]) {
     m.append_submenu(Some(&tr(testo)), &s);
 }
 
+/// Che cosa si vede: in modalità Base VirtualBox nasconde gli strumenti
+/// Supporti e Rete, Clona, Sposta e la scheda Gestore file; lo strumento
+/// Macchine c'è solo se c'è almeno una macchina.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vista {
+    pub esperto: bool,
+    pub macchine: bool,
+}
+
+impl Vista {
+    pub fn strumento(&self, id: &str) -> bool {
+        match id {
+            "supporti" | "rete" => self.esperto,
+            "macchine" => self.macchine,
+            _ => true,
+        }
+    }
+
+    pub fn scheda(&self, id: &str) -> bool {
+        id != "file" || self.esperto
+    }
+
+    pub fn azione(&self, nome: &str) -> bool {
+        !matches!(nome, "clona" | "sposta") || self.esperto
+    }
+
+    /// Le voci dei menu che si vedono in questa modalità.
+    fn voci<'a>(&self, voci: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+        let si = |a: &str| {
+            if let Some(id) = a.strip_prefix("win.strumento::") {
+                self.strumento(id)
+            } else if let Some(id) = a.strip_prefix("win.scheda::") {
+                self.scheda(id)
+            } else {
+                self.azione(a.strip_prefix("win.").unwrap_or(a))
+            }
+        };
+        voci.iter().copied().filter(|(_, a)| si(a)).collect()
+    }
+}
+
 /// Cosa è selezionato nell'elenco delle macchine: decide il secondo menu.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Selezione {
@@ -91,18 +132,18 @@ fn avvia_ferma(m: &gio::Menu) {
     m.append_section(None, &s);
 }
 
-fn strumenti_vm(m: &gio::Menu) {
+fn strumenti_vm(m: &gio::Menu, vista: Vista) {
     let s = gio::Menu::new();
     sottomenu(
         &s,
         "Strumenti",
-        &[
+        &vista.voci(&[
             ("Dettagli", "win.scheda::dettagli"),
             ("Istantanee", "win.scheda::istantanee"),
             ("Log", "win.scheda::registri"),
             ("Attività", "win.scheda::risorse"),
             ("Gestore file", "win.scheda::file"),
-        ],
+        ]),
     );
     m.append_section(None, &s);
 }
@@ -121,7 +162,7 @@ fn coda(m: &gio::Menu) {
 
 /// Menu «Gruppo» (barra dei menu, `con_strumenti`) e menu col tasto destro su un
 /// gruppo: stesse voci di VirtualBox 7.2, il secondo senza «Strumenti».
-pub fn gruppo(con_strumenti: bool) -> gio::Menu {
+pub fn gruppo(con_strumenti: bool, vista: Vista) -> gio::Menu {
     let m = gio::Menu::new();
     sezione(&m, &[("Nuova macchina...", "win.nuova"), ("Apri macchina...", "win.apri")]);
     let s = gio::Menu::new();
@@ -131,13 +172,13 @@ pub fn gruppo(con_strumenti: bool) -> gio::Menu {
     m.append_section(None, &s);
     avvia_ferma(&m);
     if con_strumenti {
-        strumenti_vm(&m);
+        strumenti_vm(&m, vista);
     }
     coda(&m);
     m
 }
 
-pub fn file() -> gio::Menu {
+pub fn file(vista: Vista) -> gio::Menu {
     let m = gio::Menu::new();
     sezione(&m, &[("Preferenze...", "app.preferenze")]);
     sezione(
@@ -151,7 +192,7 @@ pub fn file() -> gio::Menu {
     sottomenu(
         &s,
         "Strumenti",
-        &[
+        &vista.voci(&[
             ("Home", "win.strumento::home"),
             ("Macchine", "win.strumento::macchine"),
             ("Estensioni", "win.strumento::estensioni"),
@@ -159,7 +200,7 @@ pub fn file() -> gio::Menu {
             ("Rete", "win.strumento::rete"),
             ("Cloud", "win.strumento::cloud"),
             ("Risorse", "win.strumento::risorse"),
-        ],
+        ]),
     );
     m.append_section(None, &s);
     sezione(
@@ -196,19 +237,20 @@ fn macchina_ridotto() -> gio::Menu {
     m
 }
 
-fn macchina_completo(sel: &Selezione) -> gio::Menu {
+fn macchina_completo(sel: &Selezione, vista: Vista) -> gio::Menu {
     let m = gio::Menu::new();
     sezione(&m, &[("Nuova...", "win.nuova"), ("Apri...", "win.apri")]);
 
     let s = gio::Menu::new();
     voce(&s, "Impostazioni...", "win.impostazioni");
-    voce(&s, "Clona...", "win.clona");
-    voce(&s, "Sposta...", "win.sposta");
+    for (t, a) in vista.voci(&[("Clona...", "win.clona"), ("Sposta...", "win.sposta")]) {
+        voce(&s, t, a);
+    }
     voce(&s, "Rimuovi...", "win.rimuovi");
     sposta_nel_gruppo(&s, sel);
     m.append_section(None, &s);
     avvia_ferma(&m);
-    strumenti_vm(&m);
+    strumenti_vm(&m, vista);
     coda(&m);
     m
 }
@@ -216,12 +258,13 @@ fn macchina_completo(sel: &Selezione) -> gio::Menu {
 /// Menu che si apre col tasto destro su una macchina dell'elenco: stesse voci e
 /// stesso ordine di VirtualBox 7.2 (verificato sul programma originale).
 /// «Esporta in OCI» è spenta come in VirtualBox senza un profilo cloud.
-pub fn contestuale_macchina(sel: &Selezione) -> gio::Menu {
+pub fn contestuale_macchina(sel: &Selezione, vista: Vista) -> gio::Menu {
     let m = gio::Menu::new();
     let s = gio::Menu::new();
     voce(&s, "Impostazioni...", "win.impostazioni");
-    voce(&s, "Clona...", "win.clona");
-    voce(&s, "Sposta...", "win.sposta");
+    for (t, a) in vista.voci(&[("Clona...", "win.clona"), ("Sposta...", "win.sposta")]) {
+        voce(&s, t, a);
+    }
     voce(&s, "Esporta in OCI...", "win.esporta-oci");
     voce(&s, "Rimuovi...", "win.rimuovi");
     sposta_nel_gruppo(&s, sel);
@@ -274,15 +317,15 @@ fn menu_strumento(strumento: &str) -> (String, gio::Menu) {
 
 /// Modello completo della barra dei menu per lo strumento attivo.
 /// `sel`: cosa è selezionato nello strumento Macchine.
-pub fn barra(strumento: &str, sel: &Selezione) -> gio::Menu {
+pub fn barra(strumento: &str, sel: &Selezione, vista: Vista) -> gio::Menu {
     let barra = gio::Menu::new();
-    barra.append_submenu(Some(&tr("_File")), &file());
+    barra.append_submenu(Some(&tr("_File")), &file(vista));
     match strumento {
         "home" => barra.append_submenu(Some(&tr("_Macchina")), &macchina_ridotto()),
         "macchine" => match sel {
             Selezione::Niente => barra.append_submenu(Some(&tr("_Macchina")), &macchina_ridotto()),
-            Selezione::Macchina { .. } => barra.append_submenu(Some(&tr("_Macchina")), &macchina_completo(sel)),
-            Selezione::Gruppo => barra.append_submenu(Some(&tr("_Gruppo")), &gruppo(true)),
+            Selezione::Macchina { .. } => barra.append_submenu(Some(&tr("_Macchina")), &macchina_completo(sel, vista)),
+            Selezione::Gruppo => barra.append_submenu(Some(&tr("_Gruppo")), &gruppo(true, vista)),
         },
         altro => {
             barra.append_submenu(Some(&tr("_Macchina")), &macchina_ridotto());
@@ -292,4 +335,42 @@ pub fn barra(strumento: &str, sel: &Selezione) -> gio::Menu {
     }
     barra.append_submenu(Some(&tr("_Aiuto")), &aiuto());
     barra
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    fn azioni(m: &gio::MenuModel, v: &mut Vec<String>) {
+        for i in 0..m.n_items() {
+            if let Some(a) = m.item_attribute_value(i, "action", None).and_then(|a| a.get::<String>()) {
+                let t = m.item_attribute_value(i, "target", None).and_then(|t| t.get::<String>());
+                v.push(t.map(|t| format!("{a}::{t}")).unwrap_or(a));
+            }
+            for l in ["section", "submenu"] {
+                if let Some(s) = m.item_link(i, l) {
+                    azioni(&s, v);
+                }
+            }
+        }
+    }
+
+    /// Rilevato sul VirtualBox 7.2 vero, confrontando le due modalità.
+    #[test]
+    fn voci_nascoste_in_base() {
+        let sel = Selezione::Macchina { gruppo: "/".into(), destinazioni: vec![] };
+        let elenco = |esperto| {
+            let vista = Vista { esperto, macchine: true };
+            let mut v = Vec::new();
+            azioni(barra("macchine", &sel, vista).upcast_ref(), &mut v);
+            azioni(contestuale_macchina(&sel, vista).upcast_ref(), &mut v);
+            v
+        };
+        let (base, esperto) = (elenco(false), elenco(true));
+        let mut tolte: Vec<_> = esperto.iter().filter(|a| !base.contains(a)).cloned().collect();
+        tolte.sort();
+        tolte.dedup();
+        assert_eq!(tolte, ["win.clona", "win.scheda::file", "win.sposta", "win.strumento::rete", "win.strumento::supporti"]);
+        assert!(base.iter().all(|a| esperto.contains(a)));
+    }
 }

@@ -1058,12 +1058,7 @@ impl Riquadro {
         p.set_halign(gtk::Align::Start);
         let (x, y) = self.vista.translate_coordinates(&self.radice, x, y).unwrap_or((x, y));
         p.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-        // si stacca dopo che la voce scelta ha avuto effetto
-        p.connect_closed(|p| {
-            let p = p.clone();
-            glib::idle_add_local_once(move || p.unparent());
-        });
-        p.popup();
+        super::util::apri_al_volo(&p);
     }
 }
 
