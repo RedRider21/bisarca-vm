@@ -124,7 +124,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Ethernet tramite USB (usbnet) | sì (nuovo) | `usb-net` | ✅ |
 | Intel 82574L, Realtek RTL8139 | sì (in più) | `e1000e`, `rtl8139` | ✅ |
 | Indirizzo MAC, cavo collegato | sì | `mac=`, `set_link` via QMP | ✅ |
-| Modalità promiscua | sì | — | salvata ma non applicata: vale sempre «Nega» (alle macchine arrivano solo i pacchetti per loro) |
+| Modalità promiscua (Nega, Permetti MV, Permetti tutto) | sì | switch di Bisarca (`src/rete.rs`), un socket per scheda | ✅ provata con una macchina a tre schede: 100 pacchetti fra due altre macchine → 0 / 100 / 100; traffico del computer in bridge visto solo da «Permetti tutto». Richiede QEMU 9.2 (prima, la rete interna mostra tutto a tutti) |
 
 ## Porte seriali (4)
 
@@ -175,7 +175,7 @@ Le voci ⚠️ hanno un avviso esplicito all'avvio: nessuna impostazione viene
 ignorata in silenzio. In ordine di utilità:
 
 1. ~~cifratura con i cloni collegati~~ (fatta);
-2. modalità promiscua;
+2. ~~modalità promiscua~~ (fatta);
 3. registrazione: puntatore del mouse e schermi oltre il primo.
 
 Su **Windows** vanno ancora provati: WHPX, audio `dsound`, pipe con nome per

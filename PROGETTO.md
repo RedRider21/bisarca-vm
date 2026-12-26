@@ -454,6 +454,15 @@ riprende la macchina e spiega il limite.
 - Stati salvati: in coda al file c'è una marca (QEMU non la legge). Senza marca lo stato è della 0.7.0 o
   precedente e si riapre con i dispositivi che aveva allora.
 
+## Modalità promiscua (26/12/2026)
+- `src/rete.rs`: ogni scheda ha un socket suo, `<rete>-<mac>-<0|1|2>.sock` (0 Nega, 1 Permetti MV, 2 Permetti tutto).
+  `assicura` lo chiede allo switch con un messaggio di 7 byte sul socket della rete, che risponde con lo stesso. Uno
+  switch nuovo riapre i socket trovati, così le macchine accese si ricollegano. Il MAC di una scheda è quello delle
+  Impostazioni e non si impara: chi finge di essere un'altra macchina non ne riceve i pacchetti.
+- «Permetti MV» esclude ciò che entra dalle porte esterne (computer, rete vera); il NAT conta come una macchina.
+  In bridge il traffico del computer entra nello switch solo se c'è una scheda «Permetti tutto». `bisarca-rete` non cambia.
+- MAC: fino alla 0.7.0 le quattro schede nuove avevano lo stesso (`vec![x; 4]`); `Vm::separa_mac` corregge al caricamento.
+
 ## Installatore e scelta di QEMU (26/12/2026)
 - `pacchetto/installa.sh`: QEMU incluso, del sistema o da scaricare; componenti a scelta. La scelta «sistema» è il file
   `usa-qemu-del-sistema` accanto a `bisarca`, letto da `motore::cartella()`.

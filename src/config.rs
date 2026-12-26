@@ -195,7 +195,9 @@ impl Globale {
 
 pub fn carica_vm(percorso: &Path) -> io::Result<Vm> {
     let s = fs::read_to_string(percorso)?;
-    serde_json::from_str(&s).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    let mut vm: Vm = serde_json::from_str(&s).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    vm.separa_mac();
+    Ok(vm)
 }
 
 pub fn salva_vm(vm: &Vm, percorso: &Path) -> io::Result<()> {

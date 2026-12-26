@@ -624,6 +624,13 @@ mod test {
             })
             .collect();
         assert_eq!(arrivati, [false, true, false, true]);
+        // i file di questa prova, nella cartella vera delle reti
+        let radice = sock.file_stem().unwrap().to_string_lossy().into_owned();
+        for f in std::fs::read_dir(cartella()).unwrap().flatten() {
+            if f.file_name().to_string_lossy().starts_with(&radice) {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
     }
 
     #[test]

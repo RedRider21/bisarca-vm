@@ -727,7 +727,8 @@ pub struct Vm {
 
 impl Default for Vm {
     fn default() -> Self {
-        let mut rete = vec![SchedaRete::default(); 4];
+        // non «vec![…; 4]»: copierebbe lo stesso MAC su tutte
+        let mut rete: Vec<_> = (0..4).map(|_| SchedaRete::default()).collect();
         rete[0].abilitata = true;
         Vm {
             cifra_dischi: false,
@@ -853,6 +854,19 @@ impl Vm {
         }
     }
 
+    /// Fino alla 0.7.0 le schede di una macchina nuova avevano tutte lo stesso
+    /// MAC. La prima lo tiene, le altre prendono i successivi (sempre gli
+    /// stessi a ogni caricamento).
+    pub fn separa_mac(&mut self) {
+        for i in 1..self.rete.len() {
+            let mut n = u64::from_str_radix(&self.rete[i].mac, 16).unwrap_or(0);
+            while n != 0 && self.rete[..i].iter().any(|s| u64::from_str_radix(&s.mac, 16) == Ok(n)) {
+                n = (n & !0xff_ffff) | ((n + 1) & 0xff_ffff);
+                self.rete[i].mac = format!("{n:012X}");
+            }
+        }
+    }
+
     /// Nome dell'istantanea corrente, mostrato tra parentesi nell'elenco delle VM.
     pub fn nome_istantanea_corrente(&self) -> Option<&str> {
         let radice = self.istantanee.as_ref()?;
@@ -872,6 +886,16 @@ pub fn genera_mac() -> String {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn ogni_scheda_ha_il_suo_mac() {
+        let diversi = |vm: &Vm| vm.rete.iter().map(|s| s.mac.clone()).collect::<std::collections::HashSet<_>>().len();
+        let mut vm = Vm::default();
+        assert_eq!(diversi(&vm), 4);
+        vm.rete.iter_mut().for_each(|s| s.mac = "080027FFFFFE".into());
+        vm.separa_mac();
+        assert_eq!(vm.rete.iter().map(|s| &s.mac[..]).collect::<Vec<_>>(), ["080027FFFFFE", "080027FFFFFF", "080027000000", "080027000001"]);
+    }
 
     #[test]
     fn json_andata_e_ritorno() {
