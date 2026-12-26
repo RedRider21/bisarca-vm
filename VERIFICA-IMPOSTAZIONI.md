@@ -99,7 +99,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Voce | Bisarca | In QEMU | Stato |
 |---|---|---|---|
 | Abilita audio | sì | `-audiodev` | ✅ |
-| Driver dell'host (Predefinito, PulseAudio, ALSA, OSS, Nullo) | sì | `pa`, `alsa`, `oss`, `none`; `dsound` su Windows | ✅ |
+| Driver dell'host (Predefinito, PulseAudio, ALSA, OSS, Nullo) | sì | `pa`, `alsa`, `oss`, `none`; `dsound` su Windows | ✅ se l'audio del computer manca la macchina parte lo stesso, muta e con un avviso (provato in Debian 13 senza server audio) |
 | Controller (Intel HD Audio, ICH AC97, SoundBlaster 16) | sì | `intel-hda`, `AC97`, `sb16` | ✅ tutti |
 | Uscita / ingresso audio | sì | `hda-duplex` / `hda-output` | ✅ ⚠️ l'uscita non si esclude se l'ingresso è attivo |
 

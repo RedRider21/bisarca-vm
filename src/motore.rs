@@ -109,6 +109,50 @@ fn elenca(opzione: &str, voce: &str) -> bool {
         .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.trim() == voce || l.starts_with(&format!("name \"{voce}\""))))
 }
 
+/// Il QEMU in uso riesce ad aprire questo audio del computer? Lo si chiede a
+/// QEMU stesso (una ventina di millisecondi, senza macchina): dalla 9 in poi,
+/// se l'audio manca, si rifiuta di partire.
+fn audio_funziona(backend: &str) -> bool {
+    use std::io::Write;
+    use std::process::Stdio;
+    let figlio = std::process::Command::new(programma("qemu-system-x86_64"))
+        .args(["-machine", "none", "-nodefaults", "-display", "none", "-monitor", "stdio", "-audiodev", &format!("{backend},id=prova")])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn();
+    let Ok(mut figlio) = figlio else { return false };
+    if let Some(mut i) = figlio.stdin.take() {
+        let _ = i.write_all(b"quit\n");
+    }
+    // le versioni vecchie escono senza errore, ma lo scrivono
+    figlio.wait_with_output().is_ok_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stderr).contains("Could not init"))
+}
+
+/// Audio da usare per il driver scelto nelle Impostazioni, nella forma di
+/// `-audiodev`; «none» se nessuno funziona (la macchina parte senza suono,
+/// come in VirtualBox).
+pub fn audio(driver: &str) -> String {
+    let mut candidati: Vec<String> = Vec::new();
+    match driver {
+        "ALSA" => candidati.push("alsa".into()),
+        "OSS" => candidati.push("oss".into()),
+        "Audio Null" => {}
+        _ => {
+            candidati.push("pa".into());
+            // server avviato solo alla prima richiesta: c'è il canale, non ancora il processo
+            if let Some(canale) = std::env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join("pulse").join("native")).filter(|c| c.exists()) {
+                candidati.push(format!("pa,server=unix:{}", canale.to_string_lossy().replace(',', ",,")));
+            }
+            let scheda = std::fs::read_dir("/dev/snd").is_ok_and(|d| d.flatten().any(|f| f.file_name().to_string_lossy().starts_with("pcm")));
+            if driver == "Predefinito" && scheda {
+                candidati.push("alsa".into());
+            }
+        }
+    }
+    candidati.into_iter().find(|c| audio_funziona(c)).unwrap_or_else(|| "none".into())
+}
+
 /// Scheda grafica QXL.
 pub fn qxl() -> bool {
     static R: OnceLock<bool> = OnceLock::new();

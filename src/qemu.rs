@@ -112,6 +112,8 @@ pub struct Avvio {
     pub limite_cpu: bool,
     /// Il QEMU in uso ha virtio-multitouch-pci (dalla 8.0).
     pub multitocco: bool,
+    /// Audio del computer che funziona davvero (`motore::audio`); None = quello delle Impostazioni.
+    pub audio: Option<String>,
     /// Il QEMU in uso ha la scheda QXL.
     pub qxl: bool,
     pub appunti: Canale,
@@ -647,6 +649,10 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             "Predefinito" if amb.windows => "dsound",
             _ => "pa",
         };
+        let driver = avvio.audio.as_deref().unwrap_or(driver);
+        if driver == "none" && au.driver != "Audio Null" {
+            avvisi.push("L'audio del computer non è disponibile: la macchina parte senza suono.".into());
+        }
         arg(&["-audiodev", &format!("{driver},id=snd0")]);
         match au.controller {
             ControllerAudio::IntelHda => {
@@ -889,7 +895,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, registrazione: None, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, registrazione: None, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -1116,6 +1122,10 @@ mod test {
         assert!(ha(&c, ("-device", "isa-serial,chardev=ser0,iobase=0x3F8,irq=4")));
         assert!(ha(&c, ("-chardev", "null,id=ser1")));
         assert!(ha(&c, ("-device", "AC97,audiodev=snd0")));
+        assert!(contiene(&c, "pa,id=snd0"));
+        // senza server audio la macchina parte lo stesso, muta e con un avviso
+        let muto = comando(&vm, &amb(), &Avvio { audio: Some("none".into()), ..avvio() }).unwrap();
+        assert!(contiene(&muto, "none,id=snd0") && muto.avvisi.iter().any(|a| a.contains("senza suono")));
         assert!(contiene(&c, "ich9-usb-ehci1,id=usb"));
         assert!(!contiene(&c, "usb-host"), "nessun dispositivo collegato corrisponde al filtro");
         let mut a = amb();

@@ -459,8 +459,12 @@ riprende la macchina e spiega il limite.
   `usa-qemu-del-sistema` accanto a `bisarca`, letto da `motore::cartella()`.
 - Librerie mancanti: `ldd`; in apt il pacchetto viene da `motore/LIBRERIE.txt` (creato da `crea-pacchetto.sh`) e, se
   non c'è, si prova il nome con «t64»; dnf e zypper cercano da soli `libX.so.N()(64bit)`.
-- Provato: Mint vero (scelte 1 e 2, QEMU avviato quello giusto) e Debian 13 nudo solo con `--prova`. Da provare
-  l'installazione vera su Debian, Fedora, Arch, openSUSE (punto 34); i percorsi OVMF di Arch e openSUSE sono da verificare.
+- Provato: Mint vero (scelte 1 e 2) e installazione vera in un contenitore Debian 13 nudo: incluso 196 pacchetti,
+  122.742.260 byte; sistema 405 in tutto, 285.776.256 byte; macchina avviata nella finestra di Bisarca con QEMU 11.2 e
+  con il 10.0.13 di Debian (senza KVM). Da provare Fedora, Arch, openSUSE (punto 34) e i loro percorsi OVMF.
+- Prove grafiche da un contenitore: Xephyr con `-extension MIT-SHM` e `GSK_RENDERER=cairo`, altrimenti nero o chiusura.
+- Audio (`motore::audio`): da QEMU 9 circa una macchina con `-audiodev pa` non parte se manca il server audio. Prima
+  dell'avvio si prova il backend con `-machine none`: PulseAudio, poi il suo canale, poi ALSA, infine «none» con avviso.
 
 ## Gestore file (26/12/2026)
 - `ospite/file.rs`: le operazioni (elenco, copia, sposta, elimina...), solo libreria standard. Lo stesso file è un
