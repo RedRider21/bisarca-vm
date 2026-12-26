@@ -45,7 +45,9 @@ struct Finestra {
     vm: RefCell<Vm>,
     qmp: PathBuf,
     schermo: Schermo,
-    scorri: gtk::ScrolledWindow,
+    /// Una per schermo della macchina; la prima è nella finestra principale.
+    viste: RefCell<Vec<Rc<Vista>>>,
+    minibarra: gtk::Revealer,
     menu: gtk::PopoverMenuBar,
     stato: gtk::Box,
     freccia: gtk::Image,
@@ -57,13 +59,37 @@ struct Finestra {
     /// Tastiera data alla macchina (anche le combinazioni del sistema).
     presa: Cell<bool>,
     in_pausa: Cell<bool>,
-    /// Dimensione dello schermo chiesta per ultima alla macchina.
-    chiesta: Cell<(i32, i32)>,
     adegua: Cell<bool>,
-    /// Cambi di dimensione in attesa: conta solo l'ultimo.
-    turno: Cell<u32>,
+    /// Dimensione massima dello schermo ospite (Preferenze → Schermo).
+    massimo: Option<(u32, u32)>,
+    acquisizione: bool,
     finita: Cell<bool>,
 }
+
+/// Uno schermo della macchina e la finestra che lo mostra.
+struct Vista {
+    finestra: gtk::Window,
+    schermo: Schermo,
+    scorri: gtk::ScrolledWindow,
+    /// Numero dello schermo di QEMU.
+    console: Cell<u32>,
+    /// Dimensione chiesta per ultima alla macchina.
+    chiesta: Cell<(i32, i32)>,
+    /// Cambi di dimensione in attesa: conta solo l'ultimo.
+    turno: Cell<u32>,
+}
+
+impl Vista {
+    fn nuova(finestra: &gtk::Window, schermo: &Schermo) -> Rc<Vista> {
+        let scorri = gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).overlay_scrolling(false).build();
+        scorri.set_child(Some(schermo));
+        Rc::new(Vista { finestra: finestra.clone(), schermo: schermo.clone(), scorri, console: Cell::new(0), chiesta: Cell::new((0, 0)), turno: Cell::new(0) })
+    }
+}
+
+/// Risoluzioni proposte in Visualizza → Schermo virtuale, come VirtualBox.
+const RISOLUZIONI: [(i32, i32); 11] =
+    [(640, 480), (800, 600), (1024, 768), (1152, 864), (1280, 720), (1280, 800), (1366, 768), (1440, 900), (1600, 900), (1680, 1050), (1920, 1080)];
 
 /// `bisarca --finestra <file.bvm>`.
 pub fn esegui(percorso: &str) -> glib::ExitCode {
@@ -130,13 +156,18 @@ impl Finestra {
         menu.add_css_class("barra-menu");
         radice.append(&menu);
         let schermo = Schermo::nuovo();
-        let scorri = gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).overlay_scrolling(false).build();
-        scorri.set_child(Some(&schermo));
-        radice.append(&scorri);
+        schermo.imposta_fattore(vm.schermo.fattore_scala);
+        let vista = Vista::nuova(finestra.upcast_ref(), &schermo);
+        radice.append(&vista.scorri);
         let stato = gtk::Box::new(gtk::Orientation::Horizontal, 3);
         stato.add_css_class("barra-stato-macchina");
         radice.append(&stato);
-        finestra.set_child(Some(&radice));
+        let sopra = gtk::Overlay::new();
+        sopra.set_child(Some(&radice));
+        let minibarra = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideUp).halign(gtk::Align::Center).visible(false).build();
+        minibarra.set_valign(if vm.interfaccia.mini_barra_in_alto { gtk::Align::Start } else { gtk::Align::End });
+        sopra.add_overlay(&minibarra);
+        finestra.set_child(Some(&sopra));
 
         let f = Rc::new(Finestra {
             app: app.clone(),
@@ -144,7 +175,8 @@ impl Finestra {
             qmp: esecuzione::cartella_run(&vm.uuid).join("qmp.sock"),
             percorso,
             schermo,
-            scorri,
+            viste: RefCell::new(vec![vista.clone()]),
+            minibarra,
             menu,
             stato,
             freccia: icone::immagine("stato-tastiera", 16),
@@ -154,40 +186,20 @@ impl Finestra {
             scorciatoie,
             presa: Cell::new(false),
             in_pausa: Cell::new(false),
-            chiesta: Cell::new((0, 0)),
             adegua: Cell::new(true),
-            turno: Cell::new(0),
+            massimo: (p.dimensione_massima == "Consigliata").then_some((p.larghezza_massima, p.altezza_massima)),
+            acquisizione: p.acquisizione_tastiera,
             finita: Cell::new(false),
             vm: RefCell::new(vm),
         });
         f.azioni();
         f.costruisci_menu();
         f.costruisci_stato();
-        f.tastiera(p.acquisizione_tastiera);
-        f.dimensioni();
-        {
-            let g = Rc::downgrade(&f);
-            f.schermo.alla_cattura(move || {
-                if let Some(g) = g.upgrade() {
-                    if g.schermo.mouse_catturato() {
-                        g.prendi_tastiera(true);
-                    }
-                    g.costruisci_stato();
-                }
-            });
-            // la finestra perde o ritrova la selezione senza che cambi il fuoco interno
-            let (g, auto) = (Rc::downgrade(&f), p.acquisizione_tastiera);
-            f.finestra.connect_is_active_notify(move |w| {
-                if let Some(g) = g.upgrade() {
-                    if !w.is_active() {
-                        g.host.set(None);
-                        g.prendi_tastiera(false);
-                        g.schermo.lascia_tutto();
-                    } else if auto && g.schermo.has_focus() {
-                        g.prendi_tastiera(true);
-                    }
-                }
-            });
+        f.costruisci_minibarra();
+        f.comandi_vista(&vista);
+        f.schermo_intero();
+        if p.disabilita_salvaschermo {
+            app.inhibit(Some(&f.finestra), gtk::ApplicationInhibitFlags::IDLE, Some("Bisarca VM"));
         }
         f.aggiorna_titolo();
         let (int, menu_v, stato_v) = {
@@ -275,13 +287,23 @@ impl Finestra {
         }
         let schermi = c.schermi().await;
         *self.collegamento.borrow_mut() = Some(c.clone());
-        match schermi.first() {
-            Some(n) => {
-                if let Err(e) = self.schermo.collega(c, *n).await {
-                    self.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile mostrare lo schermo della macchina.")));
-                }
+        if schermi.is_empty() {
+            eprintln!("nessuno schermo grafico");
+        }
+        for (i, n) in schermi.into_iter().enumerate() {
+            let vista = self.viste.borrow().get(i).cloned();
+            let vista = vista.unwrap_or_else(|| self.nuova_vista(i));
+            vista.console.set(n);
+            if let Err(e) = vista.schermo.collega(c.clone(), n).await {
+                self.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile mostrare lo schermo della macchina.")));
             }
-            None => eprintln!("nessuno schermo grafico"),
+            if i > 0 {
+                self.abilita_schermo(i, true);
+            }
+        }
+        if self.viste.borrow().len() > 1 {
+            self.costruisci_menu();
+            self.finestra.present();
         }
         self.costruisci_stato();
     }
@@ -289,7 +311,9 @@ impl Finestra {
     fn finisci(&self) {
         if !self.finita.replace(true) {
             self.scrivi_stato_finale();
-            self.finestra.destroy();
+            for v in self.viste.borrow().iter().rev() {
+                v.finestra.destroy();
+            }
             self.app.quit();
         }
     }
@@ -322,11 +346,15 @@ impl Finestra {
 
     fn aggiorna_titolo(&self) {
         let stato = if self.in_pausa.get() { tr("In pausa") } else { tr("In esecuzione") };
-        self.finestra.set_title(Some(&format!("{} [{stato}] - Bisarca VM", self.vm.borrow().nome)));
+        let viste = self.viste.borrow();
+        for (i, v) in viste.iter().enumerate() {
+            let n = if viste.len() > 1 { format!(" : {}", i + 1) } else { String::new() };
+            v.finestra.set_title(Some(&format!("{} [{stato}] - Bisarca VM{n}", self.vm.borrow().nome)));
+            v.schermo.set_opacity(if self.in_pausa.get() { 0.6 } else { 1.0 });
+        }
         if let Some(a) = self.azione("pausa") {
             a.set_state(&self.in_pausa.get().to_variant());
         }
-        self.schermo.set_opacity(if self.in_pausa.get() { 0.6 } else { 1.0 });
     }
 
     // ------------------------------------------------------------ azioni
@@ -401,6 +429,37 @@ impl Finestra {
             }
         });
         self.finestra.add_action(&ottico);
+
+        let risoluzione = gio::SimpleAction::new("risoluzione", Some(glib::VariantTy::new("(iii)").unwrap()));
+        let g = Rc::downgrade(self);
+        risoluzione.connect_activate(move |_, p| {
+            if let (Some(g), Some((i, l, a))) = (g.upgrade(), p.and_then(|v| v.get::<(i32, i32, i32)>())) {
+                let vista = g.viste.borrow().get(i as usize).cloned();
+                if let Some(v) = vista {
+                    g.chiedi(&v, l, a);
+                    // la finestra seguirà la nuova risoluzione
+                    v.chiesta.set((0, 0));
+                }
+            }
+        });
+        self.finestra.add_action(&risoluzione);
+
+        let attuale = self.vm.borrow().schermo.fattore_scala as i32;
+        let fattore = gio::SimpleAction::new_stateful("fattore", Some(glib::VariantTy::INT32), &attuale.to_variant());
+        let g = Rc::downgrade(self);
+        fattore.connect_activate(move |a, p| {
+            if let (Some(g), Some(n)) = (g.upgrade(), p.and_then(|v| v.get::<i32>())) {
+                a.set_state(&n.to_variant());
+                g.modifica(|vm| vm.schermo.fattore_scala = n as u32);
+                let viste = g.viste.borrow().clone();
+                for v in viste {
+                    v.schermo.imposta_fattore(n as u32);
+                    let g = g.clone();
+                    glib::idle_add_local_once(move || g.adatta_vista(&v));
+                }
+            }
+        });
+        self.finestra.add_action(&fattore);
 
         let cavo = gio::SimpleAction::new("cavo", Some(glib::VariantTy::INT32));
         let g = Rc::downgrade(self);
@@ -492,6 +551,29 @@ impl Finestra {
             let b = gio::Menu::new();
             sezione(&b, &[(testo, azione)]);
             s.append_submenu(Some(&tr(nome)), &b);
+        }
+        m.append_section(None, &s);
+        let s = gio::Menu::new();
+        for i in 0..self.viste.borrow().len() {
+            let b = gio::Menu::new();
+            if i > 0 {
+                sezione(&b, &[("Abilita", &format!("abilita-{i}"))]);
+            }
+            let q = gio::Menu::new();
+            for (l, a) in RISOLUZIONI {
+                let v = gio::MenuItem::new(Some(&format!("{} {l}x{a}", tr("Ridimensiona a"))), None);
+                v.set_action_and_target_value(Some("win.risoluzione"), Some(&(i as i32, l, a).to_variant()));
+                q.append_item(&v);
+            }
+            b.append_section(None, &q);
+            let q = gio::Menu::new();
+            for f in [100, 125, 150, 175, 200] {
+                let v = gio::MenuItem::new(Some(&format!("{} {f}%", tr("Scala al"))), None);
+                v.set_action_and_target_value(Some("win.fattore"), Some(&f.to_variant()));
+                q.append_item(&v);
+            }
+            b.append_section(None, &q);
+            s.append_submenu(Some(&format!("{} {}", tr("Schermo virtuale"), i + 1)), &b);
         }
         m.append_section(None, &s);
         aggiungi("Visualizza", &m);
@@ -730,25 +812,28 @@ impl Finestra {
 
     fn prendi_tastiera(&self, si: bool) {
         if self.presa.replace(si) != si {
-            if let Some(t) = self.finestra.surface().and_downcast::<gdk::Toplevel>() {
-                if si {
-                    t.inhibit_system_shortcuts(None::<&gdk::Event>);
-                } else {
-                    t.restore_system_shortcuts();
+            for v in self.viste.borrow().iter() {
+                if let Some(t) = v.finestra.surface().and_downcast::<gdk::Toplevel>() {
+                    if si && v.finestra.is_active() {
+                        t.inhibit_system_shortcuts(None::<&gdk::Event>);
+                    } else if !si {
+                        t.restore_system_shortcuts();
+                    }
                 }
-            }
-            if !si {
-                self.schermo.cattura_mouse(false);
-                self.schermo.lascia_tutto();
+                if !si {
+                    v.schermo.cattura_mouse(false);
+                    v.schermo.lascia_tutto();
+                }
             }
             self.freccia.set_opacity(if si { 1.0 } else { 0.35 });
         }
     }
 
-    fn tastiera(self: &Rc<Self>, automatica: bool) {
+    /// Tastiera, mouse e dimensioni di uno schermo e della sua finestra.
+    fn comandi_vista(self: &Rc<Self>, vista: &Rc<Vista>) {
         let t = gtk::EventControllerKey::new();
         t.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let g = Rc::downgrade(self);
+        let (g, schermo) = (Rc::downgrade(self), vista.schermo.clone());
         t.connect_key_pressed(move |_, val, codice, _| {
             let Some(g) = g.upgrade() else { return glib::Propagation::Proceed };
             if g.menu_aperto() {
@@ -765,30 +850,29 @@ impl Finestra {
                 g.scorciatoia(val);
                 return glib::Propagation::Stop;
             }
-            g.schermo.premi(codice);
+            schermo.premi(codice);
             glib::Propagation::Stop
         });
-        let g = Rc::downgrade(self);
+        let (g, schermo) = (Rc::downgrade(self), vista.schermo.clone());
         t.connect_key_released(move |_, val, codice, _| {
             let Some(g) = g.upgrade() else { return };
             if val.name().as_deref() == Some(g.tasto_host.as_str()) {
-                // da solo: dà o toglie la tastiera alla macchina
+                // da solo: dà o toglie tastiera e mouse alla macchina
                 if g.host.take() == Some(false) {
-                    // col mouse libero ma la tastiera già data, prende anche il mouse
                     let si = !g.presa.get();
                     g.prendi_tastiera(si);
-                    g.schermo.cattura_mouse(si);
+                    schermo.cattura_mouse(si);
                 }
                 return;
             }
-            g.schermo.rilascia(codice);
+            schermo.rilascia(codice);
         });
-        self.finestra.add_controller(t);
+        vista.finestra.add_controller(t);
 
         let fuoco = gtk::EventControllerFocus::new();
         let g = Rc::downgrade(self);
         fuoco.connect_enter(move |_| {
-            if let Some(g) = g.upgrade().filter(|_| automatica) {
+            if let Some(g) = g.upgrade().filter(|g| g.acquisizione) {
                 g.prendi_tastiera(true);
             }
         });
@@ -797,10 +881,191 @@ impl Finestra {
             if let Some(g) = g.upgrade() {
                 g.host.set(None);
                 g.prendi_tastiera(false);
-                g.schermo.lascia_tutto();
             }
         });
-        self.schermo.add_controller(fuoco);
+        vista.schermo.add_controller(fuoco);
+        // la finestra perde o ritrova la selezione senza che cambi il fuoco interno
+        let (g, schermo) = (Rc::downgrade(self), vista.schermo.clone());
+        vista.finestra.connect_is_active_notify(move |w| {
+            let Some(g) = g.upgrade() else { return };
+            if !w.is_active() {
+                g.host.set(None);
+                g.prendi_tastiera(false);
+                schermo.lascia_tutto();
+            } else if g.acquisizione && schermo.has_focus() {
+                g.prendi_tastiera(true);
+            }
+        });
+        let (g, schermo) = (Rc::downgrade(self), vista.schermo.clone());
+        vista.schermo.alla_cattura(move || {
+            if let Some(g) = g.upgrade() {
+                if schermo.mouse_catturato() {
+                    g.prendi_tastiera(true);
+                }
+                g.costruisci_stato();
+            }
+        });
+
+        let (g, v) = (Rc::downgrade(self), Rc::downgrade(vista));
+        vista.schermo.al_cambio(move |l, a| {
+            let (Some(g), Some(v)) = (g.upgrade(), v.upgrade()) else { return };
+            g.disponi_schermi();
+            // la macchina ha cambiato risoluzione da sola: la finestra la segue
+            if v.chiesta.get() != (l, a) {
+                glib::idle_add_local_once(move || g.adatta_vista(&v));
+            }
+        });
+        // finestra ridimensionata a mano: si chiede alla macchina di adeguarsi
+        for p in ["default-width", "default-height", "maximized", "fullscreened"] {
+            let (g, v) = (Rc::downgrade(self), Rc::downgrade(vista));
+            vista.finestra.connect_notify_local(Some(p), move |_, _| {
+                if let (Some(g), Some(v)) = (g.upgrade(), v.upgrade()) {
+                    g.chiedi_dimensione(&v);
+                }
+            });
+        }
+    }
+
+    // ------------------------------------------------------------ più schermi
+
+    /// Finestra per lo schermo `i` (dal secondo in poi).
+    fn nuova_vista(self: &Rc<Self>, i: usize) -> Rc<Vista> {
+        let w = gtk::Window::builder().application(&self.app).default_width(1024).default_height(768).build();
+        w.add_css_class("bisarca");
+        w.add_css_class("finestra-macchina");
+        let schermo = Schermo::nuovo();
+        schermo.imposta_fattore(self.vm.borrow().schermo.fattore_scala);
+        let vista = Vista::nuova(&w, &schermo);
+        w.set_child(Some(&vista.scorri));
+        self.viste.borrow_mut().push(vista.clone());
+        self.comandi_vista(&vista);
+        let g = Rc::downgrade(self);
+        w.connect_close_request(move |_| {
+            // come VirtualBox: chiudere uno schermo è chiudere la macchina
+            match g.upgrade().filter(|g| !g.finita.get()) {
+                Some(g) => {
+                    g.finestra.present();
+                    g.chiedi_chiusura();
+                    glib::Propagation::Stop
+                }
+                None => glib::Propagation::Proceed,
+            }
+        });
+        let a = gio::SimpleAction::new_stateful(&format!("abilita-{i}"), None, &false.to_variant());
+        let g = Rc::downgrade(self);
+        a.connect_activate(move |a, _| {
+            let si = !a.state().and_then(|s| s.get::<bool>()).unwrap_or(false);
+            if let Some(g) = g.upgrade() {
+                g.abilita_schermo(i, si);
+            }
+        });
+        self.finestra.add_action(&a);
+        self.aggiorna_titolo();
+        vista
+    }
+
+    /// Accende o spegne uno schermo aggiuntivo, come staccare un monitor.
+    fn abilita_schermo(self: &Rc<Self>, i: usize, si: bool) {
+        let Some(v) = self.viste.borrow().get(i).cloned() else { return };
+        v.finestra.set_visible(si);
+        if si {
+            let (l, a) = v.schermo.dimensione_macchina();
+            let (l, a) = if l > 0 { (l, a) } else { (1024, 768) };
+            self.chiedi(&v, l, a);
+        } else {
+            v.chiesta.set((0, 0));
+            v.schermo.chiedi(0, 0, 0);
+        }
+        if let Some(a) = self.azione(&format!("abilita-{i}")) {
+            a.set_state(&si.to_variant());
+        }
+    }
+
+    /// Gli schermi stanno uno accanto all'altro: la tavoletta deve sapere dove.
+    fn disponi_schermi(&self) {
+        let viste = self.viste.borrow();
+        let accesi: Vec<_> = viste.iter().map(|v| (v, v.schermo.dimensione_macchina())).filter(|(v, (l, _))| *l > 0 && v.finestra.is_visible()).collect();
+        let (tl, ta) = accesi.iter().fold((0, 0), |(tl, ta), (_, (l, a))| (tl + l, ta.max(*a)));
+        let mut x = 0;
+        for (v, (l, _)) in &accesi {
+            v.schermo.imposta_parte((accesi.len() > 1).then_some((x, tl, ta)));
+            x += l;
+        }
+    }
+
+    /// Chiede alla macchina una risoluzione per uno schermo.
+    fn chiedi(&self, vista: &Rc<Vista>, l: i32, a: i32) {
+        vista.chiesta.set((l, a));
+        let x = self.viste.borrow().iter().take_while(|v| !Rc::ptr_eq(v, vista)).map(|v| v.schermo.dimensione_macchina().0).sum();
+        vista.schermo.chiedi(x, l as u32, a as u32);
+    }
+
+    // ------------------------------------------------------------ schermo intero
+
+    fn schermo_intero(self: &Rc<Self>) {
+        let g = Rc::downgrade(self);
+        self.finestra.connect_fullscreened_notify(move |w| {
+            let Some(g) = g.upgrade() else { return };
+            let pieno = w.is_fullscreen();
+            let i = g.vm.borrow().interfaccia.clone();
+            g.menu.set_visible(!pieno && i.barra_menu);
+            g.stato.set_visible(!pieno && i.barra_stato);
+            g.minibarra.set_visible(pieno && i.mini_barra_schermo_intero);
+            g.minibarra.set_reveal_child(false);
+            if let Some(a) = g.azione("schermo-intero") {
+                a.set_state(&pieno.to_variant());
+            }
+            // gli altri schermi vanno sugli altri monitor del PC, se ci sono
+            let monitor = gtk::prelude::WidgetExt::display(w).monitors();
+            for (n, v) in g.viste.borrow().iter().enumerate() {
+                v.schermo.imposta_sfondo_nero(pieno);
+                if n > 0 {
+                    match monitor.item(n as u32).and_downcast::<gdk::Monitor>() {
+                        Some(m) if pieno => v.finestra.fullscreen_on_monitor(&m),
+                        _ => v.finestra.unfullscreen(),
+                    }
+                }
+            }
+        });
+        // la minibarra compare portando il mouse sul bordo
+        let moto = gtk::EventControllerMotion::new();
+        moto.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let g = Rc::downgrade(self);
+        moto.connect_motion(move |_, _, y| {
+            let Some(g) = g.upgrade().filter(|g| g.minibarra.is_visible() && !g.schermo.mouse_catturato()) else { return };
+            let alto = g.vm.borrow().interfaccia.mini_barra_in_alto;
+            let distanza = if alto { y } else { g.finestra.height() as f64 - y };
+            let aperta = g.minibarra.reveals_child();
+            g.minibarra.set_reveal_child(distanza < if aperta { 48.0 } else { 3.0 });
+        });
+        self.finestra.add_controller(moto);
+    }
+
+    /// Barretta a schermo intero: nome, riduci, esci, chiudi.
+    fn costruisci_minibarra(self: &Rc<Self>) {
+        let b = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        b.add_css_class("minibarra");
+        let nome = gtk::Label::new(Some(&self.vm.borrow().nome));
+        nome.set_margin_start(8);
+        nome.set_margin_end(8);
+        b.append(&nome);
+        let pulsante = |icona: &str, testo: &str, f: Box<dyn Fn(&Rc<Finestra>)>| {
+            let p = gtk::Button::from_icon_name(icona);
+            p.set_has_frame(false);
+            p.set_focusable(false);
+            p.set_tooltip_text(Some(&tr(testo)));
+            let g = Rc::downgrade(self);
+            p.connect_clicked(move |_| {
+                if let Some(g) = g.upgrade() {
+                    f(&g);
+                }
+            });
+            b.append(&p);
+        };
+        pulsante("window-minimize-symbolic", "Riduci a icona", Box::new(|g| g.finestra.minimize()));
+        pulsante("view-restore-symbolic", "Esci dallo schermo intero", Box::new(|g| g.finestra.unfullscreen()));
+        pulsante("window-close-symbolic", "Chiudi macchina virtuale", Box::new(|g| g.chiedi_chiusura()));
+        self.minibarra.set_child(Some(&b));
     }
 
     fn scorciatoia(self: &Rc<Self>, val: gdk::Key) {
@@ -813,56 +1078,24 @@ impl Finestra {
 
     // ------------------------------------------------------------ dimensioni
 
-    fn dimensioni(self: &Rc<Self>) {
-        let g = Rc::downgrade(self);
-        self.schermo.al_cambio(move |l, a| {
-            if let Some(g) = g.upgrade() {
-                // la macchina ha cambiato risoluzione da sola: la finestra la segue
-                if g.chiesta.get() != (l, a) {
-                    glib::idle_add_local_once(move || g.adatta_finestra());
-                }
-                let _ = (l, a);
-            }
-        });
-        // finestra ridimensionata a mano: si chiede alla macchina di adeguarsi
-        for p in ["default-width", "default-height", "maximized", "fullscreened"] {
-            let g = Rc::downgrade(self);
-            self.finestra.connect_notify_local(Some(p), move |_, _| {
-                if let Some(g) = g.upgrade() {
-                    g.chiedi_dimensione();
-                }
-            });
-        }
-        let g = Rc::downgrade(self);
-        self.finestra.connect_fullscreened_notify(move |w| {
-            if let Some(g) = g.upgrade() {
-                let pieno = w.is_fullscreen();
-                let i = g.vm.borrow().interfaccia.clone();
-                g.menu.set_visible(!pieno && i.barra_menu);
-                g.stato.set_visible(!pieno && i.barra_stato);
-                g.schermo.imposta_sfondo_nero(pieno);
-                if let Some(a) = g.azione("schermo-intero") {
-                    a.set_state(&pieno.to_variant());
-                }
-            }
-        });
-    }
-
     /// Dopo mezzo secondo di quiete dice alla macchina la dimensione del riquadro.
-    fn chiedi_dimensione(self: &Rc<Self>) {
-        let t = self.turno.get().wrapping_add(1);
-        self.turno.set(t);
-        let g = self.clone();
+    fn chiedi_dimensione(self: &Rc<Self>, vista: &Rc<Vista>) {
+        let t = vista.turno.get().wrapping_add(1);
+        vista.turno.set(t);
+        let (g, v) = (self.clone(), vista.clone());
         glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
-            if g.turno.get() != t || !g.adegua.get() || g.scala_attiva() || g.finita.get() {
+            if v.turno.get() != t || !g.adegua.get() || g.scala_attiva() || g.finita.get() || !v.finestra.is_visible() {
                 return;
             }
-            let d = (g.scorri.width(), g.scorri.height());
-            if d.0 < 64 || d.1 < 64 || d == g.schermo.dimensione_macchina() || d == g.chiesta.get() {
+            let k = v.schermo.ingrandimento();
+            let mut d = ((v.scorri.width() as f64 / k) as i32, (v.scorri.height() as f64 / k) as i32);
+            if let Some((l, a)) = g.massimo {
+                d = (d.0.min(l as i32), d.1.min(a as i32));
+            }
+            if d.0 < 64 || d.1 < 64 || d == v.schermo.dimensione_macchina() || d == v.chiesta.get() {
                 return;
             }
-            g.chiesta.set(d);
-            g.schermo.chiedi(d.0 as u32, d.1 as u32);
+            g.chiedi(&v, d.0, d.1);
         });
     }
 
@@ -871,28 +1104,37 @@ impl Finestra {
     }
 
     fn imposta_scala(&self, si: bool) {
-        self.schermo.imposta_scala(si);
+        for v in self.viste.borrow().iter() {
+            v.schermo.imposta_scala(si);
+        }
         if let Some(a) = self.azione("scala") {
             a.set_state(&si.to_variant());
         }
     }
 
-    /// Finestra grande quanto lo schermo della macchina, nei limiti del monitor.
     fn adatta_finestra(&self) {
-        let (l, a) = self.schermo.dimensione_macchina();
-        if l == 0 || self.finestra.is_maximized() || self.finestra.is_fullscreen() || self.scala_attiva() {
+        let viste = self.viste.borrow().clone();
+        viste.iter().for_each(|v| self.adatta_vista(v));
+    }
+
+    /// Finestra grande quanto lo schermo della macchina, nei limiti del monitor.
+    fn adatta_vista(&self, v: &Rc<Vista>) {
+        let (l, a) = v.schermo.dimensione_macchina();
+        let w = &v.finestra;
+        if l == 0 || w.is_maximized() || w.is_fullscreen() || self.scala_attiva() {
             return;
         }
-        let fuori_a = if self.scorri.height() > 0 { self.finestra.height() - self.scorri.height() } else { 60 };
-        let fuori_l = if self.scorri.width() > 0 { self.finestra.width() - self.scorri.width() } else { 0 };
-        let massimo = self
-            .finestra
+        let k = v.schermo.ingrandimento();
+        let (l, a) = ((l as f64 * k) as i32, (a as f64 * k) as i32);
+        let fuori_a = if v.scorri.height() > 0 { w.height() - v.scorri.height() } else { 60 };
+        let fuori_l = if v.scorri.width() > 0 { w.width() - v.scorri.width() } else { 0 };
+        let massimo = w
             .surface()
             .and_then(|s| s.display().monitor_at_surface(&s))
             .map(|m| m.geometry())
             .map(|g| (g.width(), g.height() - 80))
             .unwrap_or((i32::MAX, i32::MAX));
-        self.finestra.set_default_size((l + fuori_l).min(massimo.0), (a + fuori_a).min(massimo.1));
+        w.set_default_size((l + fuori_l).min(massimo.0), (a + fuori_a).min(massimo.1));
     }
 
     // ------------------------------------------------------------ finestre di dialogo
@@ -993,18 +1235,31 @@ impl Finestra {
         b.set_margin_bottom(16);
         b.set_margin_start(16);
         b.set_margin_end(16);
-        let giro = gtk::Spinner::new();
-        giro.start();
-        b.append(&giro);
+        b.set_orientation(gtk::Orientation::Vertical);
         b.append(&gtk::Label::new(Some(&tr("Salvataggio dello stato della macchina in corso..."))));
+        let barra = gtk::ProgressBar::new();
+        barra.set_show_text(true);
+        barra.set_width_request(360);
+        b.append(&barra);
         attesa.set_child(Some(&b));
         attesa.present();
         // il gestore lo legge quando la macchina finisce: è salvata, non spenta
         let segno = self.qmp.with_file_name("salvataggio");
         let _ = std::fs::write(&segno, "");
         let (sock, file, g) = (self.qmp.clone(), esecuzione::file_stato(&self.percorso), self.clone());
+        let fatto = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        {
+            let (fatto, barra) = (fatto.clone(), barra.downgrade());
+            glib::timeout_add_local(std::time::Duration::from_millis(200), move || match barra.upgrade() {
+                Some(b) => {
+                    b.set_fraction(fatto.load(std::sync::atomic::Ordering::Relaxed) as f64 / 100.0);
+                    glib::ControlFlow::Continue
+                }
+                None => glib::ControlFlow::Break,
+            });
+        }
         glib::spawn_future_local(async move {
-            let r = gio::spawn_blocking(move || esecuzione::salva_stato(&sock, &file)).await.unwrap_or_else(|_| Err("errore interno".into()));
+            let r = gio::spawn_blocking(move || esecuzione::salva_stato_con(&sock, &file, &fatto)).await.unwrap_or_else(|_| Err("errore interno".into()));
             attesa.destroy();
             if let Err(e) = r {
                 let _ = std::fs::remove_file(segno);

@@ -53,6 +53,7 @@ struct Widget {
     contenuto_dettagli: gtk::Box,
     schede: gtk::Stack,
     pulsanti_scheda: Vec<(gtk::ToggleButton, gtk::Label)>,
+    btn_avvia: gtk::Button,
     btn_avvia_menu: gtk::MenuButton,
     btn_impostazioni: gtk::Button,
     barra_cerca: gtk::Box,
@@ -585,7 +586,8 @@ impl Gestore {
             let in_corso = vms.iter().any(|v| matches!(v.stato, StatoVm::InEsecuzione | StatoVm::InPausa));
             self.abilita(&["impostazioni", "clona", "sposta", "rimuovi", "scarta", "aggiorna"], false);
             self.abilita(&["mostra-cartella", "scorciatoia"], true);
-            self.abilita(&["avvia-normale", "avvia"], ferma);
+            self.abilita(&["avvia"], ferma);
+            self.pulsante_avvia(ferma, vms.iter().filter(|v| esecuzione::finestra_apribile(&v.uuid)).count() > 0);
             self.abilita(&["pausa", "reset", "salva-stato", "spegnimento-acpi", "spegni"], in_corso);
             w.btn_avvia_menu.set_sensitive(ferma);
             self.aggiorna_menu();
@@ -602,12 +604,14 @@ impl Gestore {
                 // come VirtualBox: una macchina accesa non si può rimuovere
                 self.abilita(&["rimuovi"], ferma);
                 self.abilita(&["scarta"], vm.stato == StatoVm::Salvata);
-                self.abilita(&["avvia-normale", "avvia"], ferma);
+                self.abilita(&["avvia"], ferma);
+                self.pulsante_avvia(ferma, !ferma && esecuzione::finestra_apribile(&vm.uuid));
                 self.abilita(&["pausa", "reset", "salva-stato", "spegnimento-acpi", "spegni"], in_corso);
                 w.btn_avvia_menu.set_sensitive(ferma);
             }
             None => {
                 w.contenuto_dettagli.append(&dettagli::vuoto());
+                self.pulsante_avvia(false, false);
                 self.abilita(
                     &["impostazioni", "clona", "sposta", "rimuovi", "mostra-cartella", "scorciatoia", "scarta", "avvia-normale",
                       "avvia", "pausa", "reset", "salva-stato", "spegnimento-acpi", "spegni"],
@@ -618,6 +622,17 @@ impl Gestore {
         }
         drop(vms);
         self.aggiorna_menu();
+    }
+
+    /// «Avvia», che con una macchina accesa diventa «Mostra» come in VirtualBox.
+    fn pulsante_avvia(&self, avviabile: bool, mostrabile: bool) {
+        self.abilita(&["avvia-normale"], avviabile || mostrabile);
+        let (icona, testo) = if mostrabile && !avviabile { ("mostra", "Mostra") } else { ("avvia", "Avvia") };
+        let b = &self.w().btn_avvia;
+        if b.tooltip_text().as_deref() != Some(tr(testo).as_str()) {
+            b.set_tooltip_text(Some(&tr(testo)));
+            b.set_child(Some(&contenuto_pulsante(icona, testo)));
+        }
     }
 
     /// Abilita o disabilita le azioni: pulsanti e voci di menu le seguono da soli.
@@ -775,13 +790,17 @@ impl Gestore {
 // Costruzione dei widget
 // ---------------------------------------------------------------------------
 
-fn pulsante_grande(icona: &str, testo: &str, azione: Option<&str>) -> gtk::Button {
-    let b = gtk::Button::new();
-    b.add_css_class("pulsante-grande");
+fn contenuto_pulsante(icona: &str, testo: &str) -> gtk::Box {
     let v = gtk::Box::new(gtk::Orientation::Vertical, 1);
     v.append(&icone::immagine(icona, 32));
     v.append(&gtk::Label::new(Some(&tr(testo))));
-    b.set_child(Some(&v));
+    v
+}
+
+fn pulsante_grande(icona: &str, testo: &str, azione: Option<&str>) -> gtk::Button {
+    let b = gtk::Button::new();
+    b.add_css_class("pulsante-grande");
+    b.set_child(Some(&contenuto_pulsante(icona, testo)));
     b.set_tooltip_text(Some(&tr(testo)));
     if let Some(a) = azione {
         b.set_action_name(Some(a));
@@ -1250,6 +1269,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         contenuto_dettagli,
         schede,
         pulsanti_scheda,
+        btn_avvia,
         btn_avvia_menu,
         btn_impostazioni: btn_impostazioni_w,
         barra_cerca: barra_cerca.clone(),
@@ -1839,6 +1859,8 @@ impl Gestore {
         for (percorso, vm) in self.bersagli() {
             if matches!(vm.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata) {
                 self.avvia_vm(&percorso, schermata, true);
+            } else if schermata == Schermata::Finestra && esecuzione::finestra_apribile(&vm.uuid) {
+                esecuzione::apri_finestra(&percorso);
             }
         }
     }

@@ -261,6 +261,13 @@ fn finestra_nostra(vm: &Vm) -> bool {
     cfg!(target_os = "linux") && std::env::var_os("BISARCA_FINESTRA").is_some() && !vm.schermo.accelerazione_3d && crate::motore::schermo_dbus()
 }
 
+/// La macchina accesa ha lo schermo per la finestra di Bisarca? (anche se
+/// avviata senza interfaccia)
+pub fn finestra_apribile(uuid: &str) -> bool {
+    let pid = fs::read_to_string(cartella_run(uuid).join("pid")).unwrap_or_default();
+    !pid.trim().is_empty() && fs::read(format!("/proc/{}/cmdline", pid.trim())).is_ok_and(|c| c.windows(12).any(|w| w == b"dbus,p2p=yes"))
+}
+
 /// Apre la finestra di una macchina accesa, o la porta davanti se c'è già
 /// (un processo per macchina: resta aperta anche chiudendo il gestore).
 pub fn apri_finestra(percorso_vm: &Path) {
@@ -768,7 +775,13 @@ pub fn applica_cavi(sock: &Path, vm: &Vm) {
 /// chiamata fuori dal thread grafico).
 #[cfg(unix)]
 pub fn salva_stato(sock: &Path, file: &Path) -> Result<(), String> {
-    match salva_stato_una_volta(sock, file) {
+    salva_stato_con(sock, file, &std::sync::atomic::AtomicU32::new(0))
+}
+
+/// Come `salva_stato`; in `fatto` la percentuale di memoria già salvata.
+#[cfg(unix)]
+pub fn salva_stato_con(sock: &Path, file: &Path, fatto: &std::sync::atomic::AtomicU32) -> Result<(), String> {
+    match salva_stato_una_volta(sock, file, fatto) {
         // QEMU non salva lo stato con una cartella virtio-9p montata
         // nell'ospite: come fa VirtualBox (che salva sempre), Bisarca la
         // smonta con l'agente ospite, salva, e alla ripresa il montaggio
@@ -781,7 +794,7 @@ pub fn salva_stato(sock: &Path, file: &Path) -> Result<(), String> {
                      La macchina continua a funzionare."
                     .into());
             }
-            salva_stato_una_volta(sock, file).map_err(|e| {
+            salva_stato_una_volta(sock, file, fatto).map_err(|e| {
                 if e.contains("VirtFS") {
                     "Una cartella condivisa è ancora in uso nel sistema ospite (un programma vi tiene aperto un file): chiudilo e riprova. La macchina continua a funzionare.".to_string()
                 } else {
@@ -812,7 +825,7 @@ fn smonta_cartelle(qga: &Path) -> bool {
 }
 
 #[cfg(unix)]
-fn salva_stato_una_volta(sock: &Path, file: &Path) -> Result<(), String> {
+fn salva_stato_una_volta(sock: &Path, file: &Path, fatto: &std::sync::atomic::AtomicU32) -> Result<(), String> {
     let mut q = Qmp::connetti(sock)?;
     q.esegui("stop", json!({}))?;
     let tmp = file.with_extension("stato.tmp");
@@ -829,6 +842,9 @@ fn salva_stato_una_volta(sock: &Path, file: &Path) -> Result<(), String> {
     let inizio = Instant::now();
     loop {
         let r = q.esegui("query-migrate", json!({}))?;
+        if let (Some(t), Some(m)) = (r["ram"]["total"].as_u64(), r["ram"]["remaining"].as_u64()) {
+            fatto.store((t.saturating_sub(m) * 100 / t.max(1)) as u32, std::sync::atomic::Ordering::Relaxed);
+        }
         match r.get("status").and_then(|s| s.as_str()) {
             Some("completed") => break,
             Some("failed") | Some("cancelled") => {

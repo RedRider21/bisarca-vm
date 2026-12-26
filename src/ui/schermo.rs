@@ -12,6 +12,27 @@ use gtk::{gdk, glib, graphene};
 
 use crate::schermo_dbus::{self, Collegamento, Evento, Immagine};
 
+thread_local! {
+    /// Ultima posizione orizzontale mandata, da 0 a 1 (vale per tutti gli schermi).
+    static MANDATA: Cell<f64> = const { Cell::new(0.0) };
+    /// Gli schermi dell'ospite sono affiancati (sì) o duplicati (no)?
+    static AFFIANCATI: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Dopo aver mandato la posizione `u` (0-1), l'ospite ha messo il puntatore a
+/// `x` su uno schermo largo `l` che comincia a `inizio` di un desktop largo
+/// `totale`: gli schermi sono affiancati o duplicati? None se non si capisce.
+fn disposizione(u: f64, x: f64, l: f64, inizio: f64, totale: f64) -> Option<bool> {
+    let duplicati = (u * l - x).abs();
+    let affiancati = (u * totale - inizio - x).abs();
+    // margini larghi: il puntatore ha un punto attivo e arriva in ritardo
+    match (affiancati < 32.0 && duplicati > 64.0, duplicati < 32.0 && affiancati > 64.0) {
+        (true, _) => Some(true),
+        (_, true) => Some(false),
+        _ => None,
+    }
+}
+
 mod imp {
     use super::*;
 
@@ -22,6 +43,10 @@ mod imp {
         /// L'immagine è cambiata dopo l'ultima texture.
         pub(super) vecchia: Cell<bool>,
         pub(super) scala: Cell<bool>,
+        /// Ingrandimento in percento quando non è in scala (0 = 100).
+        pub(super) fattore: Cell<u32>,
+        /// Con più schermi: inizio di questo e dimensione di tutto il desktop.
+        pub(super) parte: Cell<Option<(i32, i32, i32)>>,
         /// Sfondo nero intorno all'immagine (schermo intero).
         pub(super) nero: Cell<bool>,
         pub(super) collegamento: RefCell<Option<(Rc<Collegamento>, u32)>>,
@@ -53,6 +78,7 @@ mod imp {
         fn measure(&self, verso: gtk::Orientation, _per: i32) -> (i32, i32, i32, i32) {
             let (l, a) = self.immagine.borrow().as_ref().map(|i| (i.l as i32, i.a as i32)).unwrap_or((720, 400));
             let n = if verso == gtk::Orientation::Horizontal { l } else { a };
+            let n = (n as f64 * self.obj().ingrandimento()) as i32;
             // non in scala: il minimo è l'immagine, se non ci sta si scorre
             (if self.scala.get() { 1 } else { n }, n, -1, -1)
         }
@@ -97,8 +123,25 @@ impl Schermo {
         let (l, a) = self.dimensione_macchina();
         let (w, h) = (WidgetExt::width(self) as f64, WidgetExt::height(self) as f64);
         let (l, a) = (l.max(1) as f64, a.max(1) as f64);
-        let k = if self.imp().scala.get() { (w / l).min(h / a) } else { 1.0 };
+        let k = if self.imp().scala.get() { (w / l).min(h / a) } else { self.ingrandimento() };
         (((w - l * k) / 2.0).max(0.0).floor(), ((h - a * k) / 2.0).max(0.0).floor(), k)
+    }
+
+    pub fn ingrandimento(&self) -> f64 {
+        match self.imp().fattore.get() {
+            0 => 1.0,
+            f => f.clamp(25, 400) as f64 / 100.0,
+        }
+    }
+
+    pub fn imposta_fattore(&self, percento: u32) {
+        self.imp().fattore.set(percento);
+        self.queue_resize();
+    }
+
+    /// (inizio, larghezza e altezza del desktop) se la macchina ha più schermi.
+    pub fn imposta_parte(&self, parte: Option<(i32, i32, i32)>) {
+        self.imp().parte.set(parte);
     }
 
     pub fn dimensione_macchina(&self) -> (i32, i32) {
@@ -120,8 +163,9 @@ impl Schermo {
     }
 
     /// Chiede alla macchina una risoluzione (serve un driver grafico adatto).
-    pub fn chiedi(&self, l: u32, a: u32) {
-        self.con(|c, n| c.dimensione(n, l, a));
+    /// `x` è l'inizio dello schermo sul desktop.
+    pub fn chiedi(&self, x: i32, l: u32, a: u32) {
+        self.con(|c, n| c.dimensione(n, x, l, a));
     }
 
     pub fn imposta_sfondo_nero(&self, si: bool) {
@@ -182,7 +226,12 @@ impl Schermo {
             Evento::Spento => {
                 *i.immagine.borrow_mut() = None;
                 *i.texture.borrow_mut() = None;
+                self.queue_resize();
                 self.queue_draw();
+                let f = i.cambio.borrow().clone();
+                if let Some(f) = f {
+                    f(0, 0);
+                }
             }
             Evento::Puntatore(l, a, hx, hy, dati) => {
                 if l > 0 && a > 0 && dati.len() >= (l * a * 4) as usize {
@@ -192,7 +241,12 @@ impl Schermo {
                     self.mostra_puntatore(true);
                 }
             }
-            Evento::Posizione(_, _, visibile) => {
+            Evento::Posizione(x, _, visibile) => {
+                if let (true, Some((inizio, tl, _))) = (visibile, i.parte.get()) {
+                    if let Some(si) = disposizione(MANDATA.get(), x as f64, self.dimensione_macchina().0 as f64, inizio as f64, tl as f64) {
+                        AFFIANCATI.set(si);
+                    }
+                }
                 self.mostra_puntatore(visibile);
             }
         }
@@ -278,9 +332,15 @@ impl Schermo {
             return;
         }
         if i.assoluto.get() {
-            let gx = ((x - px) / k).clamp(0.0, (l - 1) as f64) as u32;
-            let gy = ((y - py) / k).clamp(0.0, (a - 1) as f64) as u32;
-            self.con(|c, n| c.mouse_in(n, gx, gy));
+            let mut gx = ((x - px) / k).clamp(0.0, (l - 1) as f64);
+            let mut gy = ((y - py) / k).clamp(0.0, (a - 1) as f64);
+            // la tavoletta copre tutto il desktop, non il singolo schermo
+            if let Some((inizio, tl, ta)) = i.parte.get().filter(|_| AFFIANCATI.get()) {
+                gx = (gx + inizio as f64) * l as f64 / tl.max(1) as f64;
+                gy = gy * a as f64 / ta.max(1) as f64;
+            }
+            MANDATA.set(gx / l as f64);
+            self.con(|c, n| c.mouse_in(n, gx.round().min((l - 1) as f64) as u32, gy.round().min((a - 1) as f64) as u32));
         } else if i.catturato.get() {
             if i.ritorno.get().is_some() {
                 return self.trattieni(x, y);
@@ -403,5 +463,23 @@ impl Schermo {
             glib::Propagation::Stop
         });
         self.add_controller(rotella);
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::disposizione;
+
+    #[test]
+    fn schermi_affiancati_o_duplicati() {
+        // due schermi da 1000: si manda 0.3 (cioè 600 su 2000)
+        assert_eq!(disposizione(0.3, 598.0, 1000.0, 0.0, 2000.0), Some(true));
+        assert_eq!(disposizione(0.3, 298.0, 1000.0, 0.0, 2000.0), Some(false));
+        // sul secondo schermo
+        assert_eq!(disposizione(0.8, 601.0, 1000.0, 1000.0, 2000.0), Some(true));
+        assert_eq!(disposizione(0.8, 801.0, 1000.0, 1000.0, 2000.0), Some(false));
+        // vicino all'origine le due ipotesi coincidono; un valore vecchio non dice nulla
+        assert_eq!(disposizione(0.01, 12.0, 1000.0, 0.0, 2000.0), None);
+        assert_eq!(disposizione(0.3, 900.0, 1000.0, 0.0, 2000.0), None);
     }
 }

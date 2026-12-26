@@ -292,10 +292,11 @@ impl Collegamento {
     }
 
     /// Dimensione della finestra: chi ha il driver adatto adegua la risoluzione.
-    pub fn dimensione(&self, schermo: u32, l: u32, a: u32) {
+    /// `x` è dove comincia lo schermo sul desktop; 0x0 lo spegne.
+    pub fn dimensione(&self, schermo: u32, x: i32, l: u32, a: u32) {
         // 96 punti per pollice
         let mm = |p: u32| (p as f64 * 25.4 / 96.0).round().min(65535.0) as u16;
-        self.chiama(schermo, "Console", "SetUIInfo", (mm(l), mm(a), 0i32, 0i32, l, a).to_variant());
+        self.chiama(schermo, "Console", "SetUIInfo", (mm(l), mm(a), x, 0i32, l, a).to_variant());
     }
 }
 
