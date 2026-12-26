@@ -35,6 +35,9 @@ fn aiutante_ospite() {
     let fatto = env::var("TARGET").is_ok_and(|t| t == "x86_64-unknown-linux-gnu")
         && std::process::Command::new(env::var("RUSTC").unwrap_or("rustc".into()))
             .args(["--edition", "2021", "-C", "opt-level=z", "-C", "panic=abort", "-C", "strip=symbols", "-C", "target-feature=+crt-static"])
+            // niente percorsi del computer di chi compila dentro il programma
+            .arg(format!("--remap-path-prefix={}=/bisarca", env!("CARGO_MANIFEST_DIR")))
+            .arg(format!("--remap-path-prefix={}=/bisarca", env::var("HOME").unwrap_or("/home".into())))
             .arg(&sorgente)
             .arg("-o")
             .arg(&out)

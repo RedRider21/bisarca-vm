@@ -11,6 +11,10 @@ NOME="bisarca-vm-$V-linux-x86_64"
 cargo build --release
 # per il pacchetto: niente percorsi del computer di chi compila dentro il programma
 RUSTFLAGS="--remap-path-prefix=$HOME=/bisarca" cargo build --release --target-dir target/pacchetto
+if grep -aqF "$HOME" target/pacchetto/release/bisarca target/pacchetto/release/bisarca-rete; then
+    echo "nel programma ci sono percorsi personali ($HOME): pacchetto non creato" >&2
+    exit 1
+fi
 # motore completo: QEMU, swtpm, virtiofsd, firmware UEFI e librerie
 [ -x target/terzi/motore/bin/qemu-system-x86_64 ] || strumenti/costruisci-motore.sh
 rm -rf dist
