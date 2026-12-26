@@ -1906,7 +1906,8 @@ impl Gestore {
         if vm.rete.iter().any(|r| r.abilitata && r.connessione.con_permesso()) && crate::rete_host::permesso_mancante() {
             return self.chiedi_permesso_rete(percorso, schermata);
         }
-        let ripristino = vm.stato == StatoVm::Salvata && esecuzione::file_stato(&percorso).exists();
+        // come esecuzione::avvia: conta il file, non l'etichetta
+        let ripristino = esecuzione::file_stato(&percorso).exists();
         let cifrati = crate::cifratura::cifrati(&vm);
         if chiavi.is_none() && !cifrati.is_empty() {
             let g = self.clone();

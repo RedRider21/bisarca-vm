@@ -30,6 +30,11 @@ mod imp {
         pub(super) ultimo: Cell<(f64, f64)>,
         pub(super) premuti: RefCell<Vec<u32>>,
         pub(super) tasti_mouse: RefCell<Vec<u32>>,
+        /// Mouse relativo dato alla macchina (puntatore nascosto e trattenuto).
+        pub(super) catturato: Cell<bool>,
+        /// Dove arriverà il puntatore dopo averlo riportato al centro.
+        pub(super) ritorno: Cell<Option<(f64, f64)>>,
+        pub(super) alla_cattura: RefCell<Option<Rc<dyn Fn()>>>,
         pub(super) residuo: Cell<(f64, f64)>,
         pub(super) cambio: RefCell<Option<Rc<dyn Fn(i32, i32)>>>,
         pub(super) fotogrammi: Cell<u32>,
@@ -136,6 +141,17 @@ impl Schermo {
         self.imp().assoluto.set(c.mouse_assoluto(schermo).await);
         *self.imp().collegamento.borrow_mut() = Some((c.clone(), schermo));
         let w = self.downgrade();
+        c.al_cambio_mouse(schermo, move |assoluto| {
+            if let Some(s) = w.upgrade() {
+                s.imp().assoluto.set(assoluto);
+                if assoluto {
+                    s.cattura_mouse(false);
+                }
+                s.avvisa_cattura();
+            }
+        })
+        .await;
+        let w = self.downgrade();
         c.ascolta(schermo, Rc::new(move |ev| if let Some(s) = w.upgrade() { s.evento(ev) })).await
     }
 
@@ -172,16 +188,12 @@ impl Schermo {
                 if l > 0 && a > 0 && dati.len() >= (l * a * 4) as usize {
                     let t = gdk::MemoryTexture::new(l, a, gdk::MemoryFormat::B8g8r8a8, &glib::Bytes::from_owned(dati), l as usize * 4);
                     let c = gdk::Cursor::from_texture(&t, hx.clamp(0, l - 1), hy.clamp(0, a - 1), None);
-                    self.set_cursor(Some(&c));
                     *i.puntatore.borrow_mut() = Some(c);
+                    self.mostra_puntatore(true);
                 }
             }
             Evento::Posizione(_, _, visibile) => {
-                if visibile {
-                    self.set_cursor(i.puntatore.borrow().as_ref());
-                } else {
-                    self.set_cursor_from_name(Some("none"));
-                }
+                self.mostra_puntatore(visibile);
             }
         }
     }
@@ -189,6 +201,71 @@ impl Schermo {
     fn con(&self, f: impl FnOnce(&Collegamento, u32)) {
         if let Some((c, n)) = self.imp().collegamento.borrow().as_ref() {
             f(c, *n);
+        }
+    }
+
+    /// Puntatore del PC sopra lo schermo: la forma scelta dalla macchina.
+    /// Con il mouse relativo non catturato resta la freccia.
+    fn mostra_puntatore(&self, visibile: bool) {
+        let i = self.imp();
+        if i.catturato.get() {
+            // il puntatore lo disegna la macchina, dove crede che sia
+            self.set_cursor_from_name(Some("none"));
+        } else if !i.assoluto.get() {
+            self.set_cursor(None);
+        } else if visibile {
+            self.set_cursor(i.puntatore.borrow().as_ref());
+        } else {
+            self.set_cursor_from_name(Some("none"));
+        }
+    }
+
+    /// Chiamata quando il mouse passa alla macchina o torna al PC.
+    pub fn alla_cattura(&self, f: impl Fn() + 'static) {
+        *self.imp().alla_cattura.borrow_mut() = Some(Rc::new(f));
+    }
+
+    fn avvisa_cattura(&self) {
+        let f = self.imp().alla_cattura.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+    }
+
+    pub fn mouse_catturato(&self) -> bool {
+        self.imp().catturato.get()
+    }
+
+    pub fn cattura_mouse(&self, si: bool) {
+        let i = self.imp();
+        let si = si && !i.assoluto.get() && i.immagine.borrow().is_some() && crate::puntatore_x11::disponibile();
+        if i.catturato.replace(si) != si {
+            i.ritorno.set(None);
+            i.residuo.set((0.0, 0.0));
+            self.mostra_puntatore(true);
+            self.avvisa_cattura();
+        }
+    }
+
+    /// Mouse relativo: si mandano gli spostamenti e, lontano dal centro, si
+    /// riporta indietro il puntatore perché non esca dalla finestra.
+    fn trattieni(&self, x: f64, y: f64) {
+        let i = self.imp();
+        let (w, h) = (WidgetExt::width(self) as f64, WidgetExt::height(self) as f64);
+        let limite = w.min(h) / 5.0;
+        if let Some((rx, ry)) = i.ritorno.get() {
+            // il salto verso il centro non è un movimento della mano
+            if (x - rx).hypot(y - ry) < limite {
+                i.ritorno.set(None);
+                i.ultimo.set((x, y));
+            }
+            return;
+        }
+        let (dx, dy) = (w / 2.0 - x, h / 2.0 - y);
+        if dx.hypot(dy) > limite * 1.5 {
+            let k = self.scale_factor();
+            i.ritorno.set(Some((w / 2.0, h / 2.0)));
+            crate::puntatore_x11::sposta_di(dx as i32 * k, dy as i32 * k);
         }
     }
 
@@ -204,7 +281,10 @@ impl Schermo {
             let gx = ((x - px) / k).clamp(0.0, (l - 1) as f64) as u32;
             let gy = ((y - py) / k).clamp(0.0, (a - 1) as f64) as u32;
             self.con(|c, n| c.mouse_in(n, gx, gy));
-        } else {
+        } else if i.catturato.get() {
+            if i.ritorno.get().is_some() {
+                return self.trattieni(x, y);
+            }
             // si tengono i decimali, altrimenti i movimenti lenti si perdono
             let (rx, ry) = i.residuo.get();
             let (dx, dy) = ((x - ux) / k + rx, (y - uy) / k + ry);
@@ -212,6 +292,7 @@ impl Schermo {
             if dx.trunc() != 0.0 || dy.trunc() != 0.0 {
                 self.con(|c, n| c.mouse_di(n, dx as i32, dy as i32));
             }
+            self.trattieni(x, y);
         }
     }
 
@@ -291,6 +372,11 @@ impl Schermo {
             };
             if premuto {
                 s.grab_focus();
+                // il primo clic dà il mouse alla macchina, come in VirtualBox
+                if !s.imp().assoluto.get() && !s.imp().catturato.get() {
+                    s.cattura_mouse(true);
+                    return glib::Propagation::Stop;
+                }
                 s.imp().tasti_mouse.borrow_mut().push(b);
             } else {
                 s.imp().tasti_mouse.borrow_mut().retain(|x| *x != b);

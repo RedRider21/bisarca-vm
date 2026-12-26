@@ -18,7 +18,7 @@ use super::{icone, preferenze, scorciatoie};
 use crate::config::{self, Globale};
 use crate::esecuzione;
 use crate::schermo_dbus::Collegamento;
-use crate::vm::{TipoDispositivo, Vm};
+use crate::vm::{StatoVm, TipoDispositivo, Vm};
 
 /// Voci dei menu con una scorciatoia: (azione, voce della tabella in Preferenze → Input).
 const AZIONI: &[(&str, &str)] = &[
@@ -78,6 +78,8 @@ pub fn esegui(percorso: &str) -> glib::ExitCode {
     // una sola finestra per macchina: chiederla di nuovo la porta davanti
     let id = format!("{}.m{}", crate::ID_APP, vm.uuid.replace('-', ""));
     let app = gtk::Application::builder().application_id(id).build();
+    // il mouse relativo si trattiene solo con X11 (o XWayland)
+    gdk::set_allowed_backends("x11,*");
     app.connect_startup(|app| {
         super::carica_stile();
         super::finestra::installa_azioni_app(app);
@@ -163,6 +165,30 @@ impl Finestra {
         f.costruisci_stato();
         f.tastiera(p.acquisizione_tastiera);
         f.dimensioni();
+        {
+            let g = Rc::downgrade(&f);
+            f.schermo.alla_cattura(move || {
+                if let Some(g) = g.upgrade() {
+                    if g.schermo.mouse_catturato() {
+                        g.prendi_tastiera(true);
+                    }
+                    g.costruisci_stato();
+                }
+            });
+            // la finestra perde o ritrova la selezione senza che cambi il fuoco interno
+            let (g, auto) = (Rc::downgrade(&f), p.acquisizione_tastiera);
+            f.finestra.connect_is_active_notify(move |w| {
+                if let Some(g) = g.upgrade() {
+                    if !w.is_active() {
+                        g.host.set(None);
+                        g.prendi_tastiera(false);
+                        g.schermo.lascia_tutto();
+                    } else if auto && g.schermo.has_focus() {
+                        g.prendi_tastiera(true);
+                    }
+                }
+            });
+        }
         f.aggiorna_titolo();
         let (int, menu_v, stato_v) = {
             let v = f.vm.borrow();
@@ -210,16 +236,19 @@ impl Finestra {
         });
     }
 
+    fn qemu_vivo(&self) -> bool {
+        let pid = std::fs::read_to_string(self.qmp.with_file_name("pid")).unwrap_or_default();
+        !pid.trim().is_empty() && Path::new("/proc").join(pid.trim()).exists()
+    }
+
     /// Si collega appena QEMU è pronto (con i dischi cifrati ci mette qualche secondo).
     async fn collega(self: Rc<Self>) {
-        let pid = self.qmp.with_file_name("pid");
         let c = loop {
             let errore = match Collegamento::nuovo(&self.qmp).await {
                 Ok(c) => break c,
                 Err(e) => e,
             };
-            let vivo = std::fs::read_to_string(&pid).ok().is_some_and(|p| Path::new("/proc").join(p.trim()).exists());
-            if !vivo {
+            if !self.qemu_vivo() {
                 eprintln!("la macchina non è in esecuzione: {errore}");
                 return self.finisci();
             }
@@ -228,9 +257,20 @@ impl Finestra {
         {
             let g = Rc::downgrade(&self);
             c.alla_chiusura(move || {
-                if let Some(g) = g.upgrade() {
-                    g.finisci();
-                }
+                let Some(g) = g.upgrade() else { return };
+                glib::spawn_future_local(async move {
+                    // QEMU ha chiuso il canale: di solito sta uscendo
+                    for _ in 0..20 {
+                        if !g.qemu_vivo() {
+                            return g.finisci();
+                        }
+                        glib::timeout_future(std::time::Duration::from_millis(100)).await;
+                    }
+                    if !g.finita.get() {
+                        eprintln!("canale dello schermo chiuso con la macchina accesa: mi ricollego");
+                        g.collega().await;
+                    }
+                });
             });
         }
         let schermi = c.schermi().await;
@@ -248,8 +288,29 @@ impl Finestra {
 
     fn finisci(&self) {
         if !self.finita.replace(true) {
+            self.scrivi_stato_finale();
             self.finestra.destroy();
             self.app.quit();
+        }
+    }
+
+    /// Lo stato finale lo scrive il gestore; se è chiuso tocca a noi, o alla
+    /// prossima apertura la macchina risulterebbe «Interrotta».
+    fn scrivi_stato_finale(&self) {
+        let gestore = self.app.dbus_connection().is_some_and(|c| {
+            c.call_sync(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", Some(&(crate::ID_APP,).to_variant()), None, gio::DBusCallFlags::NONE, 1000, gio::Cancellable::NONE)
+                .ok()
+                .and_then(|r| r.child_value(0).get::<bool>())
+                .unwrap_or(false)
+        });
+        if gestore {
+            return;
+        }
+        if let Ok(mut vm) = config::carica_vm(&self.percorso) {
+            vm.stato = if esecuzione::file_stato(&self.percorso).exists() { StatoVm::Salvata } else { StatoVm::Spenta };
+            if let Err(e) = config::salva_vm(&vm, &self.percorso) {
+                eprintln!("{e}");
+            }
         }
     }
 
@@ -677,6 +738,7 @@ impl Finestra {
                 }
             }
             if !si {
+                self.schermo.cattura_mouse(false);
                 self.schermo.lascia_tutto();
             }
             self.freccia.set_opacity(if si { 1.0 } else { 0.35 });
@@ -712,7 +774,10 @@ impl Finestra {
             if val.name().as_deref() == Some(g.tasto_host.as_str()) {
                 // da solo: dà o toglie la tastiera alla macchina
                 if g.host.take() == Some(false) {
-                    g.prendi_tastiera(!g.presa.get());
+                    // col mouse libero ma la tastiera già data, prende anche il mouse
+                    let si = !g.presa.get();
+                    g.prendi_tastiera(si);
+                    g.schermo.cattura_mouse(si);
                 }
                 return;
             }

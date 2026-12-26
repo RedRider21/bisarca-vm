@@ -130,6 +130,7 @@ pub enum Evento {
 pub struct Collegamento {
     conn: gio::DBusConnection,
     ascolti: std::cell::RefCell<Vec<gio::DBusConnection>>,
+    segnali: std::cell::RefCell<Vec<gio::DBusProxy>>,
 }
 
 fn e(x: impl std::fmt::Display) -> String {
@@ -160,7 +161,7 @@ impl Collegamento {
         let s = gio::spawn_blocking(move || consegna(&q)).await.map_err(|_| "errore interno".to_string())??;
         let conn = connessione(s, false).await?;
         conn.set_exit_on_close(false);
-        Ok(Rc::new(Collegamento { conn, ascolti: Default::default() }))
+        Ok(Rc::new(Collegamento { conn, ascolti: Default::default(), segnali: Default::default() }))
     }
 
     /// QEMU ha chiuso il canale: la macchina è finita (o un'altra finestra l'ha preso).
@@ -196,6 +197,25 @@ impl Collegamento {
     /// Il mouse della macchina è assoluto (tavoletta) o relativo?
     pub async fn mouse_assoluto(&self, schermo: u32) -> bool {
         self.proprieta(&format!("{BASE}/Console_{schermo}"), "org.qemu.Display1.Mouse", "IsAbsolute").await.and_then(|x| x.get()).unwrap_or(true)
+    }
+
+    /// Il sistema ospite ha acceso o spento la tavoletta: `f` riceve se il
+    /// mouse è assoluto.
+    ///
+    /// Con un proxy: `subscribe_to_signal` di gio va in panico sui canali
+    /// privati, dove i segnali non hanno mittente.
+    pub async fn al_cambio_mouse(&self, schermo: u32, f: impl Fn(bool) + 'static) {
+        let p = gio::DBusProxy::new_future(&self.conn, gio::DBusProxyFlags::NONE, None, None, &format!("{BASE}/Console_{schermo}"), "org.qemu.Display1.Mouse").await;
+        if let Ok(p) = p {
+            p.connect_local("g-properties-changed", false, move |v| {
+                let d = glib::VariantDict::new(v[1].get::<Variant>().ok().as_ref());
+                if let Ok(Some(x)) = d.lookup::<bool>("IsAbsolute") {
+                    f(x);
+                }
+                None
+            });
+            self.segnali.borrow_mut().push(p);
+        }
     }
 
     /// Chiama `f` a ogni novità dello schermo.

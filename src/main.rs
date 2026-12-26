@@ -21,6 +21,8 @@ mod rete_host;
 mod ritocco;
 mod motore;
 #[cfg(unix)]
+mod puntatore_x11;
+#[cfg(unix)]
 mod schermo_dbus;
 mod scorciatoia;
 mod so;
