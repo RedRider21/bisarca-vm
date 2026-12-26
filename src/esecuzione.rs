@@ -7,6 +7,7 @@
 //! gestore: il PID e il socket QMP stanno in `$XDG_RUNTIME_DIR/bisarca/<uuid>/`
 //! e alla riapertura il gestore si ricollega.
 
+use crate::appunti::Canale;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -383,6 +384,17 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
     }
 
     let stato = file_stato(percorso_vm);
+    let dbus = finestra_nostra(vm);
+    let vdagent = run.join("vdagent.sock");
+    let appunti = if stato.exists() {
+        crate::appunti::canale_dello_stato(&stato, &vdagent)
+    } else if dbus {
+        Canale::Nostro(vdagent)
+    } else if !matches!(vm.appunti_condivisi.as_str(), "" | "Disabilitato") && crate::motore::vdagent() {
+        Canale::Qemu
+    } else {
+        Canale::Nessuno
+    };
     let avvio = Avvio {
         schermata,
         qmp: qmp.clone(),
@@ -397,13 +409,13 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         limite_cpu: crate::motore::limite_cpu(),
         multitocco: crate::motore::versione_qemu() >= (8, 0),
         qxl: vm.schermo.scheda != crate::vm::SchedaGrafica::Qxl || crate::motore::qxl(),
-        vdagent: matches!(vm.appunti_condivisi.as_str(), "" | "Disabilitato") || crate::motore::vdagent(),
+        appunti,
         password_vnc,
         chiavi: file_chiavi,
         registrazione: vm.schermo.registrazione.then(|| run.join("registra.sock")),
         // «reconnect-ms» esiste dalla 9.2
         reti: (crate::motore::versione_qemu() >= (9, 2)).then(crate::rete::cartella),
-        dbus: finestra_nostra(vm),
+        dbus,
     };
     let mut cmd = match qemu::comando(vm, &amb, &avvio) {
         Ok(c) => c,
@@ -481,6 +493,11 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
             } else if let Err(e) = crate::registrazione::avvia(&p, &run, &registro.with_file_name("Registrazione.log")) {
                 cmd.avvisi.push(format!("La registrazione non è partita: {e}"));
             }
+        }
+    }
+    if matches!(avvio.appunti, Canale::Nostro(_)) {
+        if let Err(e) = crate::appunti::avvia(&run) {
+            cmd.avvisi.push(e);
         }
     }
     if avvio.dbus && schermata == Schermata::Finestra {
@@ -866,7 +883,14 @@ fn salva_stato_una_volta(sock: &Path, file: &Path, fatto: &std::sync::atomic::At
             _ => std::thread::sleep(Duration::from_millis(100)),
         }
     }
-    fs::rename(&tmp, file).map_err(|e| e.to_string())?;
+    // la ripresa deve rifare la macchina con gli stessi dispositivi
+    let canale = q.esegui("query-chardev", json!({}))?.as_array().is_some_and(|v| v.iter().any(|c| c["label"] == "appunti"));
+    let finito = if canale { crate::appunti::marca_stato(&tmp) } else { Ok(()) }.and_then(|_| fs::rename(&tmp, file));
+    if let Err(e) = finito {
+        let _ = q.esegui("cont", json!({}));
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
     let _ = q.esegui("quit", json!({}));
     Ok(())
 }
@@ -1303,7 +1327,7 @@ mod test {
             chiavi: Default::default(),
             dbus: false,
             qxl: false,
-            vdagent: false,
+            appunti: Canale::Nessuno,
             stato_salvato: None,
             installazione: Some(inst),
             qmp_eventi: Some(run.join("eventi.sock")),

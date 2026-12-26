@@ -19,6 +19,7 @@ use crate::config::{self, Globale};
 use crate::esecuzione;
 use crate::schermo_dbus::Collegamento;
 use crate::trascina;
+use super::appunti::Appunti;
 use crate::vm::{StatoVm, TipoDispositivo, Vm};
 
 /// Voci dei menu con una scorciatoia: (azione, voce della tabella in Preferenze → Input).
@@ -233,6 +234,7 @@ impl Finestra {
             f.imposta_scala(true);
         }
         let g = f.clone();
+        Appunti::avvia(f.qmp.with_file_name("appunti.sock"), &f.finestra.clipboard(), &f.vm.borrow().appunti_condivisi);
         glib::spawn_future_local(async move { g.collega().await });
         let g = f.clone();
         // per misurare la fluidità
@@ -473,16 +475,23 @@ impl Finestra {
         });
         self.finestra.add_action(&fattore);
 
-        let attuale = self.vm.borrow().trascinamento.clone();
-        let trascinamento = gio::SimpleAction::new_stateful("trascinamento", Some(glib::VariantTy::STRING), &attuale.to_variant());
-        let g = Rc::downgrade(self);
-        trascinamento.connect_activate(move |a, p| {
-            if let (Some(g), Some(n)) = (g.upgrade(), p.and_then(|v| v.get::<String>())) {
-                a.set_state(&n.to_variant());
-                g.modifica(|vm| vm.trascinamento = n.clone());
-            }
-        });
-        self.finestra.add_action(&trascinamento);
+        for nome in ["trascinamento", "appunti"] {
+            let attuale = if nome == "appunti" { self.vm.borrow().appunti_condivisi.clone() } else { self.vm.borrow().trascinamento.clone() };
+            let a = gio::SimpleAction::new_stateful(nome, Some(glib::VariantTy::STRING), &attuale.to_variant());
+            let g = Rc::downgrade(self);
+            a.connect_activate(move |a, p| {
+                if let (Some(g), Some(n)) = (g.upgrade(), p.and_then(|v| v.get::<String>())) {
+                    a.set_state(&n.to_variant());
+                    if nome == "appunti" {
+                        g.modifica(|vm| vm.appunti_condivisi = n.clone());
+                        Appunti::cambia_direzione(&n);
+                    } else {
+                        g.modifica(|vm| vm.trascinamento = n.clone());
+                    }
+                }
+            });
+            self.finestra.add_action(&a);
+        }
 
         let cavo = gio::SimpleAction::new("cavo", Some(glib::VariantTy::INT32));
         let g = Rc::downgrade(self);
@@ -642,13 +651,15 @@ impl Finestra {
         }
         m.append_section(None, &s);
         let s = gio::Menu::new();
-        let t = gio::Menu::new();
-        for n in DIREZIONI {
-            let v = gio::MenuItem::new(Some(&tr(n)), None);
-            v.set_action_and_target_value(Some("win.trascinamento"), Some(&n.to_variant()));
-            t.append_item(&v);
+        for (testo, azione) in [("Appunti condivisi", "win.appunti"), ("Trascinamento e rilascio", "win.trascinamento")] {
+            let t = gio::Menu::new();
+            for n in DIREZIONI {
+                let v = gio::MenuItem::new(Some(&tr(n)), None);
+                v.set_action_and_target_value(Some(azione), Some(&n.to_variant()));
+                t.append_item(&v);
+            }
+            s.append_submenu(Some(&tr(testo)), &t);
         }
-        s.append_submenu(Some(&tr("Trascinamento e rilascio")), &t);
         m.append_section(None, &s);
         aggiungi("Dispositivi", &m);
 

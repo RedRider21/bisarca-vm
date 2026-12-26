@@ -33,6 +33,8 @@ mod supporti;
 mod tasti;
 #[cfg(unix)]
 mod trascina;
+#[cfg(unix)]
+mod appunti;
 mod udf;
 mod usb;
 mod ui;
@@ -77,6 +79,17 @@ fn main() -> glib::ExitCode {
     if arg.get(1).map(String::as_str) == Some("--rete") {
         let a = |i: usize| arg.get(i).map(String::as_str).unwrap_or_default();
         return match rete::da_riga(a(2), a(3)) {
+            Ok(()) => glib::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
+    // canale degli appunti di una macchina (lo avvia Bisarca)
+    #[cfg(unix)]
+    if arg.get(1).map(String::as_str) == Some("--appunti") {
+        return match appunti::da_riga(std::path::Path::new(arg.get(2).map(String::as_str).unwrap_or_default())) {
             Ok(()) => glib::ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{e}");

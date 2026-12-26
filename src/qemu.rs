@@ -7,6 +7,7 @@
 //! non sa riprodurre non vengono ignorate in silenzio: finiscono negli
 //! `avvisi`, che la finestra mostra all'avvio.
 
+use crate::appunti::Canale;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -111,9 +112,9 @@ pub struct Avvio {
     pub limite_cpu: bool,
     /// Il QEMU in uso ha virtio-multitouch-pci (dalla 8.0).
     pub multitocco: bool,
-    /// Il QEMU in uso ha la scheda QXL e il canale degli appunti.
+    /// Il QEMU in uso ha la scheda QXL.
     pub qxl: bool,
-    pub vdagent: bool,
+    pub appunti: Canale,
     /// File con la password VNC, scritto all'avvio e leggibile solo dall'utente.
     pub password_vnc: Option<PathBuf>,
     /// File con la password di ogni disco cifrato.
@@ -793,7 +794,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     // QEMU Guest Agent (il corrispettivo delle Guest Additions): spegnimento
     // pulito, indirizzi IP, verifica che il sistema sia partito
     let appunti = vm.appunti_condivisi != "Disabilitato" && !vm.appunti_condivisi.is_empty();
-    if avvio.qga.is_some() || appunti {
+    if avvio.qga.is_some() || avvio.appunti != Canale::Nessuno {
         arg(&["-device", "virtio-serial-pci,id=vser"]);
     }
     if let Some(q) = &avvio.qga {
@@ -802,13 +803,27 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     }
 
     // ---------------- Appunti e trascinamento ----------------
-    if appunti && !avvio.vdagent {
-        avvisi.push("Il QEMU in uso non ha il canale degli appunti: in questa sessione gli appunti non sono condivisi.".into());
-    } else if appunti {
-        arg(&["-chardev", "qemu-vdagent,id=vdagent,name=vdagent,clipboard=on"]);
-        arg(&["-device", "virtserialport,bus=vser.0,chardev=vdagent,name=com.redhat.spice.0"]);
-        if vm.appunti_condivisi != "Bidirezionale" {
-            avvisi.push("QEMU condivide gli appunti nei due sensi: la direzione scelta non può essere limitata.".into());
+    match &avvio.appunti {
+        Canale::Nessuno if appunti && avvio.stato_salvato.is_some() => {
+            avvisi.push("Lo stato è stato salvato senza il canale degli appunti: torneranno condivisi quando spegnerai e riaccenderai la macchina.".into());
+        }
+        Canale::Nessuno if appunti => {
+            avvisi.push("Il QEMU in uso non ha il canale degli appunti: in questa sessione gli appunti non sono condivisi.".into());
+        }
+        Canale::Nessuno => {}
+        // sempre presente, così la direzione si può cambiare a macchina accesa
+        Canale::Nostro(sock) => {
+            arg(&["-chardev", &format!("socket,id=appunti,path={},server=on,wait=off", esc(&sock.to_string_lossy()))]);
+            arg(&["-device", "virtserialport,bus=vser.0,chardev=appunti,name=com.redhat.spice.0"]);
+        }
+        Canale::Qemu => {
+            arg(&["-chardev", "qemu-vdagent,id=vdagent,name=vdagent,clipboard=on"]);
+            arg(&["-device", "virtserialport,bus=vser.0,chardev=vdagent,name=com.redhat.spice.0"]);
+            if avvio.dbus {
+                avvisi.push("Lo stato è stato salvato con una versione precedente di Bisarca: gli appunti torneranno condivisi quando spegnerai e riaccenderai la macchina.".into());
+            } else if vm.appunti_condivisi != "Bidirezionale" {
+                avvisi.push("Con la finestra di QEMU gli appunti sono condivisi nei due sensi: la direzione scelta non può essere limitata.".into());
+            }
         }
     }
     if vm.trascinamento != "Disabilitato" && !vm.trascinamento.is_empty() && !avvio.dbus {
@@ -870,7 +885,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, qxl: true, vdagent: true, password_vnc: None, chiavi: Default::default(), dbus: false, registrazione: None, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, registrazione: None, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
