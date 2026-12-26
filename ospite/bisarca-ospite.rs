@@ -8,6 +8,9 @@
 //!                                      il puntatore, o sulla Scrivania se non li accetta
 //!   bisarca-ospite lista               elenca i file che l'utente sta trascinando
 
+mod file;
+
+use file::{da_uri, in_uri};
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{Read, Write};
@@ -268,42 +271,6 @@ impl X {
     }
 }
 
-// ------------------------------------------------------------------ indirizzi
-
-fn in_uri(p: &Path) -> String {
-    use std::os::unix::ffi::OsStrExt;
-    let mut s = String::from("file://");
-    for b in p.as_os_str().as_bytes() {
-        if b.is_ascii_alphanumeric() || b"/-_.~".contains(b) {
-            s.push(*b as char);
-        } else {
-            s.push_str(&format!("%{b:02X}"));
-        }
-    }
-    s
-}
-
-fn da_uri(u: &str) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStringExt;
-    let r = u.trim().strip_prefix("file://")?;
-    let r = &r[r.find('/')?..]; // salta il nome del computer
-    let b = r.as_bytes();
-    let (mut v, mut i) = (Vec::new(), 0);
-    while i < b.len() {
-        match (b[i], b.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok())) {
-            (b'%', Some(n)) => {
-                v.push(n);
-                i += 3;
-            }
-            (c, _) => {
-                v.push(c);
-                i += 1;
-            }
-        }
-    }
-    Some(std::ffi::OsString::from_vec(v).into())
-}
-
 // ------------------------------------------------------------------ comandi
 
 /// Dà tutto all'utente: l'agente scrive come root.
@@ -500,12 +467,78 @@ fn lista() -> Result<String, String> {
     Ok(String::new())
 }
 
+/// Un utente del sistema: uid, gid, nome e cartella.
+fn utente(nome: &str) -> Result<(u32, u32, String, PathBuf), String> {
+    let t = fs::read_to_string("/etc/passwd").map_err(|e| e.to_string())?;
+    let tutti: Vec<_> = t
+        .lines()
+        .filter_map(|r| {
+            let c: Vec<&str> = r.split(':').collect();
+            Some((c.get(2)?.parse().ok()?, c.get(3)?.parse().ok()?, c[0].to_string(), PathBuf::from(c.get(5)?)))
+        })
+        .collect();
+    if !nome.is_empty() {
+        return tutti.into_iter().find(|u| u.2 == nome).ok_or(format!("l'utente «{nome}» non esiste nel sistema ospite"));
+    }
+    // senza nome: chi ha la sessione grafica, poi il primo utente vero, poi root
+    let s = sessione().map(|s| s.uid);
+    let scelto = tutti.iter().find(|u| Some(u.0) == s).or_else(|| tutti.iter().find(|u| (1000..60000).contains(&u.0) && u.3.is_dir())).or_else(|| tutti.iter().find(|u| u.0 == 0));
+    scelto.cloned().ok_or("nessun utente nel sistema ospite".into())
+}
+
+/// Comandi del Gestore file, coi permessi dell'utente scelto.
+fn gestore(nome: &str, comando: &str, a: &[&str]) -> Result<String, String> {
+    let (uid, gid, nome, casa) = utente(nome)?;
+    if comando == "sessione" {
+        return Ok(format!("{nome}\t{}", in_uri(&casa)));
+    }
+    let p = a.iter().map(|u| da_uri(u).ok_or(format!("percorso non valido: {u}"))).collect::<Result<Vec<_>, _>>()?;
+    if comando == "arriva" {
+        dai_a(&p[0], uid, gid);
+    }
+    let gruppi: Vec<u32> = fs::read_to_string("/etc/group")
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|r| {
+            let c: Vec<&str> = r.split(':').collect();
+            c.get(3)?.split(',').any(|m| m == nome).then(|| c[2].parse().ok())?
+        })
+        .collect();
+    unsafe {
+        if getuid() == 0 && !(setgroups(gruppi.len(), gruppi.as_ptr()) == 0 && setgid(gid) == 0 && setuid(uid) == 0) {
+            return Err("cambio di utente non riuscito".into());
+        }
+    }
+    match (comando, p.as_slice()) {
+        ("elenco", [c]) => return Ok(file::elenco(c)?.join("\n")),
+        ("albero", v) => {
+            let mut righe = Vec::new();
+            for p in v {
+                file::albero(p, Path::new(p.file_name().unwrap_or_default()), &mut righe)?;
+            }
+            return Ok(righe.join("\n"));
+        }
+        ("crea", [p]) => file::crea(p)?,
+        ("rinomina", [da, a]) => file::rinomina(da, a)?,
+        ("elimina", v) => v.iter().try_for_each(|p| file::elimina(p))?,
+        ("copia" | "sposta", [dest, v @ ..]) => v.iter().try_for_each(|p| file::trasferisci(p, &dest.join(p.file_name().unwrap_or_default()), comando == "sposta"))?,
+        ("arriva", [da, dest]) => {
+            for v in fs::read_dir(da).map_err(|e| e.to_string())?.flatten() {
+                file::trasferisci(&v.path(), &dest.join(v.file_name()), true)?;
+            }
+        }
+        _ => return Err("comando sconosciuto".into()),
+    }
+    Ok(String::new())
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let r = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["rilascia", c] => rilascia(Path::new(c)),
         ["lista"] => lista(),
-        _ => Err("uso: bisarca-ospite rilascia CARTELLA | lista".into()),
+        ["file", utente, comando, resto @ ..] => gestore(utente, comando, resto),
+        _ => Err("uso: bisarca-ospite rilascia CARTELLA | lista | file UTENTE COMANDO URI...".into()),
     };
     match r {
         Ok(t) => println!("{t}"),

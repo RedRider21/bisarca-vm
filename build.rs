@@ -30,7 +30,7 @@ fn main() {
 
 fn aiutante_ospite() {
     let sorgente = Path::new(env!("CARGO_MANIFEST_DIR")).join("ospite/bisarca-ospite.rs");
-    println!("cargo:rerun-if-changed={}", sorgente.display());
+    println!("cargo:rerun-if-changed={}", sorgente.parent().unwrap().display());
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("bisarca-ospite");
     let fatto = env::var("TARGET").is_ok_and(|t| t == "x86_64-unknown-linux-gnu")
         && std::process::Command::new(env::var("RUSTC").unwrap_or("rustc".into()))

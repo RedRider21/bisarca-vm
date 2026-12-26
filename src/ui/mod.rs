@@ -17,6 +17,8 @@ pub mod preferenze;
 pub mod schermo;
 pub mod scorciatoie;
 #[cfg(unix)]
+pub mod gestore_file;
+#[cfg(unix)]
 pub mod appunti;
 #[cfg(unix)]
 pub mod uscita_file;

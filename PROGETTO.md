@@ -450,6 +450,22 @@ riprende la macchina e spiega il limite.
 - Stati salvati: in coda al file c'è una marca (QEMU non la legge). Senza marca lo stato è della 0.7.0 o
   precedente e si riapre con i dispositivi che aveva allora.
 
+## Gestore file (26/12/2026)
+- `ospite/file.rs`: le operazioni (elenco, copia, sposta, elimina...), solo libreria standard. Lo stesso file è un
+  modulo di Bisarca (riquadro del computer) e dell'aiutante (`bisarca-ospite file UTENTE COMANDO URI...`).
+- `src/gestore_file.rs`: `Lato::{Computer, Ospite}`; negli ospiti Windows PowerShell (scritto, mai provato: punto 28).
+- `src/ui/gestore_file.rs`: i due riquadri, usati nella scheda del gestore e nella finestra della macchina.
+- L'agente gira come root, l'aiutante passa all'utente scelto (uid, gid, gruppi) prima di toccare i file. Senza nome
+  si usa chi ha la sessione grafica. La password di VirtualBox non c'è: chi comanda la macchina dal computer ne ha già
+  il pieno controllo. In Windows si lavora come SYSTEM e il nome scritto non viene usato.
+- I file verso la macchina passano da `/var/lib/bisarca/<numero>` e poi si spostano al loro posto; i resti di copie
+  interrotte si puliscono dopo un giorno.
+- L'agente accetta un collegamento alla volta: turno con `flock` su `qga.turno`, ceduto ogni 300 ms nei lavori lunghi
+  (`Agente::cedi`), così si naviga durante una copia. Prima di `guest-sync` va mandato 0xFF, o un comando lasciato a
+  metà da un altro programma blocca il collegamento dopo.
+- GTK: `MessageDialog::close()` dentro `response` emette una seconda risposta: prendere l'azione prima di chiudere.
+- Fra i due lati i collegamenti a cartelle non si copiano (potrebbero girare in tondo); quelli a file diventano file.
+
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".
 - **Multilingua:** già predisposto (`tr()` ovunque, campo `lingua`); cataloghi .po in tappa 4, con

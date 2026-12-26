@@ -52,6 +52,7 @@ struct Widget {
     elenco: gtk::ListBox,
     contenuto_dettagli: gtk::Box,
     schede: gtk::Stack,
+    gestore_file: Rc<super::gestore_file::GestoreFile>,
     pulsanti_scheda: Vec<(gtk::ToggleButton, gtk::Label)>,
     btn_avvia: gtk::Button,
     btn_avvia_menu: gtk::MenuButton,
@@ -568,6 +569,7 @@ impl Gestore {
         }
         let w = self.w();
         svuota(&w.contenuto_dettagli);
+        self.aggiorna_gestore_file();
         self.aggiorna_contatori();
         let gruppo = self.gruppo_selezionato();
         w.btn_impostazioni.set_visible(gruppo.is_none());
@@ -1222,6 +1224,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     schede.set_vexpand(true);
     let contenuto_dettagli = gtk::Box::new(gtk::Orientation::Vertical, 0);
     contenuto_dettagli.set_vexpand(true);
+    let gestore_file = super::gestore_file::GestoreFile::nuovo();
     let mut pulsanti_scheda: Vec<(gtk::ToggleButton, gtk::Label)> = Vec::new();
     for (i, (id, nome, icona)) in SCHEDE.iter().enumerate() {
         let b = gtk::ToggleButton::new();
@@ -1244,7 +1247,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
             "istantanee" => pagina_scheda_segnaposto("Le istantanee arriveranno nella tappa 2."),
             "registri" => pagina_scheda_segnaposto("I registri di QEMU saranno mostrati qui."),
             "risorse" => pagina_scheda_segnaposto("L'utilizzo delle risorse sarà mostrato qui durante l'esecuzione."),
-            _ => pagina_scheda_segnaposto("Il gestore file dell'ospite arriverà con l'agente ospite di QEMU."),
+            _ => gestore_file.radice.clone().upcast(),
         };
         schede.add_named(&pagina, Some(id));
     }
@@ -1268,6 +1271,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         elenco: elenco.clone(),
         contenuto_dettagli,
         schede,
+        gestore_file,
         pulsanti_scheda,
         btn_avvia,
         btn_avvia_menu,
@@ -1823,6 +1827,16 @@ impl Gestore {
         super::clona::apri(&self.finestra(), percorso, vm, Rc::new(move |uuid| g.ricarica_e_seleziona(&uuid)));
     }
 
+    /// La scheda «Gestore file» segue la macchina scelta e il suo stato.
+    fn aggiorna_gestore_file(&self) {
+        let m = self.selezionata_vm().map(|(_, vm)| {
+            let accesa = matches!(vm.stato, StatoVm::InEsecuzione | StatoVm::InPausa);
+            let qga = crate::esecuzione::cartella_run(&vm.uuid).join("qga.sock");
+            (vm.uuid, accesa.then_some(qga))
+        });
+        self.w().gestore_file.imposta_macchina(m);
+    }
+
     fn selezionata_vm(&self) -> Option<(PathBuf, Vm)> {
         let i = self.selezionata()?;
         self.vm.borrow().get(i).cloned()
@@ -2097,6 +2111,7 @@ impl Gestore {
     fn controlla_sessioni(self: &Rc<Self>) {
         self.sincronizza_usb();
         self.sincronizza_cartelle();
+        self.aggiorna_gestore_file();
         // avviata da una scorciatoia (gestore nascosto): finita la macchina e
         // chiusi i messaggi, il programma termina
         if !self.finestra().is_visible() && self.sessioni.borrow().is_empty() && !gtk::Window::list_toplevels().iter().any(|w| w.is_visible()) {

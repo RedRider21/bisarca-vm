@@ -34,6 +34,12 @@ mod tasti;
 #[cfg(unix)]
 mod trascina;
 #[cfg(unix)]
+mod gestore_file;
+#[cfg(unix)]
+#[path = "../ospite/file.rs"]
+#[allow(dead_code)] // una parte serve solo all'aiutante dell'ospite
+mod file;
+#[cfg(unix)]
 mod appunti;
 mod udf;
 mod usb;

@@ -50,6 +50,7 @@ struct Finestra {
     /// Una per schermo della macchina; la prima è nella finestra principale.
     viste: RefCell<Vec<Rc<Vista>>>,
     minibarra: gtk::Revealer,
+    gestore_file: RefCell<Option<(gtk::Window, Rc<super::gestore_file::GestoreFile>)>>,
     menu: gtk::PopoverMenuBar,
     stato: gtk::Box,
     freccia: gtk::Image,
@@ -184,6 +185,7 @@ impl Finestra {
             schermo,
             viste: RefCell::new(vec![vista.clone()]),
             minibarra,
+            gestore_file: RefCell::new(None),
             menu,
             stato,
             freccia: icone::immagine("stato-tastiera", 16),
@@ -325,6 +327,9 @@ impl Finestra {
     fn finisci(&self) {
         if !self.finita.replace(true) {
             self.scrivi_stato_finale();
+            if let Some((w, _)) = self.gestore_file.take() {
+                w.destroy();
+            }
             for v in self.viste.borrow().iter().rev() {
                 v.finestra.destroy();
             }
@@ -390,8 +395,9 @@ impl Finestra {
             self.finestra.add_action(&a);
         };
         semplice("chiudi", true, Box::new(|g| g.chiedi_chiusura()));
-        // arrivano con i punti 13, 15, 3 e 17 dell'elenco
-        for nome in ["impostazioni", "istantanea", "gestore-file", "log", "trasparente"] {
+        semplice("gestore-file", true, Box::new(|g| g.apri_gestore_file()));
+        // arrivano con i punti 13, 15 e 17 dell'elenco
+        for nome in ["impostazioni", "istantanea", "log", "trasparente"] {
             semplice(nome, false, Box::new(|_| ()));
         }
         semplice("sessione", true, Box::new(|g| g.informazioni()));
@@ -1416,6 +1422,16 @@ impl Finestra {
             tieni.take();
         });
         fc.show();
+    }
+
+    fn apri_gestore_file(self: &Rc<Self>) {
+        if let Some((w, _)) = &*self.gestore_file.borrow() {
+            return w.present();
+        }
+        let vm = self.vm.borrow();
+        let titolo = format!("{} - {}", vm.nome, tr("Gestore file"));
+        let f = super::gestore_file::finestra(self.finestra.upcast_ref(), &titolo, &vm.uuid, &self.qmp.with_file_name("qga.sock"));
+        *self.gestore_file.borrow_mut() = Some(f);
     }
 
     fn informazioni(self: &Rc<Self>) {

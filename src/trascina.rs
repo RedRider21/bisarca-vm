@@ -37,19 +37,31 @@ impl Avanzamento {
     }
 }
 
-struct Agente {
+pub(crate) struct Agente {
+    /// L'agente serve un solo programma alla volta: gli altri aspettano qui.
+    turno: fs::File,
+    da: Instant,
+    sock: PathBuf,
     w: UnixStream,
     r: BufReader<UnixStream>,
 }
 
 impl Agente {
-    fn collega(sock: &Path) -> Result<Agente, String> {
-        let muto = || "Il sistema ospite non risponde: per trascinare i file vi deve essere installato e attivo l'agente QEMU (pacchetto qemu-guest-agent; in Windows è nel CD virtio-win).".to_string();
+    pub(crate) fn collega(sock: &Path) -> Result<Agente, String> {
+        let turno = fs::OpenOptions::new().create(true).append(true).open(sock.with_extension("turno")).map_err(|e| e.to_string())?;
+        while unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&turno), libc::LOCK_EX) } != 0 {
+            if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                break;
+            }
+        }
+        let muto = || "Il sistema ospite non risponde: per copiare i file vi deve essere installato e attivo l'agente QEMU (pacchetto qemu-guest-agent; in Windows è nel CD virtio-win).".to_string();
         let s = UnixStream::connect(sock).map_err(|e| e.to_string())?;
         let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
-        let mut a = Agente { w: s.try_clone().map_err(|e| e.to_string())?, r: BufReader::new(s) };
+        let mut a = Agente { turno, da: Instant::now(), sock: sock.into(), w: s.try_clone().map_err(|e| e.to_string())?, r: BufReader::new(s) };
         // guest-sync scarta le risposte vecchie rimaste nel canale
         let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64 >> 12).unwrap_or(1);
+        // 0xFF azzera l'agente se un altro programma è stato chiuso a metà di un comando
+        a.w.write_all(b"\xff").map_err(|_| muto())?;
         writeln!(a.w, "{}", json!({ "execute": "guest-sync", "arguments": { "id": id } })).map_err(|_| muto())?;
         loop {
             if a.riga().map_err(|_| muto())?["return"].as_u64() == Some(id) {
@@ -58,6 +70,21 @@ impl Agente {
         }
         let _ = a.w.set_read_timeout(Some(Duration::from_secs(30)));
         Ok(a)
+    }
+
+    /// Nei lavori lunghi, più volte al secondo, lascia passare chi aspetta: il
+    /// Gestore file resta usabile durante una copia. File aperti e programmi
+    /// avviati restano validi, perché l'agente non li lega al collegamento.
+    fn cedi(&mut self) -> Result<(), String> {
+        if self.da.elapsed() < Duration::from_millis(300) {
+            return Ok(());
+        }
+        let _ = self.w.shutdown(std::net::Shutdown::Both);
+        unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&self.turno), libc::LOCK_UN) };
+        std::thread::sleep(Duration::from_millis(5));
+        let sock = self.sock.clone();
+        *self = Agente::collega(&sock).or_else(|_| Agente::collega(&sock))?;
+        Ok(())
     }
 
     fn riga(&mut self) -> Result<Value, String> {
@@ -79,23 +106,31 @@ impl Agente {
     }
 
     /// Esegue un programma nell'ospite e ne restituisce l'uscita.
-    fn programma(&mut self, percorso: &str, argomenti: &[&str]) -> Result<String, String> {
+    pub(crate) fn programma(&mut self, percorso: &str, argomenti: &[&str]) -> Result<String, String> {
+        self.programma_entro(percorso, argomenti, 60)
+    }
+
+    pub(crate) fn programma_entro(&mut self, percorso: &str, argomenti: &[&str], secondi: u64) -> Result<String, String> {
         let pid = self.chiedi("guest-exec", json!({ "path": percorso, "arg": argomenti, "capture-output": true }))?["pid"].clone();
         let inizio = Instant::now();
         loop {
             let r = self.chiedi("guest-exec-status", json!({ "pid": pid }))?;
             let testo = |c: &str| r[c].as_str().map(|t| String::from_utf8_lossy(&glib::base64_decode(t)).trim_end().to_string()).unwrap_or_default();
             if r["exited"] == true {
+                if r["out-truncated"] == true {
+                    return Err("troppi file in una volta sola: scegline di meno".into());
+                }
                 return if r["exitcode"].as_i64() == Some(0) { Ok(testo("out-data")) } else { Err(testo("err-data")) };
             }
-            if inizio.elapsed() > Duration::from_secs(60) {
+            if inizio.elapsed() > Duration::from_secs(secondi) {
                 return Err("il sistema ospite impiega troppo tempo".into());
             }
             std::thread::sleep(Duration::from_millis(30));
+            self.cedi()?;
         }
     }
 
-    fn windows(&mut self) -> bool {
+    pub(crate) fn windows(&mut self) -> bool {
         self.chiedi("guest-get-osinfo", json!({})).is_ok_and(|r| r["id"] == "mswindows")
     }
 
@@ -115,7 +150,7 @@ impl Agente {
                     Err(e) => break Err(e),
                 }
                 if inizio >= n {
-                    break av.piu(n as u64);
+                    break av.piu(n as u64).and_then(|_| self.cedi());
                 }
             };
             if esito.is_err() {
@@ -134,7 +169,7 @@ impl Agente {
                 Err(e) => break Err(e),
             };
             let d = glib::base64_decode(r["buf-b64"].as_str().unwrap_or_default());
-            if let Err(e) = a.write_all(&d).map_err(|e| e.to_string()).and_then(|_| av.piu(d.len() as u64)) {
+            if let Err(e) = a.write_all(&d).map_err(|e| e.to_string()).and_then(|_| av.piu(d.len() as u64)).and_then(|_| self.cedi()) {
                 break Err(e);
             }
             if r["eof"] == true {
@@ -146,7 +181,7 @@ impl Agente {
     }
 
     /// Copia l'aiutante nell'ospite, se non c'è già questa versione.
-    fn aiutante(&mut self) -> Result<String, String> {
+    pub(crate) fn aiutante(&mut self) -> Result<String, String> {
         if AIUTANTE.is_empty() {
             return Err("aiutante non incluso in questa compilazione".into());
         }
@@ -157,6 +192,8 @@ impl Agente {
             self.scrivi(&format!("{p}.tmp"), &mut &AIUTANTE[..], &Avanzamento::default())?;
             self.programma("/bin/sh", &["-c", &format!("chmod 755 {p}.tmp && mv {p}.tmp {p}")])?;
         }
+        // resti di copie interrotte chiudendo tutto a metà
+        let _ = self.programma("/bin/sh", &["-c", &format!("find {LAVORO} -mindepth 1 -maxdepth 1 -type d -mtime +0 -exec rm -rf {{}} +")]);
         Ok(p)
     }
 }
@@ -182,17 +219,14 @@ fn raccogli(p: &Path, relativo: PathBuf, v: &mut Vec<(PathBuf, PathBuf, bool)>, 
     Ok(())
 }
 
-/// Copia i file nella macchina e li posa dove sta il puntatore. Restituisce la
-/// cartella dell'ospite se la finestra sotto il puntatore non li ha presi.
-pub fn invia(qga: &Path, file: &[PathBuf], av: &Avanzamento) -> Result<Option<String>, String> {
+/// Copia i file in una cartella di lavoro dell'ospite e ne dà il percorso.
+pub(crate) fn deposita(a: &mut Agente, windows: bool, file: &[PathBuf], av: &Avanzamento) -> Result<String, String> {
     let (mut voci, mut byte) = (Vec::new(), 0);
     for f in file {
         raccogli(f, PathBuf::from(f.file_name().unwrap_or_default()), &mut voci, &mut byte)?;
     }
     av.totale.store(byte, Ordering::Relaxed);
-    let mut a = Agente::collega(qga)?;
     let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let windows = a.windows();
     let (lavoro, sep) = if windows { (format!("C:\\ProgramData\\Bisarca\\{id}"), "\\") } else { (format!("{LAVORO}/{id}"), "/") };
     let nell_ospite = |r: &Path| {
         let mut s = lavoro.clone();
@@ -224,11 +258,11 @@ pub fn invia(qga: &Path, file: &[PathBuf], av: &Avanzamento) -> Result<Option<St
         a.scrivi(&nell_ospite(r), &mut f, av)
     });
     if let Err(e) = copiati {
-        let _ = if windows { a.programma("cmd.exe", &["/c", "rmdir", "/s", "/q", &lavoro]) } else { a.programma("/bin/rm", &["-rf", &lavoro]) };
+        sgombera(a, windows, &lavoro);
         return Err(e);
     }
     if windows {
-        return a.programma("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &sulla_scrivania_windows(&lavoro)]).map(Some);
+        return Ok(lavoro);
     }
     // l'agente crea i file aperti a tutti: permessi normali, e gli eseguibili restano tali
     a.programma("/bin/chmod", &["-R", "u=rwX,go=rX", &lavoro])?;
@@ -241,6 +275,23 @@ pub fn invia(qga: &Path, file: &[PathBuf], av: &Avanzamento) -> Result<Option<St
         let mut v = vec!["755", "--"];
         v.extend(gruppo.iter().map(String::as_str));
         a.programma("/bin/chmod", &v)?;
+    }
+    Ok(lavoro)
+}
+
+/// Toglie una cartella di lavoro.
+pub(crate) fn sgombera(a: &mut Agente, windows: bool, lavoro: &str) {
+    let _ = if windows { a.programma("cmd.exe", &["/c", "rmdir", "/s", "/q", lavoro]) } else { a.programma("/bin/rm", &["-rf", lavoro]) };
+}
+
+/// Copia i file nella macchina e li posa dove sta il puntatore. Restituisce la
+/// cartella dell'ospite se la finestra sotto il puntatore non li ha presi.
+pub fn invia(qga: &Path, file: &[PathBuf], av: &Avanzamento) -> Result<Option<String>, String> {
+    let mut a = Agente::collega(qga)?;
+    let windows = a.windows();
+    let lavoro = deposita(&mut a, windows, file, av)?;
+    if windows {
+        return a.programma("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &sulla_scrivania_windows(&lavoro)]).map(Some);
     }
     let aiutante = a.aiutante()?;
     let r = a.programma(&aiutante, &["rilascia", &lavoro])?;
@@ -278,7 +329,7 @@ fn decodifica(u: &str) -> Option<String> {
 
 /// L'elenco arriva dall'ospite: si accettano solo percorsi che restano nella
 /// cartella di arrivo.
-fn leggi_elenco(testo: &str) -> Vec<Voce> {
+pub(crate) fn leggi_elenco(testo: &str) -> Vec<Voce> {
     testo
         .lines()
         .filter_map(|r| {
@@ -313,7 +364,10 @@ pub fn preleva(qga: &Path, voci: &[Voce], dove: &Path, av: &Avanzamento) -> Resu
             fs::create_dir_all(&p).map_err(|e| format!("{}: {e}", p.display()))?;
         } else {
             let mut f = fs::File::create(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-            a.leggi(&v.nell_ospite, &mut f, av)?;
+            if let Err(e) = a.leggi(&v.nell_ospite, &mut f, av) {
+                let _ = fs::remove_file(&p); // mai lasciare un file a metà
+                return Err(e);
+            }
         }
     }
     Ok(voci.iter().filter(|v| v.relativo.components().count() == 1).map(|v| dove.join(&v.relativo)).collect())

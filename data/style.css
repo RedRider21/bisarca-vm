@@ -529,3 +529,26 @@ window.finestra-macchina .minibarra {
     border-radius: 6px 6px 0 0;
     padding: 2px 6px;
 }
+
+/* ---------- Gestore file ---------- */
+.gestore-file columnview {
+  background-color: #ffffff;
+}
+.gestore-file columnview listview row {
+  padding: 0;
+  min-height: 0;
+}
+.gestore-file columnview listview row cell {
+  padding: 1px 6px;
+}
+.gestore-file columnview header button {
+  padding: 1px 6px;
+  min-height: 0;
+  font-weight: normal;
+}
+.gestore-file .operazione {
+  padding: 3px 6px;
+}
+.gestore-file .errore {
+  color: #b3261e;
+}

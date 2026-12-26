@@ -42,7 +42,7 @@ quando il programma gira su Linux o su Windows.
 | Schermo remoto (VRDP) | server VNC di QEMU | ✅ | ✅ |
 | Registrazione video della VM | scritta in Rust dentro Bisarca (WebM, AV1 + Opus), senza puntatore del mouse | ⚠️ | ⚠️ |
 | Avvio senza interfaccia / sganciabile | `-display none` e ricollegamento via VNC/SPICE | ✅ | ✅ |
-| Gestore file del sistema ospite | qemu-guest-agent (comandi `guest-file-*`) | ⚠️ parziale | ⚠️ parziale |
+| Gestore file del sistema ospite | qemu-guest-agent + aiutante in Rust (ospiti Linux, coi permessi dell'utente scelto) o PowerShell (ospiti Windows, da provare); non chiede la password dell'utente | ✅ | ⚠️ da verificare |
 | Installazione non presidiata | CD di risposta generato da Bisarca (cloud-init autoinstall, preseed nell'initrd, kickstart, Autounattend.xml) + kernel della ISO avviato direttamente; con Secure Boot il grub firmato della ISO con grub.cfg ritoccato (come la ISO ausiliaria di VirtualBox) | ✅ collaudata con ISO vere: Debian 13.8 (BIOS e UEFI+Secure Boot), Fedora 45 Server; Ubuntu e Windows da collaudare | ✅ |
 | **Import / export e strumenti** | | | |
 | Importa/esporta OVA-OVF | lettore OVF nostro + `qemu-img` | ✅ | ✅ |

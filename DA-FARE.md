@@ -31,7 +31,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 **A. Computer ↔ macchina**
 - [x] 1. Trascinamento di file fra computer e macchina (provato nei due sensi con un ospite Linux; Windows solo verso la macchina, da provare con il punto 28)
 - [x] 2. Appunti: copia e incolla di testo e immagini in un ospite vero (spice-vdagent 0.22.1, Linux) e direzione unica; Windows da provare con il punto 28
-- [ ] 3. Scheda «Gestore file» dell'ospite (copiare file nei due sensi)
+- [x] 3. Scheda «Gestore file» dell'ospite e finestra dal menu Macchina (provati con un ospite Linux; Windows scritto ma da provare con il punto 28; niente campo Password, vedi PROGETTO.md)
 
 **B. Rete e cifratura**
 - [ ] 4. Cifratura con i cloni collegati
@@ -48,7 +48,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [ ] 13. Impostazioni a macchina accesa (in forma ridotta, come VirtualBox)
 
 **D. Schede e strumenti del gestore (oggi segnaposto)**
-- [x] 14. Finestra della macchina nostra: menu, barra di stato, tasto Host, schermo intero, ridimensionamento (voci ancora grigie o assenti: Impostazioni → 13, Gestore file → 3, Istantanea → 15, Log → 17; Audio e Cartelle condivise nel menu Dispositivi → 13)
+- [x] 14. Finestra della macchina nostra: menu, barra di stato, tasto Host, schermo intero, ridimensionamento (voci ancora grigie o assenti: Impostazioni → 13, Istantanea → 15, Log → 17; Audio e Cartelle condivise nel menu Dispositivi → 13)
 - [ ] 15. Istantanee: crea, ripristina, elimina
 - [ ] 16. Strumento Supporti: aggiungi, crea, copia, sposta, rimuovi, rilascia, proprietà
 - [ ] 17. Scheda Registri
@@ -81,7 +81,7 @@ Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasport
 
 ## ▶ RIPARTIRE DA QUI (26/12/2026, mattina)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
-Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Prossimo: **punto 3**, scheda «Gestore file» dell'ospite.
+Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Prossimo: **punto 4**, cifratura con i cloni collegati.
 Da provare ancora: finestra sullo schermo vero e in una sessione Wayland, pacchetto zip con la finestra nuova. Poi proporre la 0.8.0.
 
 ### Punto precedente (26/12/2026)
