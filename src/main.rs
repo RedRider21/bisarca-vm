@@ -9,6 +9,8 @@ mod cifratura;
 mod config;
 mod clonazione;
 mod cripta;
+#[cfg(unix)]
+mod egl;
 mod esecuzione;
 mod gruppi;
 mod host;

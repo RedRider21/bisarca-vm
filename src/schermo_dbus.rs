@@ -32,6 +32,9 @@ const XML_ASCOLTO: &str = r#"<node>
  <method name="ScanoutMap"><arg type="h" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/></method>
  <method name="UpdateMap"><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
 </interface>
+<interface name="org.qemu.Display1.Listener.Unix.ScanoutDMABUF2">
+ <method name="ScanoutDMABUF2"><arg type="ah" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="au" direction="in"/><arg type="au" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="t" direction="in"/><arg type="b" direction="in"/></method>
+</interface>
 </node>"#;
 
 /// Memoria dell'immagine: copiata dai messaggi o condivisa con QEMU.
@@ -120,6 +123,9 @@ pub enum Evento {
     /// Rettangolo cambiato: con i dati (x, y, l, a, passo, byte), o None se la
     /// memoria condivisa è già aggiornata.
     Cambiata(Option<(usize, usize, usize, usize, usize, Vec<u8>)>),
+    /// Immagine 3D sulla scheda video, e il suo cambiamento.
+    Dmabuf(crate::egl::Dmabuf),
+    CambiataDmabuf,
     Spento,
     /// Forma del puntatore: larghezza, altezza, punto attivo, pixel BGRA.
     Puntatore(i32, i32, i32, i32, Vec<u8>),
@@ -239,7 +245,7 @@ impl Collegamento {
         let c = connessione(nostro, true).await?;
         c.set_exit_on_close(false);
         let nodo = gio::DBusNodeInfo::for_xml(XML_ASCOLTO).map_err(e)?;
-        for nome in ["org.qemu.Display1.Listener", "org.qemu.Display1.Listener.Unix.Map"] {
+        for nome in ["org.qemu.Display1.Listener", "org.qemu.Display1.Listener.Unix.Map", "org.qemu.Display1.Listener.Unix.ScanoutDMABUF2"] {
             let i = nodo.lookup_interface(nome).ok_or("interfaccia")?;
             let f = f.clone();
             c.register_object(&format!("{BASE}/Listener"), &i)
@@ -249,7 +255,7 @@ impl Collegamento {
                     }
                     inv.return_value(None);
                 })
-                .property(|_, _, _, _, _| ["org.qemu.Display1.Listener.Unix.Map"].to_variant())
+                .property(|_, _, _, _, _| ["org.qemu.Display1.Listener.Unix.Map", "org.qemu.Display1.Listener.Unix.ScanoutDMABUF2"].to_variant())
                 .build()
                 .map_err(e)?;
         }
@@ -319,6 +325,37 @@ fn leggi(metodo: &str, p: &Variant, inv: &gio::DBusMethodInvocation) -> Option<E
             Some(Evento::Cambiata(Some((n(0), n(1), n(2), n(3), u(4), byte(6)))))
         }
         "UpdateMap" => Some(Evento::Cambiata(None)),
+        "ScanoutDMABUF" => {
+            let fd = inv.message().unix_fd_list()?.get(p.child_value(0).get::<glib::variant::Handle>()?.0).ok()?;
+            let (l, a) = (u(1) as u32, u(2) as u32);
+            Some(Evento::Dmabuf(crate::egl::Dmabuf {
+                piani: vec![(fd, 0, u(3) as u32)],
+                fourcc: u(4) as u32,
+                modificatore: p.child_value(5).get()?,
+                l,
+                a,
+                parte: (0, 0, l, a),
+                capovolta: p.child_value(6).get()?,
+            }))
+        }
+        "ScanoutDMABUF2" => {
+            let fd = inv.message().unix_fd_list()?;
+            let (inizi, passi): (Vec<u32>, Vec<u32>) = (p.child_value(5).get()?, p.child_value(6).get()?);
+            let mut piani = Vec::new();
+            for (k, h) in p.child_value(0).iter().enumerate() {
+                piani.push((fd.get(h.get::<glib::variant::Handle>()?.0).ok()?, *inizi.get(k)?, *passi.get(k)?));
+            }
+            Some(Evento::Dmabuf(crate::egl::Dmabuf {
+                piani,
+                fourcc: u(8) as u32,
+                modificatore: p.child_value(11).get()?,
+                l: u(9) as u32,
+                a: u(10) as u32,
+                parte: (u(1) as u32, u(2) as u32, u(3) as u32, u(4) as u32),
+                capovolta: p.child_value(12).get()?,
+            }))
+        }
+        "UpdateDMABUF" => Some(Evento::CambiataDmabuf),
         "Disable" => Some(Evento::Spento),
         "MouseSet" => Some(Evento::Posizione(i(0), i(1), i(2) != 0)),
         "CursorDefine" => Some(Evento::Puntatore(i(0), i(1), i(2), i(3), byte(4))),

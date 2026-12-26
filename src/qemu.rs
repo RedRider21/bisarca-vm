@@ -363,7 +363,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     }
     match avvio.schermata {
         // anche senza interfaccia: la finestra si può aprire dopo
-        _ if avvio.dbus => arg(&["-display", "dbus,p2p=yes"]),
+        _ if avvio.dbus => arg(&["-display", if tre_d { "dbus,p2p=yes,gl=on" } else { "dbus,p2p=yes" }]),
         Schermata::Finestra => arg(&["-display", if tre_d { "gtk,gl=on" } else { "gtk" }]),
         Schermata::Nessuna => arg(&["-display", "none"]),
     }

@@ -229,9 +229,15 @@ impl Finestra {
         let g = f.clone();
         glib::spawn_future_local(async move { g.collega().await });
         let g = f.clone();
+        // per misurare la fluidità
+        let (misura, ultimi) = (std::env::var_os("BISARCA_FOTOGRAMMI").is_some(), Cell::new(0u32));
         glib::timeout_add_local(std::time::Duration::from_secs(1), move || {
             if g.finita.get() {
                 return glib::ControlFlow::Break;
+            }
+            if misura {
+                let n = g.schermo.fotogrammi();
+                eprintln!("fotogrammi al secondo: {}", n.wrapping_sub(ultimi.replace(n)));
             }
             let g = g.clone();
             glib::spawn_future_local(async move {

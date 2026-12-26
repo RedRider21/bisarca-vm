@@ -63,6 +63,13 @@ mod imp {
         pub(super) residuo: Cell<(f64, f64)>,
         pub(super) cambio: RefCell<Option<Rc<dyn Fn(i32, i32)>>>,
         pub(super) fotogrammi: Cell<u32>,
+        /// Filo che legge le immagini 3D, se servono; e se sta leggendo.
+        pub(super) lettore: RefCell<Option<std::sync::mpsc::Sender<crate::egl::Ordine>>>,
+        pub(super) legge: Cell<bool>,
+        /// È cambiata mentre leggeva: va riletta.
+        pub(super) ancora: Cell<bool>,
+        /// L'immagine attuale è 3D.
+        pub(super) tre_d: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -199,22 +206,71 @@ impl Schermo {
         c.ascolta(schermo, Rc::new(move |ev| if let Some(s) = w.upgrade() { s.evento(ev) })).await
     }
 
+    fn immagine(&self, im: Immagine) {
+        let i = self.imp();
+        let nuova = (im.l as i32, im.a as i32);
+        let prima = self.dimensione_macchina();
+        *i.immagine.borrow_mut() = Some(im);
+        i.vecchia.set(true);
+        if prima != nuova {
+            self.queue_resize();
+            let f = i.cambio.borrow().clone();
+            if let Some(f) = f {
+                f(nuova.0, nuova.1);
+            }
+        }
+        self.queue_draw();
+    }
+
+    fn leggi_3d(&self, ordine: crate::egl::Ordine) {
+        let i = self.imp();
+        let w: glib::SendWeakRef<Schermo> = self.downgrade().into();
+        let lettore = i.lettore.borrow_mut().get_or_insert_with(|| {
+            crate::egl::avvia(move |r| {
+                let w = w.clone();
+                glib::MainContext::default().invoke(move || {
+                    if let Some(s) = w.upgrade() {
+                        s.letta(r);
+                    }
+                });
+            })
+        }).clone();
+        i.legge.set(true);
+        let _ = lettore.send(ordine);
+    }
+
+    fn letta(&self, r: crate::egl::Letta) {
+        let i = self.imp();
+        i.legge.set(false);
+        match r {
+            Ok((l, a, dati)) if i.tre_d.get() => {
+                self.immagine(Immagine { l, a, passo: l * 4, formato: 0x2002_0888, memoria: schermo_dbus::Memoria::Copia(dati) });
+                if i.ancora.take() {
+                    self.leggi_3d(crate::egl::Ordine::Rileggi);
+                }
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("3D: {e}"),
+        }
+    }
+
     fn evento(&self, ev: Evento) {
         let i = self.imp();
         match ev {
-            Evento::Immagine(im) => {
-                let nuova = (im.l as i32, im.a as i32);
-                let prima = self.dimensione_macchina();
-                *i.immagine.borrow_mut() = Some(im);
-                i.vecchia.set(true);
-                if prima != nuova {
-                    self.queue_resize();
-                    let f = i.cambio.borrow().clone();
-                    if let Some(f) = f {
-                        f(nuova.0, nuova.1);
-                    }
+            Evento::Dmabuf(d) => {
+                i.tre_d.set(true);
+                self.leggi_3d(crate::egl::Ordine::Nuova(d));
+            }
+            Evento::CambiataDmabuf => {
+                if i.legge.get() {
+                    i.ancora.set(true);
+                } else {
+                    self.leggi_3d(crate::egl::Ordine::Rileggi);
                 }
-                self.queue_draw();
+            }
+            Evento::Immagine(im) => {
+                i.tre_d.set(false);
+                self.immagine(im);
             }
             Evento::Cambiata(r) => {
                 if let (Some(r), Some(im)) = (r, i.immagine.borrow_mut().as_mut()) {

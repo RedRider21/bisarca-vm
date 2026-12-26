@@ -255,10 +255,20 @@ pub fn avvia(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &crate::
     r
 }
 
+#[cfg(unix)]
+fn egl_disponibile() -> bool {
+    crate::egl::disponibile()
+}
+
+#[cfg(not(unix))]
+fn egl_disponibile() -> bool {
+    false
+}
+
 /// La macchina usa la finestra di Bisarca invece di quella di QEMU?
 /// In prova: si attiva con BISARCA_FINESTRA=1.
 fn finestra_nostra(vm: &Vm) -> bool {
-    cfg!(target_os = "linux") && std::env::var_os("BISARCA_FINESTRA").is_some() && !vm.schermo.accelerazione_3d && crate::motore::schermo_dbus()
+    cfg!(target_os = "linux") && std::env::var_os("BISARCA_FINESTRA").is_some() && crate::motore::schermo_dbus() && (!vm.schermo.accelerazione_3d || egl_disponibile())
 }
 
 /// La macchina accesa ha lo schermo per la finestra di Bisarca? (anche se
