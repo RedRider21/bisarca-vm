@@ -178,8 +178,8 @@
         </div>
         <div class="scheda">
           <h3 lang="it">Registrazione dello schermo</h3><h3 lang="en">Screen recording</h3>
-          <p lang="it">Video e audio della macchina in un file WebM (AV1 + Opus), senza programmi esterni. La registrazione continua anche se chiudi Bisarca. Il puntatore del mouse non viene ancora ripreso.</p>
-          <p lang="en">The machine's video and audio in a WebM file (AV1 + Opus), with no external programs. Recording goes on even if you close Bisarca. The mouse pointer is not captured yet.</p>
+          <p lang="it">Video e audio della macchina in un file WebM (AV1 + Opus), senza programmi esterni. La registrazione continua anche se chiudi Bisarca. Dalla 0.8.0 si vede anche il puntatore del mouse e puoi registrare più schermi, ognuno nel suo file.</p>
+          <p lang="en">The machine's video and audio in a WebM file (AV1 + Opus), with no external programs. Recording goes on even if you close Bisarca. From 0.8.0 the mouse pointer is captured too, and you can record several screens, each in its own file.</p>
         </div>
         <div class="scheda">
           <h3 lang="it">Rete completa</h3><h3 lang="en">Full networking</h3>
@@ -212,7 +212,7 @@
         <tr><td><b><span lang="it">Audio a macchina accesa</span><span lang="en">Audio while running</span></b></td>
             <td><span lang="it">Un secondo comando dentro QEMU (circa 130 righe in C): uscita e ingresso si accendono e si spengono subito. Con PulseAudio il microfono del computer si apre solo mentre la macchina registra.</span><span lang="en">A second command inside QEMU (about 130 lines of C): output and input are turned on and off at once. With PulseAudio the computer's microphone opens only while the machine records.</span></td></tr>
         <tr><td><b><span lang="it">Registrazione di video e audio</span><span lang="en">Video and audio recording</span></b></td>
-            <td><span lang="it">Filmati WebM (AV1 + Opus) dello schermo della macchina, avviati e fermati quando vuoi. I codificatori sono le librerie Rust rav1e e opus-rs.</span><span lang="en">WebM movies (AV1 + Opus) of the machine's screen, started and stopped at any time. The encoders are the Rust libraries rav1e and opus-rs.</span></td></tr>
+            <td><span lang="it">Filmati WebM (AV1 + Opus) dello schermo della macchina, avviati e fermati quando vuoi: un file per schermo, con il puntatore del mouse disegnato da Bisarca, perché QEMU lo dà a parte. I codificatori sono le librerie Rust rav1e e opus-rs.</span><span lang="en">WebM movies (AV1 + Opus) of the machine's screen, started and stopped at any time: one file per screen, with the mouse pointer drawn by Bisarca, because QEMU supplies it separately. The encoders are the Rust libraries rav1e and opus-rs.</span></td></tr>
         <tr><td><b><span lang="it">Reti fra macchine</span><span lang="en">Networks between machines</span></b></td>
             <td><span lang="it">Uno switch Ethernet con DHCP, DNS, modalità promiscua e inoltro delle porte IPv4 e IPv6, per «Rete interna» e «Rete con NAT». L'uscita verso Internet usa libslirp, la stessa libreria di QEMU.</span><span lang="en">An Ethernet switch with DHCP, DNS, promiscuous mode and IPv4/IPv6 port forwarding, for “Internal network” and “NAT network”. Internet access uses libslirp, the same library as QEMU.</span></td></tr>
         <tr><td><b><span lang="it">Bridge e solo host</span><span lang="en">Bridged and host-only</span></b></td>

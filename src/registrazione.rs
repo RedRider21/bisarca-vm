@@ -7,7 +7,9 @@
 //! macchina si spegne.
 //!
 //! Le immagini e l'audio arrivano da QEMU con un server VNC locale (socket
-//! nella cartella di runtime, separato dallo schermo remoto). Video in AV1
+//! nella cartella di runtime, separato dallo schermo remoto), uno per schermo:
+//! ogni schermo scelto ha il suo filmato. La posizione del puntatore il VNC non
+//! la dice: arriva dallo schermo su D-Bus (`schermo_dbus`). Video in AV1
 //! (rav1e), audio in Opus (opus-rs), contenitore WebM scritto qui.
 
 use std::collections::VecDeque;
@@ -45,19 +47,76 @@ pub struct Parametri {
     pub fps: u32,
     pub kbps_video: u32,
     pub kbps_audio: u32,
+    /// Quale schermo della macchina, dal primo (0).
+    pub schermo: usize,
+    /// Fili di esecuzione del codificatore.
+    pub fili: usize,
+}
+
+/// Quello che fa il processo `--registra`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Lavoro {
+    /// Un filmato per schermo.
+    pub filmati: Vec<Parametri>,
+    /// Canale di comando di QEMU, se può dire dov'è il puntatore.
+    pub puntatore: Option<PathBuf>,
+    /// La scheda dà la posizione dell'angolo dell'immagine (VirtIO GPU) e non
+    /// quella della punta (QXL).
+    pub angolo: bool,
+}
+
+impl Lavoro {
+    /// Dalle impostazioni della macchina; senza filmati se non c'è niente da registrare.
+    pub fn da_vm(vm: &Vm, percorso_vm: &Path, run: &Path, adesso: &str) -> Lavoro {
+        let mut scelti: Vec<u32> = vm.schermo.schermi_registrati.iter().copied().filter(|k| *k < crate::qemu::schermi(vm)).collect();
+        scelti.sort_unstable();
+        scelti.dedup();
+        if vm.schermo.modalita_registrazione == "Solo audio" {
+            // l'audio è uno solo: basta un file
+            scelti.truncate(1);
+        }
+        let mut filmati: Vec<Parametri> = scelti.iter().filter_map(|k| Parametri::da_vm(vm, percorso_vm, run, *k as usize, adesso)).filter(|p| p.video || p.audio).collect();
+        // metà dei processori in tutto: la macchina ha la precedenza
+        let meta = std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(1).clamp(1, 6);
+        let n = filmati.len().max(1);
+        filmati.iter_mut().for_each(|p| p.fili = (meta / n).max(1));
+        let puo = crate::motore::schermo_dbus() && crate::motore::versione_qemu() >= PIU_ASCOLTI && filmati.iter().any(|p| p.video);
+        Lavoro { filmati, puntatore: puo.then(|| run.join("qmp.sock")), angolo: vm.schermo.scheda != crate::vm::SchedaGrafica::Qxl || !crate::motore::qxl() }
+    }
+}
+
+/// Primo QEMU provato con più ascoltatori dello schermo insieme. Con altre
+/// versioni la finestra della macchina potrebbe smettere di aggiornarsi: meglio
+/// un filmato senza puntatore.
+const PIU_ASCOLTI: (u32, u32) = (11, 2);
+
+/// Kbit al secondo per la qualità audio scelta (bassa, media, alta).
+pub fn kbps_audio(qualita: u32) -> u32 {
+    match qualita {
+        0 | 1 => 64,
+        2 => 128,
+        _ => 192,
+    }
+}
+
+/// Socket del server VNC di uno schermo.
+fn socket(run: &Path, schermo: usize) -> PathBuf {
+    run.join(if schermo == 0 { "registra.sock".to_string() } else { format!("registra{schermo}.sock") })
 }
 
 impl Parametri {
     /// Dalle impostazioni della macchina. `None` se la registrazione è spenta.
-    pub fn da_vm(vm: &Vm, percorso_vm: &Path, socket: &Path, adesso: &str) -> Option<Parametri> {
+    fn da_vm(vm: &Vm, percorso_vm: &Path, run: &Path, schermo: usize, adesso: &str) -> Option<Parametri> {
         let s = &vm.schermo;
         if !s.registrazione {
             return None;
         }
         let audio_vm = vm.audio.abilitato && (vm.audio.uscita || vm.audio.ingresso);
         Some(Parametri {
-            socket: socket.to_path_buf(),
-            file: nome_file(&s.percorso_registrazione, &vm.nome, percorso_vm.parent().unwrap_or(Path::new(".")), adesso),
+            socket: socket(run, schermo),
+            file: nome_file(&s.percorso_registrazione, &vm.nome, percorso_vm.parent().unwrap_or(Path::new(".")), schermo, adesso),
+            schermo,
+            fili: 1,
             titolo: vm.nome.clone(),
             video: s.modalita_registrazione != "Solo audio",
             audio: s.modalita_registrazione != "Solo video" && audio_vm,
@@ -65,21 +124,18 @@ impl Parametri {
             altezza: (s.dimensioni_fotogramma.1 as usize).clamp(16, 8192) & !1,
             fps: s.fotogrammi_al_secondo.clamp(1, 60),
             kbps_video: s.qualita_video_kbps.max(32),
-            kbps_audio: match s.qualita_audio {
-                0 | 1 => 64,
-                2 => 128,
-                _ => 192,
-            },
+            kbps_audio: kbps_audio(s.qualita_audio),
         })
     }
 }
 
 /// Nome del filmato: quello scelto, o come VirtualBox
-/// `<macchina>-<data e ora>-screen0.webm` nella cartella della macchina.
+/// `<macchina>-<data e ora>-screen0.webm` nella cartella della macchina. Al nome
+/// scelto si aggiunge lo schermo solo dal secondo in poi.
 /// Un filmato esistente non viene mai sovrascritto.
-fn nome_file(scelto: &str, nome_vm: &str, cartella_vm: &Path, adesso: &str) -> PathBuf {
+fn nome_file(scelto: &str, nome_vm: &str, cartella_vm: &Path, schermo: usize, adesso: &str) -> PathBuf {
     let pulito: String = nome_vm.chars().map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
-    let automatico = format!("{pulito}-{adesso}-screen0.webm");
+    let automatico = format!("{pulito}-{adesso}-screen{schermo}.webm");
     let scelto = scelto.trim();
     if scelto.is_empty() {
         return cartella_vm.join(automatico);
@@ -88,7 +144,11 @@ fn nome_file(scelto: &str, nome_vm: &str, cartella_vm: &Path, adesso: &str) -> P
     if p.is_dir() || scelto.ends_with('/') {
         return p.join(automatico);
     }
-    let p = p.with_extension("webm");
+    let mut p = p.with_extension("webm");
+    if schermo > 0 {
+        let base = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        p.set_file_name(format!("{base}-screen{schermo}.webm"));
+    }
     if !p.exists() {
         return p;
     }
@@ -356,6 +416,100 @@ fn in_yuv(im: &Immagine, l: usize, a: usize) -> [Vec<u8>; 3] {
     [y, u, v]
 }
 
+// ------------------------------------------------------------- Puntatore
+
+/// Puntatore della macchina su uno schermo.
+#[derive(Default)]
+struct Puntatore {
+    /// Larghezza, altezza, punta, pixel BGRA già moltiplicati per l'alfa.
+    forma: Option<(i32, i32, (i32, i32), Vec<u8>)>,
+    posto: (i32, i32),
+    visibile: bool,
+    cambiato: bool,
+}
+
+impl Puntatore {
+    fn evento(&mut self, ev: crate::schermo_dbus::Evento) {
+        use crate::schermo_dbus::Evento;
+        match ev {
+            Evento::Puntatore(l, a, hx, hy, dati) if l > 0 && a > 0 && dati.len() >= l as usize * a as usize * 4 => {
+                self.cambiato |= self.visibile;
+                self.forma = Some((l, a, (hx, hy), crate::schermo_dbus::moltiplicata(dati)));
+            }
+            Evento::Posizione(x, y, visibile) => {
+                self.cambiato |= visibile != self.visibile || (visibile && (x, y) != self.posto);
+                self.posto = (x, y);
+                self.visibile = visibile;
+            }
+            _ => {}
+        }
+    }
+
+    /// Lo disegna sull'immagine dello schermo.
+    fn disegna(&self, im: &mut Immagine, angolo: bool) {
+        let (true, Some((l, a, punta, dati))) = (self.visibile, &self.forma) else { return };
+        let (x0, y0) = if angolo { self.posto } else { (self.posto.0 - punta.0, self.posto.1 - punta.1) };
+        for (k, p) in dati.chunks_exact(4).take((l * a) as usize).enumerate() {
+            let (x, y) = (x0 as i64 + k as i64 % *l as i64, y0 as i64 + k as i64 / *l as i64);
+            if p[3] == 0 || x < 0 || y < 0 || x >= im.l as i64 || y >= im.a as i64 {
+                continue;
+            }
+            let sotto = &mut im.dati[(y as usize * im.l + x as usize) * 4..][..3];
+            for (s, c) in sotto.iter_mut().zip(p) {
+                *s = (*c as u32 + *s as u32 * (255 - p[3] as u32) / 255).min(255) as u8;
+            }
+        }
+    }
+}
+
+/// Segue i puntatori degli schermi registrati, finché servono. Prende il canale
+/// D-Bus di QEMU solo per il tempo di registrarsi: se era della finestra della
+/// macchina, lei si ricollega da sé (`appena_partita`).
+fn segui_puntatori(qmp: PathBuf, schermi: Vec<(usize, std::sync::Weak<Mutex<Puntatore>>)>) {
+    use crate::schermo_dbus::Collegamento;
+    use gtk::glib;
+    let ctx = glib::MainContext::new();
+    let lavoro = async {
+        let attesa = Instant::now();
+        let c = loop {
+            match Collegamento::nuovo(&qmp).await {
+                Ok(c) => break c,
+                Err(e) if attesa.elapsed() > Duration::from_secs(15) => return eprintln!("puntatore: {e}"),
+                Err(_) => glib::timeout_future(Duration::from_millis(100)).await,
+            }
+        };
+        let console = c.schermi().await;
+        for (k, p) in &schermi {
+            let Some(n) = console.get(*k) else {
+                eprintln!("puntatore: lo schermo {} non c'è", k + 1);
+                continue;
+            };
+            let p = p.clone();
+            let f = move |ev| {
+                if let Some(p) = p.upgrade() {
+                    p.lock().unwrap().evento(ev);
+                }
+            };
+            if let Err(e) = c.ascolta(*n, std::rc::Rc::new(f)).await {
+                eprintln!("puntatore: {e}");
+            }
+        }
+        let _ascolti = c.solo_ascolti();
+        while schermi.iter().any(|(_, p)| p.strong_count() > 0) {
+            glib::timeout_future(Duration::from_millis(500)).await;
+        }
+    };
+    if ctx.with_thread_default(|| ctx.block_on(lavoro)).is_err() {
+        eprintln!("puntatore: errore interno");
+    }
+}
+
+/// Una registrazione partita da poco: può aver preso il canale dello schermo.
+pub fn appena_partita(qmp: &Path) -> bool {
+    let viva = std::fs::metadata(qmp.with_file_name(VIVA)).and_then(|m| m.modified());
+    viva.is_ok_and(|t| t.elapsed().is_ok_and(|d| d < Duration::from_secs(20)))
+}
+
 // -------------------------------------------------------- Codificatore AV1
 
 struct Video {
@@ -387,9 +541,7 @@ impl Video {
         e.quantizer = 255;
         e.tune = av1::Tune::Psnr;
         e.tiles = 16;
-        // metà dei processori: la macchina ha la precedenza
-        let n = std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(1).clamp(1, 6);
-        let ctx = av1::Config::new().with_encoder_config(e).with_threads(n).new_context().map_err(|e| format!("AV1: {e}"))?;
+        let ctx = av1::Config::new().with_encoder_config(e).with_threads(p.fili.max(1)).new_context().map_err(|e| format!("AV1: {e}"))?;
         Ok(Video { ctx, l: p.larghezza, a: p.altezza, tempi: VecDeque::new(), ultima_chiave: None })
     }
 
@@ -619,9 +771,25 @@ fn ascolta(s: &mut (impl Read + Write), video: bool, schermo: &Mutex<Schermo>, l
     }
 }
 
-/// Registra finché la macchina è accesa. Bloccante.
+/// Registra tutti gli schermi scelti finché la macchina è accesa. Bloccante.
 #[cfg(unix)]
-pub fn registra(p: &Parametri) -> Result<(), String> {
+pub fn registra(lavoro: &Lavoro) -> Result<(), String> {
+    let puntatori: Vec<Arc<Mutex<Puntatore>>> = lavoro.filmati.iter().map(|_| Default::default()).collect();
+    if let Some(qmp) = lavoro.puntatore.clone() {
+        let v = lavoro.filmati.iter().zip(&puntatori).filter(|(p, _)| p.video).map(|(p, a)| (p.schermo, Arc::downgrade(a))).collect();
+        std::thread::spawn(move || segui_puntatori(qmp, v));
+    }
+    // uno schermo che non si riesce a registrare non ferma gli altri
+    let esiti: Vec<Result<(), String>> = std::thread::scope(|s| {
+        let fili: Vec<_> = lavoro.filmati.iter().zip(&puntatori).map(|(p, a)| s.spawn(|| registra_schermo(p, a, lavoro.angolo))).collect();
+        fili.into_iter().map(|f| f.join().unwrap_or_else(|_| Err("errore interno".into()))).collect()
+    });
+    let errori: Vec<String> = esiti.into_iter().zip(&lavoro.filmati).filter_map(|(e, p)| e.err().map(|e| format!("schermo {}: {e}", p.schermo + 1))).collect();
+    if errori.is_empty() { Ok(()) } else { Err(errori.join("\n")) }
+}
+
+#[cfg(unix)]
+fn registra_schermo(p: &Parametri, puntatore: &Mutex<Puntatore>, angolo: bool) -> Result<(), String> {
     use std::os::unix::net::UnixStream;
     let attesa = Instant::now();
     let mut s = loop {
@@ -670,12 +838,15 @@ pub fn registra(p: &Parametri) -> Result<(), String> {
         let t = inizio.elapsed();
         let (nuova, chiuso) = {
             let mut sc = schermo.lock().unwrap();
-            let nuova = sc.cambiata && p.video;
+            let mut punta = puntatore.lock().unwrap();
+            let nuova = (sc.cambiata || punta.cambiato) && p.video;
             if nuova {
                 sc.cambiata = false;
+                punta.cambiato = false;
                 copia.l = sc.im.l;
                 copia.a = sc.im.a;
                 copia.dati.clone_from(&sc.im.dati);
+                punta.disegna(&mut copia, angolo);
             }
             (nuova, sc.chiuso || ferma.exists())
         };
@@ -718,38 +889,46 @@ pub fn registra(p: &Parametri) -> Result<(), String> {
 }
 
 #[cfg(not(unix))]
-pub fn registra(_p: &Parametri) -> Result<(), String> {
+pub fn registra(_p: &Lavoro) -> Result<(), String> {
     Err("La registrazione su Windows arriverà con la tappa 3.".into())
 }
 
 /// `bisarca --registra <file.json>`.
 pub fn da_riga(file: &str) -> Result<(), String> {
     let t = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-    let p: Parametri = serde_json::from_str(&t).map_err(|e| format!("{file}: {e}"))?;
+    let p: Lavoro = serde_json::from_str(&t).map_err(|e| format!("{file}: {e}"))?;
     let esito = registra(&p);
-    let _ = std::fs::remove_file(p.socket.with_file_name("registra.viva"));
+    let _ = std::fs::remove_file(Path::new(file).with_file_name(VIVA));
     esito
 }
 
 const FERMA: &str = "registra.ferma";
+/// C'è finché si registra.
+const VIVA: &str = "registra.viva";
 
 /// Chiude il filmato in corso e aspetta che sia completo.
 pub fn ferma(run: &Path) {
-    if !run.join("registra.viva").exists() {
+    if !run.join(VIVA).exists() {
         return;
     }
     let _ = std::fs::write(run.join(FERMA), "");
     let inizio = Instant::now();
-    while run.join("registra.viva").exists() && inizio.elapsed() < Duration::from_secs(10) {
+    while run.join(VIVA).exists() && inizio.elapsed() < Duration::from_secs(10) {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
 
 /// Comincia a registrare secondo le impostazioni di `vm`.
-pub fn avvia_per(vm: &Vm, percorso_vm: &Path, socket: &Path, run: &Path) -> Result<(), String> {
+pub fn avvia_per(vm: &Vm, percorso_vm: &Path, run: &Path) -> Result<(), String> {
     let adesso = gtk::glib::DateTime::now_local().and_then(|d| d.format("%Y-%m-%dT%H-%M-%S")).map(|s| s.to_string()).unwrap_or_default();
-    let Some(p) = Parametri::da_vm(vm, percorso_vm, socket, &adesso) else { return Ok(()) };
-    if !p.video && !p.audio {
+    if !vm.schermo.registrazione {
+        return Ok(());
+    }
+    let p = Lavoro::da_vm(vm, percorso_vm, run, &adesso);
+    if p.filmati.is_empty() {
+        if vm.schermo.modalita_registrazione != "Solo audio" {
+            return Err("Nessuno degli schermi da registrare esiste in questa macchina: non viene registrato nulla. Sceglili in Impostazioni → Schermo → Registrazione.".into());
+        }
         return Err("Registrazione «Solo audio», ma l'audio della macchina è disattivato: non viene registrato nulla.".into());
     }
     let _ = std::fs::remove_file(run.join(FERMA));
@@ -758,8 +937,8 @@ pub fn avvia_per(vm: &Vm, percorso_vm: &Path, socket: &Path, run: &Path) -> Resu
 }
 
 /// Avvia il processo che registra. Il registro va accanto a quello di QEMU.
-fn avvia(p: &Parametri, run: &Path, registro: &Path) -> Result<(), String> {
-    let viva = run.join("registra.viva");
+fn avvia(p: &Lavoro, run: &Path, registro: &Path) -> Result<(), String> {
+    let viva = run.join(VIVA);
     std::fs::write(&viva, "").map_err(|e| e.to_string())?;
     if cfg!(test) {
         // nei test l'eseguibile è quello dei test
@@ -804,10 +983,12 @@ mod test {
     fn nomi_dei_filmati() {
         let d = std::env::temp_dir().join(format!("bisarca-nomi-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        assert_eq!(nome_file("", "A/B", &d, "ORA"), d.join("A_B-ORA-screen0.webm"));
-        assert_eq!(nome_file("film", "A", &d, "ORA"), d.join("film.webm"));
+        assert_eq!(nome_file("", "A/B", &d, 0, "ORA"), d.join("A_B-ORA-screen0.webm"));
+        assert_eq!(nome_file("", "A", &d, 2, "ORA"), d.join("A-ORA-screen2.webm"));
+        assert_eq!(nome_file("film.webm", "A", &d, 1, "ORA"), d.join("film-screen1.webm"));
+        assert_eq!(nome_file("film", "A", &d, 0, "ORA"), d.join("film.webm"));
         std::fs::write(d.join("film.webm"), "x").unwrap();
-        assert_eq!(nome_file("film.webm", "A", &d, "ORA"), d.join("film-ORA.webm"));
+        assert_eq!(nome_file("film.webm", "A", &d, 0, "ORA"), d.join("film-ORA.webm"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -822,6 +1003,43 @@ mod test {
         // bianca più grande: rimpicciolita, tutta bianca
         let im = Immagine { l: 31, a: 31, dati: vec![255; 31 * 31 * 4] };
         assert!(in_yuv(&im, 8, 8)[0].iter().all(|p| *p == 235 || *p == 236));
+    }
+
+    #[test]
+    fn schermi_scelti() {
+        let mut vm = Vm::nuova("A", "Linux_64", 512, 1, false, None, None);
+        let quali = |vm: &Vm| Lavoro::da_vm(vm, Path::new("/m/a.bvm"), Path::new("/r"), "ORA").filmati.iter().map(|p| (p.schermo, p.socket.clone())).collect::<Vec<_>>();
+        assert!(quali(&vm).is_empty(), "registrazione spenta");
+        vm.schermo.registrazione = true;
+        assert_eq!(quali(&vm), [(0, "/r/registra.sock".into())]);
+        vm.schermo.schermi_registrati = vec![2, 0, 7];
+        vm.schermo.monitor = 3;
+        assert_eq!(quali(&vm), [(0, "/r/registra.sock".into()), (2, "/r/registra2.sock".into())]);
+        vm.schermo.scheda = crate::vm::SchedaGrafica::VgaStandard;
+        assert_eq!(quali(&vm).len(), 1, "la VGA ha uno schermo solo");
+    }
+
+    #[test]
+    fn puntatore_sul_filmato() {
+        use crate::schermo_dbus::Evento;
+        let nera = || Immagine { l: 4, a: 4, dati: vec![0; 64] };
+        let mut p = Puntatore::default();
+        // 2x1: bianco pieno e bianco a metà, punta nel secondo
+        p.evento(Evento::Puntatore(2, 1, 1, 0, vec![255, 255, 255, 255, 255, 255, 255, 128]));
+        assert!(!p.cambiato, "nascosto: niente da ridisegnare");
+        p.evento(Evento::Posizione(3, 1, true));
+        assert!(p.cambiato);
+        let rosso = |im: &Immagine, x: usize, y: usize| im.dati[(y * 4 + x) * 4 + 2];
+        let mut im = nera();
+        p.disegna(&mut im, true);
+        assert_eq!((rosso(&im, 3, 1), rosso(&im, 0, 2)), (255, 0), "fuori dal bordo non si disegna");
+        let mut im = nera();
+        p.disegna(&mut im, false);
+        assert_eq!((rosso(&im, 2, 1), rosso(&im, 3, 1)), (255, 128));
+        p.evento(Evento::Posizione(3, 1, false));
+        let mut im = nera();
+        p.disegna(&mut im, true);
+        assert!(im.dati.iter().all(|b| *b == 0));
     }
 
     #[test]

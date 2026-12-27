@@ -72,7 +72,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Metodo di autenticazione, password | sì | `password-secret` di VNC, da un file leggibile solo dall'utente | ✅ (il tempo limite non esiste in VNC) |
 | Connessioni multiple | sì | `share=force-shared` | ✅ |
 | Metodo di sicurezza (RDP, TLS, NEGOTIATE), modalità diretta | no | — | non pertinenti: sono opzioni del protocollo RDP |
-| Registrazione (modalità, file, dimensioni, frequenza, qualità video e audio) | sì, tranne la scelta degli schermi | secondo server VNC locale (socket privato), letto da `src/registrazione.rs`: WebM con AV1 e Opus | ✅ provata con una macchina vera e controllata con ffmpeg (audio a 440 Hz esatti, 23 fotogrammi/s con tutto lo schermo che scorre a 1024x768). Limiti: il puntatore del mouse non compare nel filmato (QEMU non ne comunica la posizione), si registra solo il primo monitor, il testo che scorre veloce risulta sgranato finché lo schermo non si ferma |
+| Registrazione (modalità, file, dimensioni, frequenza, qualità video e audio, schermi) | sì | un server VNC locale per schermo (socket privato), letto da `src/registrazione.rs`: WebM con AV1 e Opus | ✅ provata con una macchina vera e controllata con ffmpeg (audio a 440 Hz esatti, 23 fotogrammi/s con tutto lo schermo che scorre a 1024x768). Due schermi e puntatore provati con un desktop Linux (VMSVGA e QXL), anche avviandola a macchina accesa, dopo uno stato salvato e riaprendo la finestra. Limiti: il puntatore richiede il QEMU incluso, il testo che scorre veloce risulta sgranato finché lo schermo non si ferma |
 
 ## Archiviazione
 
@@ -168,8 +168,6 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 - **Suggerimenti dei pulsanti** («Aggiungi filtro vuoto», «Sposta filtro in
   alto», «Commuta il menu …») sono scritti in modo leggermente diverso: da
   allineare con le traduzioni (tappa 4).
-- **Registrazione**: manca la scelta degli schermi da registrare (solo il primo) e il puntatore del
-  mouse non compare nel filmato.
 
 ## A macchina accesa o con lo stato salvato
 Campi attivi rilevati su VirtualBox 7.2.24 e riprodotti. Provati con un Linux acceso, su PC classico, q35 e
@@ -191,7 +189,7 @@ ignorata in silenzio. In ordine di utilità:
 
 1. ~~cifratura con i cloni collegati~~ (fatta);
 2. ~~modalità promiscua~~ (fatta);
-3. registrazione: puntatore del mouse e schermi oltre il primo.
+3. ~~registrazione: puntatore del mouse e schermi oltre il primo~~ (fatta).
 
 Su **Windows** vanno ancora provati: WHPX, audio `dsound`, pipe con nome per
 le porte seriali, assenza di `virtio-9p` (si userà SMB integrato o virtiofs).

@@ -168,6 +168,16 @@ comprese le schede nascoste.
   completano alla chiusura, ma il filmato resta leggibile anche se il computer si spegne prima. Solo i
   fotogrammi cambiati vengono codificati; 12 in più quando lo schermo si ferma, per la nitidezza.
   Errori in `Logs/Registrazione.log`. Prova: test `registrazione_reale` (serve una ISO).
+  Provarla sempre con `--release`: senza ottimizzazioni rav1e impiega 3 secondi per fotogramma.
+- Registrazione, più schermi e puntatore (punto 20, 27/12/2026):
+  - un filmato per schermo (`…-screen0.webm`, `-screen1`…), scelti in `schermi_registrati` (solo il primo se non si tocca nulla, come
+    VirtualBox). Ogni schermo oltre il primo ha il suo `-vnc …,display=video0,head=N` (QXL: `display=videoN,head=0`); per questo la
+    scheda ha un `id`, ma solo con più schermi. Gli stati salvati senza `id` si riprendono.
+  - il puntatore il VNC lo dà senza posizione: il registratore si registra come secondo ascoltatore dello schermo D-Bus e lo disegna
+    da sé. QEMU accetta un solo collegamento D-Bus per volta, ma gli ascoltatori restano: il registratore si collega, si registra e
+    lascia il canale; la finestra si ricollega. Il turno è il lock `schermo.turno`. Solo con QEMU 11.2 o successivo (provato con quello
+    incluso): con versioni più vecchie il secondo ascoltatore non è stato verificato, quindi il filmato resta senza puntatore.
+  - posizione: la VirtIO GPU dà l'angolo dell'immagine, la QXL la punta. VGA e Cirrus: il puntatore è già nell'immagine.
 - Prove con QEMU vero: `cargo test -- --ignored` (`avvio_reale`, `tutte_le_impostazioni` = 38 varianti).
   Esito voce per voce in `VERIFICA-IMPOSTAZIONI.md`.
 

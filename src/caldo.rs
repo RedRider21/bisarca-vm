@@ -605,8 +605,7 @@ fn registrazione(run: &Path, prima: &Vm, dopo: &Vm, percorso: &Path) -> Result<(
             Ok(())
         }
         (false, true) => {
-            let s = run.join("registra.sock");
-            if !s.exists() {
+            if !run.join("registra.sock").exists() {
                 return Err(CON_3D.into());
             }
             let mut vm = dopo.clone();
@@ -614,7 +613,7 @@ fn registrazione(run: &Path, prima: &Vm, dopo: &Vm, percorso: &Path) -> Result<(
                 vm.audio.uscita = a.uscita;
                 vm.audio.ingresso = a.ingresso;
             }
-            crate::registrazione::avvia_per(&vm, percorso, &s, run)
+            crate::registrazione::avvia_per(&vm, percorso, run)
         }
         _ => Ok(()),
     }

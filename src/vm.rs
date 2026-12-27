@@ -185,6 +185,8 @@ pub struct Schermo {
     pub registrazione: bool,
     pub modalita_registrazione: String,
     pub percorso_registrazione: String,
+    /// Schermi da registrare (dal primo, 0): un filmato per ognuno.
+    pub schermi_registrati: Vec<u32>,
     pub dimensioni_fotogramma: (u32, u32),
     pub fotogrammi_al_secondo: u32,
     pub qualita_video_kbps: u32,
@@ -208,6 +210,7 @@ impl Default for Schermo {
             registrazione: false,
             modalita_registrazione: "Solo video".into(),
             percorso_registrazione: String::new(),
+            schermi_registrati: vec![0],
             dimensioni_fotogramma: (1024, 768),
             fotogrammi_al_secondo: 25,
             qualita_video_kbps: 512,

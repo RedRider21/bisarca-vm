@@ -332,6 +332,10 @@ impl Finestra {
                             return g.finisci();
                         }
                         glib::timeout_future(std::time::Duration::from_millis(100)).await;
+                        // la registrazione appena partita ha preso il canale un momento
+                        if crate::registrazione::appena_partita(&g.qmp) && g.qemu_vivo() {
+                            break;
+                        }
                     }
                     if !g.finita.get() {
                         eprintln!("canale dello schermo chiuso con la macchina accesa: mi ricollego");
@@ -356,6 +360,7 @@ impl Finestra {
                 self.abilita_schermo(i, true);
             }
         }
+        c.pronto();
         if self.viste.borrow().len() > 1 {
             self.costruisci_menu();
             self.finestra.present();

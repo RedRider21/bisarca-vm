@@ -307,7 +307,7 @@ impl Schermo {
             }
             Evento::Puntatore(l, a, hx, hy, dati) => {
                 if l > 0 && a > 0 && dati.len() >= (l * a * 4) as usize {
-                    let t = gdk::MemoryTexture::new(l, a, gdk::MemoryFormat::B8g8r8a8, &glib::Bytes::from_owned(dati), l as usize * 4);
+                    let t = gdk::MemoryTexture::new(l, a, gdk::MemoryFormat::B8g8r8a8Premultiplied, &glib::Bytes::from_owned(schermo_dbus::moltiplicata(dati)), l as usize * 4);
                     let c = gdk::Cursor::from_texture(&t, hx.clamp(0, l - 1), hy.clamp(0, a - 1), None);
                     *i.puntatore.borrow_mut() = Some(c);
                     self.mostra_puntatore(true);

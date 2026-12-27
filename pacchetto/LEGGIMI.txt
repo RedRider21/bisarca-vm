@@ -78,8 +78,8 @@ CIFRATURA DEI DISCHI
 
 REGISTRAZIONE DELLO SCHERMO
   Impostazioni → Schermo → Registrazione: filmato .webm (AV1 + Opus) nella
-  cartella della macchina. Il puntatore del mouse non compare nel filmato e si
-  registra solo il primo monitor.
+  cartella della macchina, uno per ogni schermo scelto. Il puntatore del mouse
+  si vede se si usa il QEMU incluso.
 
 CARTELLE CONDIVISE
   Ospiti Linux: virtio-9p, montate da sole in /media/sf_NOME se nell'ospite c'è

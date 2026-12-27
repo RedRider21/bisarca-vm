@@ -77,6 +77,14 @@ impl Ovmf {
     }
 }
 
+/// Schermi che la macchina ha davvero: solo VirtIO GPU e QXL ne danno più di uno.
+pub fn schermi(vm: &Vm) -> u32 {
+    match vm.schermo.scheda {
+        SchedaGrafica::Nessuna | SchedaGrafica::VgaStandard | SchedaGrafica::Cirrus => 1,
+        _ => vm.schermo.monitor.max(1),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Schermata {
     /// Finestra di QEMU (in attesa della finestra della VM di Bisarca, tappa 2).
@@ -532,6 +540,8 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         Schermata::Nessuna => arg(&["-display", "none"]),
     }
     let monitor = sc.monitor.max(1);
+    // con più schermi la scheda ha un nome, per dare a ognuno il suo server VNC
+    let nome = |k: u32| if monitor > 1 { format!(",id=video{k}") } else { String::new() };
     match sc.scheda {
         SchedaGrafica::Nessuna => {}
         SchedaGrafica::VgaStandard => arg(&["-device", &format!("VGA,vgamem_mb={}", memoria_video(sc.memoria_video_mb, 256))]),
@@ -542,16 +552,16 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         // raccomanda, con 3D e più monitor come la VMSVGA di VirtualBox.
         SchedaGrafica::VirtioGpu | SchedaGrafica::VmwareSvga => {
             let dev = if tre_d { "virtio-vga-gl" } else { "virtio-vga" };
-            arg(&["-device", &format!("{dev},max_outputs={monitor}")]);
+            arg(&["-device", &format!("{dev},max_outputs={monitor}{}", nome(0))]);
         }
         SchedaGrafica::Qxl if !avvio.qxl => {
             avvisi.push("Il QEMU in uso non ha la scheda QXL: la macchina usa la VirtIO GPU.".into());
-            arg(&["-device", &format!("virtio-vga,max_outputs={monitor}")]);
+            arg(&["-device", &format!("virtio-vga,max_outputs={monitor}{}", nome(0))]);
         }
         SchedaGrafica::Qxl => {
-            arg(&["-device", &format!("qxl-vga,vgamem_mb={}", memoria_video(sc.memoria_video_mb, 256))]);
-            for _ in 1..monitor {
-                arg(&["-device", "qxl"]);
+            arg(&["-device", &format!("qxl-vga,vgamem_mb={}{}", memoria_video(sc.memoria_video_mb, 256), nome(0))]);
+            for k in 1..monitor {
+                arg(&["-device", &format!("qxl{}", nome(k))]);
             }
         }
     }
@@ -570,6 +580,11 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         // solo per questo utente: alla rete li porta il processo «--remoto»
         let audio = if vm.audio.abilitato && (vm.audio.uscita || vm.audio.ingresso || avvio.audio_vivo) { ",audiodev=snd0" } else { "" };
         arg(&["-vnc", &format!("unix:{},id=registra,share=ignore{audio}", sock("registra.sock"))]);
+        for k in 1..schermi(vm) {
+            // la QXL ha una scheda per schermo, la VirtIO GPU una sola con più uscite
+            let posto = if sc.scheda == SchedaGrafica::Qxl && avvio.qxl { format!("display=video{k},head=0") } else { format!("display=video0,head={k}") };
+            arg(&["-vnc", &format!("unix:{},id=registra{k},share=ignore,{posto}{audio}", sock(&format!("registra{k}.sock")))]);
+        }
         let password = match &avvio.password_vnc {
             Some(f) => {
                 arg(&["-object", &format!("secret,id=vnc0,file={}", esc(&f.to_string_lossy()))]);
@@ -579,9 +594,6 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             None => "password=on",
         };
         arg(&["-vnc", &format!("unix:{},id=remoto,share=ignore,{password}", sock("remoto.sock"))]);
-        if sc.registrazione && monitor > 1 {
-            avvisi.push("La registrazione riprende solo il primo monitor.".into());
-        }
     }
 
     // ---------------- USB (prima dei dischi USB, che ci si collegano) ----------------
@@ -1324,7 +1336,8 @@ mod test {
         av.stato_salvato = None;
         let c2 = comando(&vm, &amb(), &av).unwrap();
         assert!(c2.argomenti.iter().any(|a| a == "-vnc") && !contiene(&c2, "gl=on"));
-        assert!(ha(&c2, ("-device", "virtio-vga,max_outputs=2")));
+        assert!(ha(&c2, ("-device", "virtio-vga,max_outputs=2,id=video0")));
+        assert!(ha(&c2, ("-vnc", "unix:/run/registra1.sock,id=registra1,share=ignore,display=video0,head=1,audiodev=snd0")));
         assert!(ha(&c, ("-incoming", "exec:cat '/v/it'\\''s.stato'")));
     }
 

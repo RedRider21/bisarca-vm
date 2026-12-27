@@ -540,7 +540,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
     // col 3D non ci sono server VNC (l'avviso l'ha già dato la riga di comando)
     if cmd.argomenti.iter().any(|a| a == "-vnc") {
         if vm.schermo.registrazione {
-            if let Err(e) = crate::registrazione::avvia_per(vm, percorso_vm, &run.join("registra.sock"), &run) {
+            if let Err(e) = crate::registrazione::avvia_per(vm, percorso_vm, &run) {
                 cmd.avvisi.push(e);
             }
         }

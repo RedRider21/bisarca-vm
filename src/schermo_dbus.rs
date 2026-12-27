@@ -152,8 +152,33 @@ pub enum Evento {
     Posizione(i32, i32, bool),
 }
 
+/// QEMU accetta un collegamento per volta: il nuovo toglie il canale al
+/// precedente. Chi si collega (la finestra, la registrazione) tiene questo
+/// turno finché ha finito; gli ascolti già registrati restano validi.
+struct Turno(std::fs::File);
+
+impl Turno {
+    fn aspetta(run: &Path) -> Result<Turno, String> {
+        let f = std::fs::File::options().create(true).truncate(false).write(true).open(run.join("schermo.turno")).map_err(e)?;
+        while unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() != std::io::ErrorKind::Interrupted {
+                return Err(e(err));
+            }
+        }
+        Ok(Turno(f))
+    }
+}
+
+impl Drop for Turno {
+    fn drop(&mut self) {
+        unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
+
 pub struct Collegamento {
     conn: gio::DBusConnection,
+    turno: std::cell::RefCell<Option<Turno>>,
     ascolti: std::cell::RefCell<Vec<gio::DBusConnection>>,
     segnali: std::cell::RefCell<Vec<gio::DBusProxy>>,
 }
@@ -183,10 +208,25 @@ async fn connessione(s: UnixStream, in_attesa: bool) -> Result<gio::DBusConnecti
 impl Collegamento {
     pub async fn nuovo(qmp: &Path) -> Result<Rc<Collegamento>, String> {
         let q = qmp.to_path_buf();
-        let s = gio::spawn_blocking(move || consegna(&q)).await.map_err(|_| "errore interno".to_string())??;
+        let (turno, s) = gio::spawn_blocking(move || {
+            let turno = Turno::aspetta(q.parent().unwrap_or(Path::new(".")))?;
+            consegna(&q).map(|s| (turno, s))
+        })
+        .await
+        .map_err(|_| "errore interno".to_string())??;
         let conn = connessione(s, false).await?;
         conn.set_exit_on_close(false);
-        Ok(Rc::new(Collegamento { conn, ascolti: Default::default(), segnali: Default::default() }))
+        Ok(Rc::new(Collegamento { conn, turno: std::cell::RefCell::new(Some(turno)), ascolti: Default::default(), segnali: Default::default() }))
+    }
+
+    /// Finito di registrare gli ascolti: un altro si può collegare.
+    pub fn pronto(&self) {
+        self.turno.borrow_mut().take();
+    }
+
+    /// Lascia il canale ma continua ad ascoltare, finché si tiene il risultato.
+    pub fn solo_ascolti(self: Rc<Self>) -> Vec<gio::DBusConnection> {
+        self.ascolti.take()
     }
 
     /// QEMU ha chiuso il canale: la macchina è finita (o un'altra finestra l'ha preso).
@@ -378,6 +418,18 @@ fn leggi(metodo: &str, p: &Variant, inv: &gio::DBusMethodInvocation) -> Option<E
         "CursorDefine" => Some(Evento::Puntatore(i(0), i(1), i(2), i(3), byte(4))),
         _ => None,
     }
+}
+
+/// Pixel BGRA del puntatore moltiplicati per l'alfa. Linux li manda già così,
+/// altri no, e QEMU non lo dice: se un colore supera l'alfa non lo erano.
+pub fn moltiplicata(mut dati: Vec<u8>) -> Vec<u8> {
+    if dati.chunks_exact(4).any(|p| p[..3].iter().any(|c| *c > p[3])) {
+        for p in dati.chunks_exact_mut(4) {
+            let a = p[3] as u32;
+            p[..3].iter_mut().for_each(|c| *c = (*c as u32 * a / 255) as u8);
+        }
+    }
+    dati
 }
 
 /// Copia un rettangolo ricevuto dentro l'immagine tenuta da noi; dice se è cambiata.

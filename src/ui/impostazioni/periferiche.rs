@@ -30,6 +30,15 @@ fn dimensioni_da_voce(v: &str) -> (u32, u32) {
     (w, h)
 }
 
+/// «Circa 18MB per 5 minuti di video», come VirtualBox (per ogni schermo).
+fn stima(vm: &crate::vm::Vm) -> String {
+    let s = &vm.schermo;
+    let video = if s.modalita_registrazione == "Solo audio" { 0 } else { s.qualita_video_kbps };
+    let audio = if s.modalita_registrazione == "Solo video" { 0 } else { crate::registrazione::kbps_audio(s.qualita_audio) };
+    let mb = (video + audio) as u64 * 1000 * 300 / 8 / (1024 * 1024);
+    format!("{} {mb}MB {}", tr("Circa"), tr(if video > 0 { "per 5 minuti di video" } else { "per 5 minuti di audio" }))
+}
+
 pub fn schermo(m: &Modello, a: Accesso) -> Sezione {
     let mut esperto: Vec<gtk::Widget> = Vec::new();
     let s = m.borrow().schermo.clone();
@@ -42,12 +51,12 @@ pub fn schermo(m: &Modello, a: Accesso) -> Sezione {
         let m = m.clone();
         adj.connect_value_changed(move |a| m.borrow_mut().schermo.memoria_video_mb = a.value() as u32);
     }
-    let (mon, adj) = cursore(1.0, 8.0, s.monitor as f64, "", "1", "8", None);
+    let (mon, adj_mon) = cursore(1.0, 8.0, s.monitor as f64, "", "1", "8", None);
     let lmon = riga(&g, 1, "Numero di m_onitor virtuali", &mon);
     esperto.extend([mon.clone().upcast(), lmon.upcast()]);
     {
         let m = m.clone();
-        adj.connect_value_changed(move |a| m.borrow_mut().schermo.monitor = a.value() as u32);
+        adj_mon.connect_value_changed(move |a| m.borrow_mut().schermo.monitor = a.value() as u32);
     }
     let (scala, adj) = cursore(100.0, 200.0, s.fattore_scala as f64, "%", "100%", "200%", None);
     riga(&g, 2, "_Fattore di scala", &scala);
@@ -182,10 +191,54 @@ pub fn schermo(m: &Modello, a: Accesso) -> Sezione {
     let r5 = riga(&g, 5, "_Qualità video", &qv);
     let (qa, adj_qa) = cursore(1.0, 3.0, s.qualita_audio as f64, "", "bassa", "alta", None);
     let r6 = riga(&g, 6, "Qualità _audio", &qa);
-    let dip: Vec<gtk::Widget> = vec![
+    let mut dip: Vec<gtk::Widget> = vec![
         modo.clone().upcast(), percorso.clone().upcast(), dim.clone().upcast(), fps.upcast(), qv.upcast(), qa.upcast(),
         r1.upcast(), r2.upcast(), r3.upcast(), r4.upcast(), r5.upcast(), r6.upcast(),
     ];
+    let peso = nota("");
+    g.attach(&peso, 1, 7, 1, 1);
+    let caselle = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).max_children_per_line(4).column_spacing(12).build();
+    let r8 = riga(&g, 8, "Scher_mi", &caselle);
+    dip.extend([peso.clone().upcast(), caselle.clone().upcast(), r8.upcast()]);
+    // come VirtualBox: una casella per schermo, seguendo numero e scheda
+    let mostra_schermi: Rc<dyn Fn()> = {
+        let m = m.clone();
+        Rc::new(move || {
+            let n = crate::qemu::schermi(&m.borrow());
+            let mut quante = 0;
+            while let Some(c) = caselle.child_at_index(quante) {
+                if quante as u32 >= n {
+                    caselle.remove(&c);
+                } else {
+                    quante += 1;
+                }
+            }
+            for k in quante as u32..n {
+                let c = casella(&format!("{} {}", tr("Schermo"), k + 1), m.borrow().schermo.schermi_registrati.contains(&k));
+                let m = m.clone();
+                c.connect_toggled(move |c| {
+                    let v = &mut m.borrow_mut().schermo.schermi_registrati;
+                    v.retain(|x| *x != k);
+                    if c.is_active() {
+                        v.push(k);
+                        v.sort_unstable();
+                    }
+                });
+                caselle.insert(&c, -1);
+            }
+        })
+    };
+    mostra_schermi();
+    {
+        let f = mostra_schermi.clone();
+        adj_mon.connect_value_changed(move |_| f());
+        scheda.connect_selected_notify(move |_| mostra_schermi());
+    }
+    let mostra_peso: Rc<dyn Fn()> = {
+        let m = m.clone();
+        Rc::new(move || peso.set_text(&stima(&m.borrow())))
+    };
+    mostra_peso();
     let aperte = !(a.accesa() && s.registrazione);
     let attiva = move |on: bool| dip.iter().for_each(|w| w.set_sensitive(on && aperte));
     attiva(s.registrazione);
@@ -198,7 +251,11 @@ pub fn schermo(m: &Modello, a: Accesso) -> Sezione {
     }
     {
         let m = m.clone();
-        modo.connect_selected_notify(move |d| m.borrow_mut().schermo.modalita_registrazione = valore_tendina(&MODALITA_REG, d));
+        let f = mostra_peso.clone();
+        modo.connect_selected_notify(move |d| {
+            m.borrow_mut().schermo.modalita_registrazione = valore_tendina(&MODALITA_REG, d);
+            f();
+        });
     }
     {
         let m = m.clone();
@@ -211,15 +268,18 @@ pub fn schermo(m: &Modello, a: Accesso) -> Sezione {
         });
     }
     for (adj, campo) in [(adj_fps, 0u8), (adj_qv, 1), (adj_qa, 2)] {
-        let m = m.clone();
+        let (m, f) = (m.clone(), mostra_peso.clone());
         adj.connect_value_changed(move |a| {
             let v = a.value() as u32;
-            let mut vm = m.borrow_mut();
-            match campo {
-                0 => vm.schermo.fotogrammi_al_secondo = v,
-                1 => vm.schermo.qualita_video_kbps = v,
-                _ => vm.schermo.qualita_audio = v,
+            {
+                let s = &mut m.borrow_mut().schermo;
+                match campo {
+                    0 => s.fotogrammi_al_secondo = v,
+                    1 => s.qualita_video_kbps = v,
+                    _ => s.qualita_audio = v,
+                }
             }
+            f();
         });
     }
     let pag_reg = pagina(&g);
