@@ -284,7 +284,6 @@ pub fn audio(m: &Modello, accesso: Accesso) -> Sezione {
     }
     if !accesso.pieno() {
         blocca_righe(&g, |r| r == 0 || r == 2 || (r == 1 && accesso.accesa()));
-        g.attach(&nota("Uscita e ingresso cambiano quando la macchina viene spenta e riaccesa."), 1, 5, 1, 1);
     }
     Sezione { id: "audio", titolo: "Audio", icona: "sez-audio", corpo: gruppo("Audio", &g).upcast(), esperto: vec![], solo_esperto: false }
 }

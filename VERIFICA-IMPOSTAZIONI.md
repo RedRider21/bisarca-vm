@@ -176,7 +176,10 @@ virtiofs (`caldo::test::a_caldo_*`): dischi USB e virtio-scsi, disco nel lettore
 limite della CPU, salvataggio e ripresa dello stato dopo le modifiche. Gli stati salvati dalla versione
 precedente si riprendono. Non provati a caldo: bridge e solo host, Windows vero (virtiofs è provato con Linux).
 
-⚠️ Uscita e ingresso audio valgono dal prossimo avvio; schermo remoto e registrazione escludono il 3D
+Uscita e ingresso audio: comando `bisarca-audio` del QEMU incluso, provato con un tono riprodotto e uno registrato
+(acceso: suono intatto; spento: silenzio e microfono del computer chiuso). Con un QEMU di sistema valgono dal prossimo avvio.
+
+⚠️ Schermo remoto e registrazione escludono il 3D
 (QEMU non li accetta insieme): vince lo schermo remoto o la registrazione, con un avviso.
 
 ## Cosa resta da fare

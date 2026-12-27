@@ -567,6 +567,11 @@ riprende la macchina e spiega il limite.
   se manca, lo stato è di una versione precedente e si riapre senza posti.
 - Schermo remoto (`src/remoto.rs`, `bisarca --remoto`): QEMU apre sempre due VNC su socket locali, senza e con
   password, e il processo ne porta uno sulla rete. Finisce quando `remoto.json` cambia o la macchina si spegne.
+- Audio: `strumenti/patch/qemu-11.2.0-audio.patch`, comando `bisarca-audio {audiodev, output, input}`. La scheda è
+  sempre completa (`hda-duplex`) e si spegne quel che non serve; `Accesa::audio_vivo` = false per gli stati vecchi.
+  Le regole di QEMU (`AGENTS.md`) vietano di mandare al progetto codice o testi scritti da un'IA senza revisione umana:
+  le nostre modifiche restano in Bisarca.
+- Linux di prova: `riferimenti/strumenti/mini-linux.sh <alpine.iso> <cartella>`.
 - Gestore e finestra della macchina seguono la data del file `.bvm` (`caldo::file_cambiato`).
 - Prova: `BISARCA_LINUX_PROVA=<iso> cargo test -- --ignored a_caldo` (i requisiti della ISO sono scritti nel test).
 

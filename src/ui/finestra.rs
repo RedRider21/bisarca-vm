@@ -2525,6 +2525,8 @@ impl Gestore {
                         while !qmp.exists() && inizio.elapsed() < std::time::Duration::from_secs(10) {
                             std::thread::sleep(std::time::Duration::from_millis(50));
                         }
+                        // prima di riprendere: un microfono escluso non deve aprirsi
+                        let audio = esecuzione::applica_audio(&qmp, &vm2);
                         if ripristino {
                             esecuzione::completa_ripristino(&qmp, &file_stato)?;
                             // cartelle cambiate mentre lo stato era salvato
@@ -2537,6 +2539,7 @@ impl Gestore {
                         }
                         esecuzione::applica_cavi(&qmp, &vm2);
                         esecuzione::applica_limite_cpu(&qmp, &vm2)?;
+                        audio?;
                         Ok::<(), String>(())
                     })
                     .await

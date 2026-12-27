@@ -108,6 +108,9 @@ pub struct Avvio {
     /// Il sistema permette io_uring: I/O dei dischi più veloce (misurato:
     /// scritture +20-35% rispetto ad aio=threads).
     pub io_uring: bool,
+    /// Uscita e ingresso audio si spengono col comando «bisarca-audio»: la scheda
+    /// li ha sempre tutti e due, così si cambiano a macchina accesa.
+    pub audio_vivo: bool,
     /// Il QEMU in uso ha il comando «bisarca-limite-cpu» (motore incluso).
     pub limite_cpu: bool,
     /// Il QEMU in uso ha virtio-multitouch-pci (dalla 8.0).
@@ -556,7 +559,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     if let Some(dir) = avvio.vnc.as_ref().filter(|_| !tre_d) {
         let sock = |n: &str| esc(&dir.join(n).to_string_lossy());
         // solo per questo utente: alla rete li porta il processo «--remoto»
-        let audio = if vm.audio.abilitato && (vm.audio.uscita || vm.audio.ingresso) { ",audiodev=snd0" } else { "" };
+        let audio = if vm.audio.abilitato && (vm.audio.uscita || vm.audio.ingresso || avvio.audio_vivo) { ",audiodev=snd0" } else { "" };
         arg(&["-vnc", &format!("unix:{},id=registra,share=ignore{audio}", sock("registra.sock"))]);
         let password = match &avvio.password_vnc {
             Some(f) => {
@@ -790,7 +793,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
 
     // ---------------- Audio ----------------
     let au = &vm.audio;
-    if au.abilitato && (au.uscita || au.ingresso) {
+    if au.abilitato && (au.uscita || au.ingresso || avvio.audio_vivo) {
         let driver = match au.driver.as_str() {
             "ALSA" => "alsa",
             "OSS" => "oss",
@@ -807,12 +810,12 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         match au.controller {
             ControllerAudio::IntelHda => {
                 arg(&["-device", "intel-hda,id=hda"]);
-                arg(&["-device", if au.ingresso { "hda-duplex,audiodev=snd0" } else { "hda-output,audiodev=snd0" }]);
+                arg(&["-device", if au.ingresso || avvio.audio_vivo { "hda-duplex,audiodev=snd0" } else { "hda-output,audiodev=snd0" }]);
             }
             ControllerAudio::Ac97 => arg(&["-device", "AC97,audiodev=snd0"]),
             ControllerAudio::Sb16 => arg(&["-device", "sb16,audiodev=snd0"]),
         }
-        if !au.uscita {
+        if !au.uscita && !avvio.audio_vivo {
             avvisi.push("Con QEMU l'uscita audio non si può escludere quando l'ingresso è attivo.".into());
         }
     }
@@ -1007,7 +1010,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, memoria_condivisa: false, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, audio_vivo: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, memoria_condivisa: false, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -1241,6 +1244,12 @@ mod test {
         assert!(ha(&c, ("-chardev", "null,id=ser1")));
         assert!(ha(&c, ("-device", "AC97,audiodev=snd0")));
         assert!(contiene(&c, "pa,id=snd0"));
+        // col QEMU incluso uscita e ingresso si cambiano a macchina accesa
+        let mut spento = vm.clone();
+        spento.audio.controller = ControllerAudio::IntelHda;
+        (spento.audio.uscita, spento.audio.ingresso) = (false, false);
+        assert!(!contiene(&comando(&spento, &amb(), &avvio()).unwrap(), "hda-"));
+        assert!(contiene(&comando(&spento, &amb(), &Avvio { audio_vivo: true, ..avvio() }).unwrap(), "hda-duplex"));
         // senza server audio la macchina parte lo stesso, muta e con un avviso
         let muto = comando(&vm, &amb(), &Avvio { audio: Some("none".into()), ..avvio() }).unwrap();
         assert!(contiene(&muto, "none,id=snd0") && muto.avvisi.iter().any(|a| a.contains("senza suono")));

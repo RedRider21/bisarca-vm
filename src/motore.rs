@@ -75,6 +75,11 @@ fn ha_modifica(nome: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Il QEMU in uso sa spegnere uscita e ingresso audio (comando «bisarca-audio»).
+pub fn audio_vivo() -> bool {
+    ha_modifica("audio")
+}
+
 /// Il QEMU in uso sa limitare l'uso della CPU (comando «bisarca-limite-cpu»).
 pub fn limite_cpu() -> bool {
     ha_modifica("limite-cpu")

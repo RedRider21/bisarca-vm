@@ -131,6 +131,8 @@ pub struct Accesa {
     pub ingresso: bool,
     /// Avviata con i posti per le cartelle a caldo.
     pub posti: bool,
+    /// Uscita e ingresso si cambiano subito (`esecuzione::applica_audio`).
+    pub audio_vivo: bool,
     /// Memoria condivisa per virtiofs (ospiti Windows).
     pub memoria_condivisa: bool,
 }
@@ -227,6 +229,7 @@ pub fn applica(prima: &Vm, dopo: &Vm, cartelle: &[CartellaCondivisa], percorso: 
     }
     nota(remoto(&run, &sock, prima, dopo));
     nota(registrazione(&run, prima, dopo, percorso));
+    nota(esecuzione::applica_audio(&sock, dopo));
     let audio = accesa(&dopo.uuid).unwrap_or(Accesa { uscita: prima.audio.uscita, ingresso: prima.audio.ingresso, ..Default::default() });
     let cambiato = (prima.audio.uscita, prima.audio.ingresso) != (dopo.audio.uscita, dopo.audio.ingresso);
     if dopo.audio.abilitato && cambiato && (audio.uscita, audio.ingresso) != (dopo.audio.uscita, dopo.audio.ingresso) {
@@ -793,8 +796,11 @@ mod test {
         v2.schermo.registrazione = true;
         v2.schermo.modalita_registrazione = "Solo video".into();
         v2.sistema.cap_esecuzione = 60;
+        (v2.audio.uscita, v2.audio.ingresso) = (false, true);
         let v2 = fondi(&vm, &v2, Accesso::Accesa);
         assert_eq!(applica(&vm, &v2, &v2.cartelle_condivise, &percorso), Vec::<String>::new());
+        let a = accesa(&vm.uuid).unwrap();
+        assert_eq!((a.uscita, a.ingresso), (false, true));
         std::thread::sleep(Duration::from_secs(2));
         assert_eq!(monta("seconda, \"x"), "due");
         assert_eq!(monta("terza"), "tre");

@@ -389,6 +389,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
     let mut accesa = ripresa.clone().unwrap_or_else(|| crate::caldo::Accesa {
         cartelle: crate::caldo::con_posti(vm.cartelle_condivise.clone()),
         posti: cfg!(unix),
+        audio_vivo: crate::motore::audio_vivo(),
         ..caldo_vecchio(vm)
     });
     let vm = &Vm {
@@ -429,6 +430,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         virtiofsd: virtiofsd().is_some(),
         io_uring: crate::motore::io_uring(),
         limite_cpu: crate::motore::limite_cpu(),
+        audio_vivo: accesa.audio_vivo,
         multitocco: crate::motore::versione_qemu() >= (8, 0),
         audio: (!cfg!(windows) && vm.audio.abilitato && (vm.audio.uscita || vm.audio.ingresso)).then(|| crate::motore::audio(&vm.audio.driver)),
         qxl: vm.schermo.scheda != crate::vm::SchedaGrafica::Qxl || crate::motore::qxl(),
@@ -831,6 +833,16 @@ pub fn applica_limite_cpu(sock: &Path, vm: &Vm) -> Result<(), String> {
     comando(sock, "bisarca-limite-cpu", json!({ "percent": p }))
         .map(|_| ())
         .map_err(|e| format!("Il limite di esecuzione del processore ({p}%) non è stato applicato: {e}"))
+}
+
+/// Spegne l'uscita o l'ingresso audio non voluti (tutti e due accesi all'avvio).
+/// Solo se la macchina è partita con la scheda completa: vedi `caldo::Accesa`.
+pub fn applica_audio(sock: &Path, vm: &Vm) -> Result<(), String> {
+    let Some(mut a) = crate::caldo::accesa(&vm.uuid).filter(|a| a.audio_vivo && vm.audio.abilitato) else { return Ok(()) };
+    comando(sock, "bisarca-audio", json!({ "audiodev": "snd0", "output": vm.audio.uscita, "input": vm.audio.ingresso }))
+        .map_err(|e| format!("Uscita e ingresso audio non sono stati impostati: {e}"))?;
+    (a.uscita, a.ingresso) = (vm.audio.uscita, vm.audio.ingresso);
+    crate::caldo::scrivi_accesa(&vm.uuid, &a).map_err(|e| e.to_string())
 }
 
 /// Stacca il "cavo" delle schede che lo hanno scollegato nelle impostazioni.
@@ -1408,6 +1420,7 @@ mod test {
             virtiofsd: false,
             io_uring: false,
             limite_cpu: false,
+            audio_vivo: false,
             multitocco: false,
             password_vnc: None,
             vnc: None,

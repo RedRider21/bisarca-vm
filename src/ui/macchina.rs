@@ -489,6 +489,9 @@ impl Finestra {
         }));
         let (reg, rem) = (self.vm.borrow().schermo.registrazione, self.vm.borrow().schermo.desktop_remoto);
         spunta("registra", reg, Box::new(|g, v| g.cambia_subito(|vm| vm.schermo.registrazione = v)));
+        let audio = self.vm.borrow().audio.clone();
+        spunta("audio-uscita", audio.uscita, Box::new(|g, v| g.cambia_subito(|vm| vm.audio.uscita = v)));
+        spunta("audio-ingresso", audio.ingresso, Box::new(|g, v| g.cambia_subito(|vm| vm.audio.ingresso = v)));
         spunta("schermo-remoto", rem, Box::new(|g, v| g.cambia_subito(|vm| vm.schermo.desktop_remoto = v)));
         spunta("adegua", true, Box::new(|g, v| g.adegua.set(v)));
         let (m, s) = (self.vm.borrow().interfaccia.barra_menu, self.vm.borrow().interfaccia.barra_stato);
@@ -701,6 +704,11 @@ impl Finestra {
             }
             icone_menu::aggiungi_sottomenu(&s, "Lettori ottici", &tr("Lettori ottici"), &o);
         }
+        if vm.audio.abilitato {
+            let t = gio::Menu::new();
+            sezione(&t, &[("Uscita audio", "audio-uscita"), ("Ingresso audio", "audio-ingresso")]);
+            icone_menu::aggiungi_sottomenu(&s, "Audio", &tr("Audio"), &t);
+        }
         let r = gio::Menu::new();
         sezione(&r, &[("Impostazioni di rete...", "impostazioni-di::rete")]);
         let schede = gio::Menu::new();
@@ -883,6 +891,8 @@ impl Finestra {
             Appunti::cambia_direzione(&nuova.appunti_condivisi);
         }
         stato("trascinamento", nuova.trascinamento.to_variant());
+        stato("audio-uscita", nuova.audio.uscita.to_variant());
+        stato("audio-ingresso", nuova.audio.ingresso.to_variant());
         stato("registra", nuova.schermo.registrazione.to_variant());
         stato("schermo-remoto", nuova.schermo.desktop_remoto.to_variant());
         if prima.schermo.fattore_scala != nuova.schermo.fattore_scala {

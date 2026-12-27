@@ -1,0 +1,256 @@
+Bisarca VM: comando QMP «bisarca-audio» (uscita e ingresso audio a macchina accesa).
+SPDX-License-Identifier: GPL-2.0-or-later
+Copyright (C) 2026 RedRider21
+
+{"execute":"bisarca-audio","arguments":{"audiodev":"snd0","output":true,"input":false}}
+Con l'ingresso spento il microfono del computer viene fermato e la macchina
+registra silenzio. Con PulseAudio il microfono si apre solo mentre la macchina
+registra (QEMU lo teneva sempre aperto); finché non consegna, si registra silenzio. Applicata da strumenti/costruisci-motore.sh.
+
+--- a/audio/audio_int.h
++++ b/audio/audio_int.h
+@@ -77,6 +77,9 @@
+ typedef struct HWVoiceIn {
+     AudioMixengBackend *s;
+     bool enabled;
++    /* Bisarca VM: up to when silence was delivered (bisarca-audio) */
++    int64_t mute_last;
++    bool host_started;
+     int poll_mode;
+     struct audio_pcm_info info;
+ 
+@@ -230,6 +233,10 @@
+     bool timer_running;
+     uint64_t timer_last;
+     VMChangeStateEntry *vmse;
++
++    /* Bisarca VM: directions muted with bisarca-audio */
++    bool mute_out;
++    bool mute_in;
+ };
+ 
+ extern const struct mixeng_volume nominal_volume;
+--- a/audio/audio-mixeng-be.c
++++ b/audio/audio-mixeng-be.c
+@@ -526,6 +526,10 @@
+     if (frames_in_max > sw->resample_buf.pos) {
+         sw->conv(sw->resample_buf.buffer + sw->resample_buf.pos,
+                  buf, frames_in_max - sw->resample_buf.pos);
++        if (hw->s->mute_out) {
++            memset(sw->resample_buf.buffer + sw->resample_buf.pos, 0,
++                   (frames_in_max - sw->resample_buf.pos) * sizeof(st_sample));
++        }
+         if (!AUDIO_MIXENG_BACKEND_GET_CLASS(sw->hw->s)->volume_out) {
+             mixeng_volume(sw->resample_buf.buffer + sw->resample_buf.pos,
+                           frames_in_max - sw->resample_buf.pos, &sw->vol);
+@@ -754,7 +758,9 @@
+             if (!hw->enabled) {
+                 hw->enabled = true;
+                 if (runstate_is_running()) {
+-                    if (k->enable_in) {
++                    hw->mute_last = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++                    hw->host_started = false;
++                    if (k->enable_in && !s->mute_in) {
+                         k->enable_in(hw, true);
+                     }
+                     audio_reset_timer (s);
+@@ -1031,11 +1037,38 @@
+     }
+ }
+ 
++/*
++ * The host stream is stopped (bisarca-audio) or has not delivered anything
++ * yet: the guest records silence in real time.
++ */
++static size_t audio_pcm_hw_silence_in(HWVoiceIn *hw, size_t samples)
++{
++    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    uint64_t due = muldiv64(MAX(now - hw->mute_last, 0), hw->info.freq,
++                            NANOSECONDS_PER_SECOND);
++
++    if (due >= samples) {
++        due = samples;
++        hw->mute_last = now;
++    } else {
++        hw->mute_last += muldiv64(due, NANOSECONDS_PER_SECOND, hw->info.freq);
++    }
++    for (size_t i = 0; i < due; i++) {
++        hw->conv_buf.buffer[hw->conv_buf.pos] = (st_sample) { 0 };
++        hw->conv_buf.pos = (hw->conv_buf.pos + 1) % hw->conv_buf.size;
++    }
++    return due;
++}
++
+ static size_t audio_pcm_hw_run_in(HWVoiceIn *hw, size_t samples)
+ {
+     AudioMixengBackendClass *k = AUDIO_MIXENG_BACKEND_GET_CLASS(hw->s);
+     size_t conv = 0;
+ 
++    if (hw->s->mute_in) {
++        return audio_pcm_hw_silence_in(hw, samples);
++    }
++
+     if (k->run_buffer_in) {
+         k->run_buffer_in(hw);
+     }
+@@ -1057,6 +1090,12 @@
+         k->put_buffer_in(hw, buf, proc * hw->info.bytes_per_frame);
+     }
+ 
++    if (conv) {
++        hw->host_started = true;
++    } else if (!hw->host_started) {
++        conv = audio_pcm_hw_silence_in(hw, samples);
++    }
++
+     return conv;
+ }
+ 
+@@ -1397,7 +1436,7 @@
+ 
+     while ((hwi = audio_pcm_hw_find_any_enabled_in(s, hwi))) {
+         if (k->enable_in) {
+-            k->enable_in(hwi, running);
++            k->enable_in(hwi, running && !s->mute_in);
+         }
+     }
+     audio_reset_timer (s);
+@@ -1780,3 +1819,34 @@
+ };
+ 
+ DEFINE_TYPES(audio_types)
++
++void qmp_bisarca_audio(const char *audiodev, bool output, bool input,
++                       Error **errp)
++{
++    AudioBackend *be = audio_be_by_name(audiodev, errp);
++    AudioMixengBackend *s;
++    AudioMixengBackendClass *k;
++    HWVoiceIn *hw = NULL;
++
++    if (!be) {
++        return;
++    }
++    s = (AudioMixengBackend *)object_dynamic_cast(OBJECT(be),
++                                                  TYPE_AUDIO_MIXENG_BACKEND);
++    if (!s) {
++        error_setg(errp, "audiodev '%s' cannot be muted", audiodev);
++        return;
++    }
++    s->mute_out = !output;
++    if (s->mute_in == input) {
++        s->mute_in = !input;
++        k = AUDIO_MIXENG_BACKEND_GET_CLASS(s);
++        while ((hw = audio_pcm_hw_find_any_enabled_in(s, hw))) {
++            hw->mute_last = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++            hw->host_started = false;
++            if (k->enable_in && runstate_is_running()) {
++                k->enable_in(hw, input);
++            }
++        }
++    }
++}
+--- a/audio/paaudio.c
++++ b/audio/paaudio.c
+@@ -46,6 +46,9 @@
+     const void *read_data;
+     size_t read_length;
+     AudioPa *g;
++    /* Bisarca VM: record only while the guest does */
++    bool wanted;
++    bool running;
+ } PAVoiceIn;
+ 
+ static void qpa_conn_fini(PAConnection *c);
+@@ -84,6 +87,33 @@
+         }                                                               \
+     } while (0)
+ 
++/* Called with the mainloop locked; does nothing until the stream is ready. */
++static void qpa_update_in(PAVoiceIn *p)
++{
++    pa_operation *op;
++
++    if (p->wanted == p->running ||
++        pa_stream_get_state(p->stream) != PA_STREAM_READY) {
++        return;
++    }
++    op = pa_stream_cork(p->stream, !p->wanted, NULL, NULL);
++    if (op) {
++        pa_operation_unref(op);
++        p->running = p->wanted;
++    }
++}
++
++static void qpa_enable_in(HWVoiceIn *hw, bool enable)
++{
++    PAVoiceIn *p = (PAVoiceIn *) hw;
++    PAConnection *c = p->g->conn;
++
++    pa_threaded_mainloop_lock(c->mainloop);
++    p->wanted = enable;
++    qpa_update_in(p);
++    pa_threaded_mainloop_unlock(c->mainloop);
++}
++
+ static void *qpa_get_buffer_in(HWVoiceIn *hw, size_t *size)
+ {
+     PAVoiceIn *p = (PAVoiceIn *) hw;
+@@ -95,6 +125,8 @@
+     CHECK_DEAD_GOTO(c, p->stream, unlock_and_fail,
+                     "pa_threaded_mainloop_lock failed");
+ 
++    qpa_update_in(p);
++
+     if (!p->read_length) {
+         r = pa_stream_peek(p->stream, &p->read_data, &p->read_length);
+         CHECK_SUCCESS_GOTO(c, r == 0, unlock_and_fail,
+@@ -474,7 +506,8 @@
+     if (dir == PA_STREAM_PLAYBACK) {
+         r = pa_stream_connect_playback(stream, dev, attr, flags, NULL, NULL);
+     } else {
+-        r = pa_stream_connect_record(stream, dev, attr, flags);
++        r = pa_stream_connect_record(stream, dev, attr,
++                                     flags | PA_STREAM_START_CORKED);
+     }
+ 
+     if (r < 0) {
+@@ -917,6 +950,7 @@
+     k->get_buffer_in = qpa_get_buffer_in;
+     k->put_buffer_in = qpa_put_buffer_in;
+     k->volume_in = qpa_volume_in;
++    k->enable_in = qpa_enable_in;
+ }
+ 
+ static const TypeInfo audio_types[] = {
+--- a/qapi/audio.json
++++ b/qapi/audio.json
+@@ -517,3 +517,28 @@
+ ##
+ { 'command': 'query-audiodevs',
+   'returns': ['Audiodev'] }
++
++##
++# @bisarca-audio:
++#
++# Mute or unmute the sound of the guest while it runs (added by
++# Bisarca VM, not part of upstream QEMU).
++#
++# @audiodev: id of the audio backend
++#
++# @output: whether the guest can be heard
++#
++# @input: whether the guest can record; when false the host stream is
++#     stopped and the guest records silence
++#
++# Since: 11.2
++#
++# .. qmp-example::
++#
++#     -> { "execute": "bisarca-audio",
++#          "arguments": { "audiodev": "snd0",
++#                         "output": true, "input": false } }
++#     <- { "return": {} }
++##
++{ 'command': 'bisarca-audio',
++  'data': { 'audiodev': 'str', 'output': 'bool', 'input': 'bool' } }
