@@ -77,8 +77,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [ ] 32. Traduzioni dell'interfaccia (inglese per prima)
 - [ ] 33. Riga di comando come VBoxManage
 - [ ] 34. Installatore: scelta fra QEMU incluso, del sistema o da scaricare, componenti a scelta, librerie mancanti installate al volo (scritto; provato su Mint e con installazione vera su Debian 13; mancano Fedora, Arch, openSUSE)
-
-Proposta, da confermare: «Scarica un sistema…» nella procedura «Nuova» (come quickget: ISO ufficiale, dimensione mostrata prima, impronta controllata; poi eventualmente le immagini cloud già installate).
+- [ ] 35. «Scarica un sistema…» nella procedura «Nuova», in Rust e senza quickemu: elenco di sistemi e versioni, ISO dal sito ufficiale, dimensione esatta mostrata prima di confermare, impronta controllata, procedura compilata da sola (secondo passo: immagini cloud già installate)
 
 Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasporto, cloud Oracle.
 
