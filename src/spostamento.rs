@@ -14,33 +14,28 @@ use std::process::Command;
 
 use crate::config::{self, Globale};
 use crate::supporti;
-use crate::vm::{StatoVm, TipoDispositivo, Vm};
+use crate::vm::{StatoVm, Vm};
 
 /// Nuovo percorso di `p` se sta dentro `da`.
-fn trasla(p: &Path, da: &Path, a: &Path) -> Option<PathBuf> {
+pub fn trasla(p: &Path, da: &Path, a: &Path) -> Option<PathBuf> {
     p.strip_prefix(da).ok().map(|r| a.join(r))
 }
 
 fn dischi(vm: &Vm) -> Vec<PathBuf> {
-    vm.archiviazione
-        .iter()
-        .flat_map(|c| c.dispositivi.iter())
-        .filter(|d| d.tipo == TipoDispositivo::DiscoFisso)
-        .filter_map(|d| d.supporto.as_ref().map(PathBuf::from))
-        .collect()
+    vm.tutte().iter().flat_map(|v| crate::cifratura::dischi(v)).map(PathBuf::from).collect()
 }
 
 /// Sostituisce nei collegamenti della VM i percorsi dentro `da`.
-fn aggiorna_vm(vm: &mut Vm, da: &Path, a: &Path) -> bool {
+pub fn aggiorna_vm(vm: &mut Vm, da: &Path, a: &Path) -> bool {
     let mut cambiato = false;
-    for c in &mut vm.archiviazione {
-        for d in &mut c.dispositivi {
+    vm.per_ogni(&mut |v| {
+        for d in v.archiviazione.iter_mut().flat_map(|c| &mut c.dispositivi) {
             if let Some(n) = d.supporto.as_ref().and_then(|s| trasla(Path::new(s), da, a)) {
                 d.supporto = Some(n.to_string_lossy().into_owned());
                 cambiato = true;
             }
         }
-    }
+    });
     cambiato
 }
 
@@ -71,7 +66,7 @@ pub fn verifica(vm: &Vm, percorso_vm: &Path, destinazione: &Path) -> Result<Path
 
 /// Dischi differenziali (di tutte le macchine) la cui base sta in `da`:
 /// (disco, base attuale, formato della base).
-fn differenziali_da_ricollegare(tutte: &[(PathBuf, Vm)], da: &Path) -> Vec<(PathBuf, PathBuf, String)> {
+pub fn differenziali_da_ricollegare(tutte: &[(PathBuf, Vm)], da: &Path) -> Vec<(PathBuf, PathBuf, String)> {
     let mut out = Vec::new();
     for d in tutte.iter().flat_map(|(_, v)| dischi(v)) {
         // anche i dischi intermedi della catena
@@ -87,7 +82,7 @@ fn differenziali_da_ricollegare(tutte: &[(PathBuf, Vm)], da: &Path) -> Vec<(Path
     out
 }
 
-fn rebase(disco: &Path, base: &Path, formato: &str) -> Result<(), String> {
+pub fn rebase(disco: &Path, base: &Path, formato: &str) -> Result<(), String> {
     if crate::cifratura::cifrato(disco) {
         return supporti::cambia_percorso_base(disco, base);
     }
@@ -206,7 +201,7 @@ pub fn sposta(glob: &mut Globale, percorso_vm: &Path, destinazione: &Path, avanz
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::vm::{Collegamento, Controller, TipoBus};
+    use crate::vm::{Collegamento, Controller, TipoBus, TipoDispositivo};
 
     fn con_disco(nome: &str, disco: &Path) -> Vm {
         let mut vm = Vm { uuid: gtk::glib::uuid_string_random().to_string(), nome: nome.into(), ..Default::default() };

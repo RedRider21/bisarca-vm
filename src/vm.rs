@@ -671,6 +671,14 @@ pub struct Istantanea {
     pub creata: i64,
     #[serde(default)]
     pub online: bool,
+    /// Le impostazioni della macchina in quel momento, con i dischi di allora
+    /// (da allora fermi: la macchina scrive su differenziali).
+    #[serde(default)]
+    pub macchina: Option<Box<Vm>>,
+    /// Un'eliminazione si è interrotta a metà: i dischi non sono più quelli di
+    /// allora, si può solo finire di eliminarla.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interrotta: bool,
     #[serde(default)]
     pub figli: Vec<Istantanea>,
 }
@@ -681,6 +689,27 @@ impl Istantanea {
             return Some(self);
         }
         self.figli.iter().find_map(|f| f.trova(uuid))
+    }
+
+    pub fn trova_mut(&mut self, uuid: &str) -> Option<&mut Istantanea> {
+        if self.uuid == uuid {
+            return Some(self);
+        }
+        self.figli.iter_mut().find_map(|f| f.trova_mut(uuid))
+    }
+
+    /// Questa e tutte quelle che ne discendono.
+    pub fn tutte(&self) -> Vec<&Istantanea> {
+        std::iter::once(self).chain(self.figli.iter().flat_map(|f| f.tutte())).collect()
+    }
+
+    fn per_ogni(&mut self, f: &mut dyn FnMut(&mut Vm)) {
+        if let Some(m) = self.macchina.as_mut() {
+            f(m);
+        }
+        for x in &mut self.figli {
+            x.per_ogni(f);
+        }
     }
 }
 
@@ -726,6 +755,8 @@ pub struct Vm {
     pub cartelle_condivise: Vec<CartellaCondivisa>,
     pub istantanee: Option<Istantanea>,
     pub istantanea_corrente: Option<String>,
+    /// La macchina è stata accesa dopo l'ultima istantanea.
+    pub dischi_modificati: bool,
     pub stato: StatoVm,
     pub cifra_dischi: bool,
     pub cifrario: String,
@@ -765,6 +796,7 @@ impl Default for Vm {
             cartelle_condivise: Vec::new(),
             istantanee: None,
             istantanea_corrente: None,
+            dischi_modificati: false,
             stato: StatoVm::Spenta,
             non_presidiata: None,
         }
@@ -875,6 +907,20 @@ impl Vm {
                 n = (n & !0xff_ffff) | ((n + 1) & 0xff_ffff);
                 self.rete[i].mac = format!("{n:012X}");
             }
+        }
+    }
+
+    /// La macchina com'è adesso e com'era in ogni istantanea.
+    pub fn tutte(&self) -> Vec<&Vm> {
+        let vecchie = self.istantanee.iter().flat_map(|r| r.tutte()).filter_map(|i| i.macchina.as_deref());
+        std::iter::once(self).chain(vecchie).collect()
+    }
+
+    /// Cambia la macchina com'è adesso e com'era in ogni istantanea.
+    pub fn per_ogni(&mut self, f: &mut dyn FnMut(&mut Vm)) {
+        f(self);
+        if let Some(r) = self.istantanee.as_mut() {
+            r.per_ogni(f);
         }
     }
 

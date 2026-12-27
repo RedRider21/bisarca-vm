@@ -892,7 +892,7 @@ pub fn salva_stato_con(sock: &Path, file: &Path, fatto: &std::sync::atomic::Atom
 /// Smonta nell'ospite Linux tutte le cartelle virtio-9p (agente ospite) e
 /// aspetta la fine del comando. `false` se l'agente non risponde.
 #[cfg(unix)]
-fn smonta_cartelle(qga: &Path) -> bool {
+pub fn smonta_cartelle(qga: &Path) -> bool {
     nell_ospite(qga, "for m in $(awk '$3==\"9p\"{print $2}' /proc/mounts); do umount \"$m\" || umount -l \"$m\"; done; sync")
 }
 

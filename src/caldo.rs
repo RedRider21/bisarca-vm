@@ -616,7 +616,7 @@ fn registrazione(run: &Path, prima: &Vm, dopo: &Vm, percorso: &Path) -> Result<(
 }
 
 #[cfg(test)]
-mod test {
+pub mod test {
     use super::*;
     use crate::vm::*;
 
@@ -693,7 +693,7 @@ mod test {
 
     /// Un comando nel terminale seriale del Linux di prova.
     #[cfg(unix)]
-    fn ospite(s: &Path, comando: &str) -> String {
+    pub fn ospite(s: &Path, comando: &str) -> String {
         use std::io::{Read, Write};
         let mut c = std::os::unix::net::UnixStream::connect(s).unwrap();
         c.set_read_timeout(Some(Duration::from_secs(15))).unwrap();

@@ -18,6 +18,7 @@ mod esecuzione;
 mod gruppi;
 mod host;
 mod iso9660;
+mod istantanee;
 mod non_presidiata;
 mod qemu;
 mod registrazione;

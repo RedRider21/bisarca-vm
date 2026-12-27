@@ -2364,7 +2364,7 @@ impl Gestore {
     fn clona(self: &Rc<Self>) {
         let Some((percorso, vm)) = self.selezionata_vm() else { return };
         let g = self.clone();
-        super::clona::apri(&self.finestra(), percorso, vm, Rc::new(move |uuid| g.ricarica_e_seleziona(&uuid)));
+        super::clona::apri(&self.finestra(), percorso, vm, None, Rc::new(move |uuid| g.ricarica_e_seleziona(&uuid)));
     }
 
     /// La scheda «Gestore file» segue la macchina scelta e il suo stato.

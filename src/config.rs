@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::reti::{ReteNat, ReteSoloHost};
-use crate::vm::{TipoDispositivo, Vm};
+use crate::vm::Vm;
 
 pub const FILE_GLOBALE: &str = "Bisarca.json";
 pub const ESTENSIONE_VM: &str = "bvm";
@@ -315,7 +315,15 @@ pub fn rinomina_vm(glob: &mut Globale, percorso: &Path, vm: &mut Vm, vecchio_nom
             if candidata.exists() {
                 return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("La cartella {} esiste già", candidata.display())));
             }
+            // chi si appoggia a dischi di questa cartella: si cercano prima, finché ci sono
+            let mut tutte = glob.carica_macchine();
+            tutte.push((percorso.to_path_buf(), vm.clone()));
+            let ricollega = crate::spostamento::differenziali_da_ricollegare(&tutte, dir);
             fs::rename(dir, &candidata)?;
+            for (disco, base, formato) in ricollega {
+                let nuovo = |p: &Path| crate::spostamento::trasla(p, dir, &candidata).unwrap_or(p.to_path_buf());
+                crate::spostamento::rebase(&nuovo(&disco), &nuovo(&base), &formato).map_err(|e| io::Error::other(format!("{}: {e}", disco.display())))?;
+            }
             nuova_dir = candidata;
         }
     }
@@ -334,13 +342,7 @@ pub fn rinomina_vm(glob: &mut Globale, percorso: &Path, vm: &mut Vm, vecchio_nom
     }
     if nuova_dir != dir {
         let sposta = |p: &Path| -> Option<PathBuf> { p.strip_prefix(dir).ok().map(|r| nuova_dir.join(r)) };
-        for c in &mut vm.archiviazione {
-            for d in &mut c.dispositivi {
-                if let Some(s) = d.supporto.as_ref().and_then(|s| sposta(Path::new(s))) {
-                    d.supporto = Some(s.to_string_lossy().into_owned());
-                }
-            }
-        }
+        crate::spostamento::aggiorna_vm(vm, dir, &nuova_dir);
         for s in &mut glob.supporti {
             if let Some(n) = sposta(&s.percorso) {
                 s.percorso = n;
@@ -360,14 +362,13 @@ pub fn rimuovi_dall_elenco(glob: &mut Globale, uuid: &str) {
     glob.macchine.retain(|m| m.uuid != uuid);
 }
 
-/// Dischi fissi collegati alla VM.
+/// Dischi fissi collegati alla VM, adesso o in un'istantanea. I differenziali
+/// vengono prima delle loro basi, che cancellate romperebbero la catena.
 fn dischi_di(vm: &Vm) -> Vec<PathBuf> {
-    vm.archiviazione
-        .iter()
-        .flat_map(|c| c.dispositivi.iter())
-        .filter(|d| d.tipo == TipoDispositivo::DiscoFisso)
-        .filter_map(|d| d.supporto.as_ref().map(PathBuf::from))
-        .collect()
+    let mut v: Vec<String> = vm.tutte().into_iter().flat_map(crate::cifratura::dischi).collect();
+    v.sort_by_key(|d| (std::cmp::Reverse(crate::supporti::strati(d).len()), d.clone()));
+    v.dedup();
+    v.into_iter().map(PathBuf::from).collect()
 }
 
 /// «Elimina tutti i file», come VirtualBox: toglie la VM dall'elenco e
@@ -412,6 +413,11 @@ pub fn elimina_vm(glob: &mut Globale, percorso: &Path, vm: &Vm) -> Vec<(PathBuf,
         for b in basi {
             cancella(&b);
             glob.supporti.retain(|s| s.percorso != b);
+        }
+    }
+    for i in vm.istantanee.iter().flat_map(|r| r.tutte()) {
+        for f in crate::istantanee::accessori(vm, percorso, &i.uuid) {
+            cancella(&f);
         }
     }
     let _ = fs::remove_dir(percorso.parent().unwrap_or(Path::new(".")).join(&vm.cartella_istantanee));

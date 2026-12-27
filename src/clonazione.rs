@@ -21,6 +21,16 @@ pub enum TipoClone {
     Collegato,
 }
 
+/// Riquadro «Istantanee» di VirtualBox: quante ne finiscono nel clone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Quali {
+    /// «Stato corrente della macchina»: nessuna.
+    Corrente,
+    /// «Ramo corrente dell'albero delle istantanee»: quella scelta e le sue discendenti.
+    Ramo,
+    Tutto,
+}
+
 /// «Criterio indirizzi MAC» di VirtualBox.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CriterioMac {
@@ -40,8 +50,9 @@ pub struct Opzioni {
     pub nome: String,
     pub cartella: PathBuf,
     pub tipo: TipoClone,
-    /// Istantanee: «Tutto» invece di «Stato corrente della macchina».
-    pub tutto: bool,
+    pub quali: Quali,
+    /// Istantanea da clonare (None = la macchina com'è adesso).
+    pub istantanea: Option<String>,
     pub mac: CriterioMac,
     pub mantieni_nomi_dischi: bool,
     pub mantieni_uuid_hardware: bool,
@@ -54,6 +65,8 @@ pub enum Operazione {
     Converti { da: PathBuf, a: PathBuf, formato: String },
     /// Copia del file così com'è (tiene le istantanee interne).
     CopiaFile { da: PathBuf, a: PathBuf },
+    /// Copia di un disco che resta sopra la copia della sua base.
+    CopiaStrato { da: PathBuf, a: PathBuf, base: PathBuf, formato_base: String },
     /// Nuovo disco differenziale QCOW2 sopra `base`.
     Differenziale { base: PathBuf, formato_base: String, a: PathBuf },
     /// Copia completa di un disco cifrato che dipende da altri.
@@ -103,7 +116,9 @@ fn estensione(p: &Path) -> String {
 
 /// Prepara il clone senza toccare niente su disco.
 pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: impl Fn(&Path) -> String) -> Result<Piano, String> {
-    if matches!(origine.stato, StatoVm::InEsecuzione | StatoVm::InPausa) {
+    // i dischi di un'istantanea sono fermi anche a macchina accesa
+    let fermi = op.istantanea.is_some() && op.quali != Quali::Tutto;
+    if matches!(origine.stato, StatoVm::InEsecuzione | StatoVm::InPausa) && !fermi {
         return Err("Spegni la macchina o salvane lo stato prima di clonarla.".into());
     }
     if let Some(e) = errore_nome(&op.nome, &op.cartella) {
@@ -112,26 +127,44 @@ pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: imp
     let nome = op.nome.trim().to_string();
     let percorso_vm = config::percorso_nuova_vm(&op.cartella, &nome);
     let dir = percorso_vm.parent().unwrap().to_path_buf();
+    let scelta = match &op.istantanea {
+        Some(u) => Some(origine.istantanee.as_ref().and_then(|r| r.trova(u)).filter(|i| !i.interrotta).ok_or("Impossibile trovare l'istantanea.")?),
+        None => None,
+    };
+    let com_era = scelta.and_then(|i| i.macchina.as_deref());
 
-    let mut vm = origine.clone();
+    // «Tutto» rifà la macchina com'è adesso, le altre scelte com'era nell'istantanea
+    let sorgente = match com_era.filter(|_| op.quali != Quali::Tutto) {
+        Some(m) => Vm { nome: origine.nome.clone(), gruppo: origine.gruppo.clone(), descrizione: origine.descrizione.clone(), cartella_istantanee: origine.cartella_istantanee.clone(), interfaccia: origine.interfaccia.clone(), ..m.clone() },
+        None => origine.clone(),
+    };
+    let mut vm = sorgente.clone();
     vm.uuid = gtk::glib::uuid_string_random().to_string();
     vm.nome = nome.clone();
     vm.uuid_hardware = if op.mantieni_uuid_hardware { origine.uuid_hw().to_string() } else { String::new() };
     vm.stato = StatoVm::Spenta;
     vm.non_presidiata = None;
-    if !op.tutto {
-        vm.istantanee = None;
-        vm.istantanea_corrente = None;
-    }
-    for s in &mut vm.rete {
-        let tieni = match op.mac {
-            CriterioMac::Tutti => true,
-            CriterioMac::SoloNat => s.connessione == Connessione::Nat,
-            CriterioMac::Nuovi => false,
-        };
-        if !tieni {
-            s.mac = genera_mac();
+    vm.cartella_istantanee = "Snapshots".into();
+    (vm.istantanee, vm.istantanea_corrente) = match (op.quali, scelta) {
+        (Quali::Corrente, _) => (None, None),
+        (Quali::Ramo, Some(i)) => (Some(i.clone()), Some(i.uuid.clone())),
+        _ => (origine.istantanee.clone(), origine.istantanea_corrente.clone()),
+    };
+    vm.dischi_modificati = op.quali == Quali::Tutto && origine.dischi_modificati;
+    vm.per_ogni(&mut |v| {
+        for s in &mut v.rete {
+            let tieni = match op.mac {
+                CriterioMac::Tutti => true,
+                CriterioMac::SoloNat => s.connessione == Connessione::Nat,
+                CriterioMac::Nuovi => false,
+            };
+            if !tieni {
+                s.mac = genera_mac();
+            }
         }
+    });
+    if vm.istantanee.is_some() {
+        return Ok(prepara_albero(origine, percorso_origine, op, vm, percorso_vm, formato));
     }
 
     let mut operazioni = Vec::new();
@@ -166,6 +199,13 @@ pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: imp
                     pesi.push(1);
                     // anche l'origine scrive da ora in poi su un suo differenziale
                     let dir_o = percorso_origine.parent().unwrap_or(Path::new("."));
+                    if op.istantanea.is_some() {
+                        // i dischi di un'istantanea sono già fermi: l'origine non cambia
+                        basi.push(da_p.clone());
+                        d.supporto = Some(mio.to_string_lossy().into_owned());
+                        fatti.push((da, mio.to_string_lossy().into_owned()));
+                        continue;
+                    }
                     let suo = dir_o.join(&origine.cartella_istantanee).join(format!("{{{}}}.qcow2", gtk::glib::uuid_string_random()));
                     operazioni.push(Operazione::Differenziale { base: da_p.clone(), formato_base: fmt, a: suo.clone() });
                     pesi.push(1);
@@ -196,7 +236,7 @@ pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: imp
                     if strati.len() > 1 && !cifrati.is_empty() {
                         da_aprire.extend(cifrati);
                         operazioni.push(Operazione::UnisciCifrato { da: da_p.clone(), a: a.clone() });
-                    } else if !cifrati.is_empty() || op.tutto && supporti::catena(&da_p).is_empty() {
+                    } else if !cifrati.is_empty() {
                         operazioni.push(Operazione::CopiaFile { da: da_p.clone(), a: a.clone() });
                     } else {
                         operazioni.push(Operazione::Converti { da: da_p.clone(), a: a.clone(), formato: formato(&da_p) });
@@ -211,20 +251,125 @@ pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: imp
             d.supporto = Some(a_s);
         }
     }
-    let mut accessori = Vec::new();
-    let nv = crate::esecuzione::file_nvram(percorso_origine);
-    if nv.is_file() {
-        accessori.push((nv, crate::esecuzione::file_nvram(&percorso_vm)));
-    }
-    let tpm = percorso_origine.parent().unwrap_or(Path::new(".")).join("tpm");
-    if tpm.is_dir() {
-        accessori.push((tpm, dir.join("tpm")));
-    }
-    let origine_aggiornata = (op.tipo == TipoClone::Collegato && !basi.is_empty()).then(|| (percorso_origine.to_path_buf(), nuova_origine));
+    let mut accessori = accessori_di(origine, percorso_origine, op.istantanea.as_deref(), &percorso_vm);
+    let origine_aggiornata = (op.tipo == TipoClone::Collegato && op.istantanea.is_none() && !basi.is_empty()).then(|| {
+        // come VirtualBox: i dischi in comune diventano un'istantanea dell'origine
+        let u = gtk::glib::uuid_string_random().to_string();
+        let stato = crate::esecuzione::file_stato(percorso_origine);
+        crate::istantanee::innesta(&mut nuova_origine, origine, &u, &format!("Base collegata per {} e {nome}", origine.nome), "", stato.is_file());
+        nuova_origine.dischi_modificati = false;
+        let posto = |t: &str| crate::istantanee::accessorio(origine, percorso_origine, &u, t);
+        accessori.extend(accessori_di(origine, percorso_origine, None, percorso_origine).into_iter().map(|(da, a)| {
+            let t = if a.extension().is_some_and(|e| e == "nvram") { "nvram" } else { "tpm" };
+            (da, posto(t))
+        }));
+        if stato.is_file() {
+            accessori.push((stato, posto("stato")));
+            let j = crate::caldo::file_dello_stato(percorso_origine);
+            if j.is_file() {
+                accessori.push((j, posto("stato.json")));
+            }
+        }
+        (percorso_origine.to_path_buf(), nuova_origine)
+    });
     Ok(Piano { percorso_vm, vm, operazioni, pesi, accessori, origine: origine_aggiornata, basi, da_aprire, chiavi: Default::default() })
 }
 
-fn copia_cartella(da: &Path, a: &Path) -> std::io::Result<()> {
+/// NVRAM e TPM della macchina com'è adesso o com'era in un'istantanea, e dove
+/// vanno per la macchina `a`.
+fn accessori_di(vm: &Vm, percorso: &Path, istantanea: Option<&str>, a: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let (nv, tpm) = match istantanea {
+        Some(u) => (crate::istantanee::accessorio(vm, percorso, u, "nvram"), crate::istantanee::accessorio(vm, percorso, u, "tpm")),
+        None => (crate::esecuzione::file_nvram(percorso), percorso.with_file_name("tpm")),
+    };
+    let mut v = Vec::new();
+    if nv.is_file() {
+        v.push((nv, crate::esecuzione::file_nvram(a)));
+    }
+    if tpm.is_dir() {
+        v.push((tpm, a.with_file_name("tpm")));
+    }
+    v
+}
+
+/// Clone con le istantanee: copia ogni strato dei dischi e rifà lo stesso
+/// albero nella cartella nuova. `vm` è già pronta, coi dischi dell'origine.
+fn prepara_albero(origine: &Vm, percorso_origine: &Path, op: &Opzioni, mut vm: Vm, percorso_vm: PathBuf, formato: impl Fn(&Path) -> String) -> Piano {
+    let dir = percorso_vm.parent().unwrap().to_path_buf();
+    let nome = vm.nome.clone();
+    let differenziale = || dir.join("Snapshots").join(format!("{{{}}}.qcow2", gtk::glib::uuid_string_random()));
+    let mut strati: Vec<String> = Vec::new();
+    for s in vm.tutte().into_iter().flat_map(crate::cifratura::dischi).flat_map(|d| supporti::strati(&d)) {
+        if !strati.contains(&s) {
+            strati.push(s);
+        }
+    }
+    strati.sort_by_key(|s| supporti::strati(s).len()); // le basi prima
+    let mut p = Piano { percorso_vm, vm: Vm::default(), operazioni: Vec::new(), pesi: Vec::new(), accessori: Vec::new(), origine: None, basi: Vec::new(), da_aprire: Vec::new(), chiavi: Default::default() };
+    let mut copie: Vec<(String, PathBuf)> = Vec::new();
+    for s in strati {
+        let da = PathBuf::from(&s);
+        let base = supporti::base(&da).and_then(|b| copie.iter().find(|(v, _)| Path::new(v) == b).cloned());
+        let a = if base.is_some() {
+            differenziale()
+        } else {
+            let n = copie.iter().filter(|(_, a)| !a.starts_with(dir.join("Snapshots"))).count();
+            let proposto = match (op.mantieni_nomi_dischi, n) {
+                (true, _) => da.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                (_, 0) => format!("{nome}.{}", estensione(&da)),
+                (_, n) => format!("{nome}-disk{n}.{}", estensione(&da)),
+            };
+            let libero = |f: &PathBuf| !copie.iter().any(|(_, a)| a == f);
+            let fusto = Path::new(&proposto).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            std::iter::once(dir.join(&proposto)).chain((1..).map(|k| dir.join(format!("{fusto}-{k}.{}", estensione(&da))))).find(libero).unwrap()
+        };
+        p.pesi.push(fs::metadata(&da).map(|m| m.len()).unwrap_or(1).max(1));
+        p.operazioni.push(match base {
+            Some((v, b)) => Operazione::CopiaStrato { da, a: a.clone(), base: b, formato_base: formato(Path::new(&v)) },
+            None => Operazione::CopiaFile { da, a: a.clone() },
+        });
+        copie.push((s, a));
+    }
+    vm.per_ogni(&mut |v| {
+        for d in v.archiviazione.iter_mut().flat_map(|c| &mut c.dispositivi).filter(|d| d.tipo == TipoDispositivo::DiscoFisso) {
+            if let Some((_, a)) = copie.iter().find(|(o, _)| d.supporto.as_ref() == Some(o)) {
+                d.supporto = Some(a.to_string_lossy().into_owned());
+            }
+        }
+    });
+    if op.quali == Quali::Ramo {
+        // la macchina riparte dall'istantanea: scrive su dischi suoi
+        for d in vm.archiviazione.iter_mut().flat_map(|c| &mut c.dispositivi).filter(|d| d.tipo == TipoDispositivo::DiscoFisso) {
+            let Some((v, a)) = copie.iter().find(|(_, a)| d.supporto.as_deref() == Some(&a.to_string_lossy())) else { continue };
+            if let Some((c, _)) = crate::cifratura::modello(v) {
+                p.da_aprire.push(c);
+            }
+            let mio = differenziale();
+            p.operazioni.push(Operazione::Differenziale { base: a.clone(), formato_base: formato(Path::new(v)), a: mio.clone() });
+            p.pesi.push(1);
+            d.supporto = Some(mio.to_string_lossy().into_owned());
+        }
+    }
+    // le istantanee del clone sono altre istantanee
+    let vecchie: Vec<String> = vm.istantanee.iter().flat_map(|r| r.tutte()).map(|i| i.uuid.clone()).collect();
+    for u in vecchie {
+        let n = gtk::glib::uuid_string_random().to_string();
+        let (da, a) = (crate::istantanee::accessori(origine, percorso_origine, &u), crate::istantanee::accessori(&vm, &p.percorso_vm, &n));
+        p.accessori.extend(da.into_iter().zip(a).filter(|(da, _)| da.exists()));
+        if vm.istantanea_corrente.as_ref() == Some(&u) {
+            vm.istantanea_corrente = Some(n.clone());
+        }
+        if let Some(i) = vm.istantanee.as_mut().and_then(|r| r.trova_mut(&u)) {
+            i.uuid = n;
+        }
+    }
+    p.accessori.extend(accessori_di(origine, percorso_origine, op.istantanea.as_deref().filter(|_| op.quali == Quali::Ramo), &p.percorso_vm));
+    p.da_aprire.dedup();
+    p.vm = vm;
+    p
+}
+
+pub fn copia_cartella(da: &Path, a: &Path) -> std::io::Result<()> {
     fs::create_dir_all(a)?;
     for e in fs::read_dir(da)? {
         let e = e?;
@@ -298,6 +443,9 @@ pub fn esegui(piano: &Piano, avanzamento: &(dyn Fn(f64) + Sync)) -> Result<(), S
         for f in creati {
             let _ = fs::remove_file(f);
         }
+        for (_, a) in &piano.accessori {
+            let _ = if a.is_dir() { fs::remove_dir_all(a) } else { fs::remove_file(a) };
+        }
         let _ = fs::remove_dir_all(dir.join("Snapshots"));
         let _ = fs::remove_dir(dir);
         e
@@ -307,6 +455,14 @@ pub fn esegui(piano: &Piano, avanzamento: &(dyn Fn(f64) + Sync)) -> Result<(), S
         let r = match op {
             Operazione::Converti { da, a, formato } => converti(da, a, formato, &parziale).map(|_| a.clone()),
             Operazione::CopiaFile { da, a } => fs::copy(da, a).map(|_| a.clone()).map_err(|e| format!("{}: {e}", da.display())),
+            Operazione::CopiaStrato { da, a, base, formato_base } => (|| {
+                fs::create_dir_all(a.parent().unwrap_or(dir)).map_err(|e| e.to_string())?;
+                fs::copy(da, a).map_err(|e| format!("{}: {e}", da.display()))?;
+                crate::spostamento::rebase(a, base, formato_base).map(|_| a.clone())
+            })()
+            .inspect_err(|_: &String| {
+                let _ = fs::remove_file(a);
+            }),
             Operazione::UnisciCifrato { da, a } => {
                 let da = da.to_string_lossy();
                 let (d, bit) = crate::cifratura::modello(&da).unwrap_or_default();
@@ -318,7 +474,15 @@ pub fn esegui(piano: &Piano, avanzamento: &(dyn Fn(f64) + Sync)) -> Result<(), S
                     let _ = fs::create_dir_all(d);
                 }
                 let base_s = base.to_string_lossy();
-                let cifra = crate::cifratura::modello(&base_s).map(|(d, bit)| (piano.chiavi.get(&d).cloned().unwrap_or_default(), bit));
+                let cifra = crate::cifratura::modello(&base_s).map(|(d, bit)| {
+                    // la password può essere stata chiesta per il disco di cui questo è una copia
+                    let prima = piano.operazioni.iter().find_map(|o| match o {
+                        Operazione::CopiaFile { da, a } | Operazione::CopiaStrato { da, a, .. } if a == Path::new(&d) => Some(da.to_string_lossy().into_owned()),
+                        _ => None,
+                    });
+                    let pw = piano.chiavi.get(&d).or_else(|| piano.chiavi.get(&prima?));
+                    (pw.cloned().unwrap_or_default(), bit)
+                });
                 if let Some((pw, bit)) = cifra {
                     creati.push(a.clone());
                     crate::cifratura::crea_differenziale(&base_s, formato_base, a, &pw, bit).map_err(|e| annulla(&creati, e))?;
@@ -348,6 +512,9 @@ pub fn esegui(piano: &Piano, avanzamento: &(dyn Fn(f64) + Sync)) -> Result<(), S
         avanzamento(fatto as f64 / totale as f64);
     }
     for (da, a) in &piano.accessori {
+        if let Some(d) = a.parent() {
+            let _ = fs::create_dir_all(d);
+        }
         let r = if da.is_dir() { copia_cartella(da, a) } else { fs::copy(da, a).map(|_| ()) };
         if let Err(e) = r {
             return Err(annulla(&creati, format!("{}: {e}", da.display())));
@@ -379,7 +546,7 @@ pub fn registra(glob: &mut Globale, piano: &Piano) {
     for op in &piano.operazioni {
         match op {
             Operazione::Converti { a, .. } | Operazione::CopiaFile { a, .. } | Operazione::UnisciCifrato { a, .. } => nuovi.push((a.clone(), None)),
-            Operazione::Differenziale { base, a, .. } => nuovi.push((a.clone(), Some(base.clone()))),
+            Operazione::Differenziale { base, a, .. } | Operazione::CopiaStrato { base, a, .. } => nuovi.push((a.clone(), Some(base.clone()))),
         }
     }
     for b in &piano.basi {
@@ -443,7 +610,8 @@ mod test {
             nome: "Clone di Prova".into(),
             cartella: cartella.to_path_buf(),
             tipo: TipoClone::Completo,
-            tutto: false,
+            quali: Quali::Corrente,
+            istantanea: None,
             mac: CriterioMac::SoloNat,
             mantieni_nomi_dischi: false,
             mantieni_uuid_hardware: false,

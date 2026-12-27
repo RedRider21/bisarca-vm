@@ -39,9 +39,9 @@ pub fn dischi(vm: &Vm) -> Vec<String> {
 }
 
 /// Dischi della macchina e le loro basi (cloni collegati), senza ripetizioni.
-fn strati(vm: &Vm) -> Vec<String> {
+fn strati<'a>(vm: impl IntoIterator<Item = &'a Vm>) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
-    for s in dischi(vm).iter().flat_map(|d| supporti::strati(d)) {
+    for s in vm.into_iter().flat_map(dischi).flat_map(|d| supporti::strati(&d)) {
         if !v.contains(&s) {
             v.push(s);
         }
@@ -51,7 +51,7 @@ fn strati(vm: &Vm) -> Vec<String> {
 
 /// File cifrati della macchina, basi dei cloni collegati comprese.
 pub fn cifrati(vm: &Vm) -> Vec<String> {
-    strati(vm).into_iter().filter(|d| cifrato(Path::new(d))).collect()
+    strati([vm]).into_iter().filter(|d| cifrato(Path::new(d))).collect()
 }
 
 /// Nei test la derivazione della chiave dura 50 ms invece dei 2 secondi
@@ -154,6 +154,22 @@ pub fn unisci(da: &str, a: &Path, chiavi: &Chiavi, password: &str, bit: u32, ava
     crate::clonazione::con_avanzamento(c, avanzamento, None).inspect_err(|_| {
         let _ = std::fs::remove_file(a);
     })
+}
+
+/// Fonde un differenziale nel disco che gli sta subito sotto (`qemu-img commit`),
+/// cifrati o no. Il differenziale resta com'è: finché c'è, la catena vale ancora.
+pub fn fondi(figlio: &str, disco: &str, chiavi: &Chiavi, avanzamento: &dyn Fn(f64)) -> Result<(), String> {
+    let mut c = Command::new(supporti::qemu_img());
+    c.args(["commit", "-p", "-d"]);
+    if !supporti::strati(figlio).iter().any(|s| cifrato(Path::new(s))) {
+        c.args(["-f", "qcow2", "-b", disco, figlio]);
+        return crate::clonazione::con_avanzamento(c, avanzamento, None);
+    }
+    // con le password non si può nominare la base: è comunque quella subito sotto
+    let s = Segreti::nuovi()?;
+    let o = con_basi(figlio, "qcow2", &mut con_segreti(&mut c, &s, chiavi))?;
+    c.args(["--image-opts", &o]);
+    crate::clonazione::con_avanzamento(c, avanzamento, None)
 }
 
 /// La password apre il disco? `qemu-img map` apre davvero il disco (`info` non
@@ -259,7 +275,7 @@ fn estendi(famiglia: &mut Vec<String>, vm: &Vm, glob: &Globale) -> Vec<Vm> {
         .filter(|m| m.uuid != vm.uuid)
         .filter_map(|m| config::carica_vm(&m.percorso).ok())
         .map(|v| {
-            let s = dischi(&v).iter().map(|d| supporti::strati(d)).collect();
+            let s = v.tutte().into_iter().flat_map(dischi).map(|d| supporti::strati(&d)).collect();
             (v, s)
         })
         .collect();
@@ -289,7 +305,8 @@ fn estendi(famiglia: &mut Vec<String>, vm: &Vm, glob: &Globale) -> Vec<Vm> {
 
 /// Decide che cosa fare di ogni disco, senza toccare niente.
 pub fn prepara(vm: &Vm, r: &Richiesta, glob: &Globale) -> Result<Piano, String> {
-    let mut tutti = strati(vm);
+    // anche quelli delle istantanee: una sola password per tutta la macchina
+    let mut tutti = strati(vm.tutte());
     let mie = passi(&tutti, r)?;
     let mut p = Piano { password: r.password.clone(), ..Default::default() };
     if mie.is_empty() {
@@ -375,7 +392,7 @@ fn passi(tutti: &[String], r: &Richiesta) -> Result<Vec<Passo>, String> {
 }
 
 #[cfg(unix)]
-fn spazio_libero(p: &Path) -> Option<u64> {
+pub fn spazio_libero(p: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -383,7 +400,7 @@ fn spazio_libero(p: &Path) -> Option<u64> {
 }
 
 #[cfg(not(unix))]
-fn spazio_libero(_p: &Path) -> Option<u64> {
+pub fn spazio_libero(_p: &Path) -> Option<u64> {
     None
 }
 
@@ -560,7 +577,7 @@ fn applica_a(percorso_vm: &Path, esito: &Esito, g: &mut Globale) -> Result<Vec<S
             Err(_) => continue,
         };
         cartelle.extend(p.parent().and_then(|d| d.canonicalize().ok()));
-        if dischi(&vm).iter().any(|d| esito.cambiati.iter().any(|(v, _)| v == d)) {
+        if vm.tutte().into_iter().flat_map(dischi).any(|d| esito.cambiati.iter().any(|(v, _)| *v == d)) {
             aggiorna_vm(&mut vm, esito);
             config::salva_vm(&vm, p).map_err(|e| e.to_string())?;
         }
@@ -578,11 +595,13 @@ fn applica_a(percorso_vm: &Path, esito: &Esito, g: &mut Globale) -> Result<Vec<S
 }
 
 pub fn aggiorna_vm(vm: &mut Vm, esito: &Esito) {
-    for d in vm.archiviazione.iter_mut().flat_map(|c| &mut c.dispositivi) {
-        if let Some((_, n)) = esito.cambiati.iter().find(|(v, _)| d.supporto.as_ref() == Some(v)) {
-            d.supporto = Some(n.clone());
+    vm.per_ogni(&mut |vm| {
+        for d in vm.archiviazione.iter_mut().flat_map(|c| &mut c.dispositivi) {
+            if let Some((_, n)) = esito.cambiati.iter().find(|(v, _)| d.supporto.as_ref() == Some(v)) {
+                d.supporto = Some(n.clone());
+            }
         }
-    }
+    });
 }
 
 pub fn aggiorna_registro(g: &mut Globale, esito: &Esito) {
@@ -708,7 +727,7 @@ mod test {
         s.termina();
         s.chiudi();
 
-        let op = |tipo| clonazione::Opzioni { nome: "Copia".into(), cartella: dir.clone(), tipo, tutto: false, mac: clonazione::CriterioMac::Nuovi, mantieni_nomi_dischi: false, mantieni_uuid_hardware: false };
+        let op = |tipo| clonazione::Opzioni { nome: "Copia".into(), cartella: dir.clone(), tipo, quali: clonazione::Quali::Corrente, istantanea: None, mac: clonazione::CriterioMac::Nuovi, mantieni_nomi_dischi: false, mantieni_uuid_hardware: false };
         let f = |p: &Path| supporti::formato_qemu(p);
         let piano = clonazione::prepara(&vm, &bvm, &op(clonazione::TipoClone::Completo), f).unwrap();
         clonazione::esegui(&piano, &|_| ()).unwrap();
@@ -743,7 +762,7 @@ mod test {
         config::salva_vm(&vm, &bvm).unwrap();
         let mut g = Globale { cartella_macchine: dir.clone(), ..Default::default() };
         g.registra(&vm, &bvm);
-        let op = |nome: &str, tipo| clonazione::Opzioni { nome: nome.into(), cartella: dir.clone(), tipo, tutto: false, mac: clonazione::CriterioMac::Nuovi, mantieni_nomi_dischi: false, mantieni_uuid_hardware: false };
+        let op = |nome: &str, tipo| clonazione::Opzioni { nome: nome.into(), cartella: dir.clone(), tipo, quali: clonazione::Quali::Corrente, istantanea: None, mac: clonazione::CriterioMac::Nuovi, mantieni_nomi_dischi: false, mantieni_uuid_hardware: false };
         let collegato = clonazione::TipoClone::Collegato;
         let p = clonazione::prepara(&vm, &bvm, &op("Due", collegato), supporti::formato_qemu).unwrap();
         assert!(p.da_aprire.is_empty());

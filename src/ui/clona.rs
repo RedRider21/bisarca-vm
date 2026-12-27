@@ -16,7 +16,7 @@ use gtk::{gio, glib};
 use super::icone;
 use super::impostazioni::campi::{casella, tendina, tendina_percorso};
 use super::util::tr;
-use crate::clonazione::{self, CriterioMac, Opzioni, TipoClone, CRITERI_MAC};
+use crate::clonazione::{self, CriterioMac, Opzioni, Quali, TipoClone, CRITERI_MAC};
 use crate::config::Globale;
 use crate::vm::Vm;
 
@@ -41,9 +41,10 @@ fn etichetta(testo: &str, campo: &impl IsA<gtk::Widget>) -> gtk::Label {
     l
 }
 
-/// Apre la procedura per la macchina `vm` salvata in `percorso`. `clonata`
+/// Apre la procedura per la macchina `vm` salvata in `percorso`, com'è adesso
+/// o com'era in un'istantanea. `clonata`
 /// riceve l'UUID del clone quando è pronto.
-pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, clonata: Rc<dyn Fn(String)>) {
+pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, istantanea: Option<String>, clonata: Rc<dyn Fn(String)>) {
     let glob = Globale::carica();
     let finestra = gtk::Window::builder()
         .title(tr("Clona macchina virtuale"))
@@ -101,6 +102,14 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, clonata: Rc<dyn Fn(S
     let tutto = casella("T_utto", false);
     tutto.set_group(Some(&corrente));
     ist.append(&corrente);
+    let ramo = casella("Ramo corrente dell'albero delle _istantanee", false);
+    ramo.set_group(Some(&corrente));
+    // come VirtualBox: solo da un'istantanea da cui ne dipendono altre
+    ramo.set_visible(istantanea.as_ref().and_then(|u| vm.istantanee.as_ref()?.trova(u)).is_some_and(|i| !i.figli.is_empty()));
+    corrente.set_tooltip_text(Some(&tr("La nuova macchina rifletterà lo stato corrente della macchina originale e non avrà istantanee.")));
+    ramo.set_tooltip_text(Some(&tr("La nuova macchina ripartirà dall'istantanea scelta e avrà lei e tutte quelle che ne dipendono.")));
+    tutto.set_tooltip_text(Some(&tr("La nuova macchina rifletterà lo stato corrente della macchina di origine e avrà tutte le istantanee della macchina di origine.")));
+    ist.append(&ramo);
     ist.append(&tutto);
     let riga2 = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     riga2.set_homogeneous(true);
@@ -129,7 +138,11 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, clonata: Rc<dyn Fn(S
     {
         // i dischi di un clone collegato sono differenziali: il nome non si sceglie
         let nd = nomi_dischi.clone();
-        collegato.connect_toggled(move |c| nd.set_sensitive(!c.is_active()));
+        let gi = gruppo_ist.clone();
+        collegato.connect_toggled(move |c| {
+            nd.set_sensitive(!c.is_active());
+            gi.set_sensitive(!c.is_active());
+        });
     }
 
     let colonna = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -228,7 +241,8 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, clonata: Rc<dyn Fn(S
                 nome: nome.text().trim().to_string(),
                 cartella: cartella.borrow().clone(),
                 tipo: if collegato.is_active() { TipoClone::Collegato } else { TipoClone::Completo },
-                tutto: tutto.is_active() && gruppo_ist.is_visible(),
+                quali: if tutto.is_active() && gruppo_ist.is_sensitive() { Quali::Tutto } else if ramo.is_active() && gruppo_ist.is_sensitive() { Quali::Ramo } else { Quali::Corrente },
+                istantanea: istantanea.clone(),
                 mac: match mac.selected() {
                     0 => CriterioMac::Tutti,
                     2 => CriterioMac::Nuovi,
