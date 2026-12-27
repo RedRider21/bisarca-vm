@@ -3151,22 +3151,7 @@ impl Gestore {
                 Err(e) => g.messaggio(gtk::MessageType::Error, &e),
                 Ok(vm) => {
                     // i suoi dischi e immagini entrano nel gestore dei supporti
-                    for c in &vm.archiviazione {
-                        for f in c.dispositivi.iter().filter_map(|d| d.supporto.as_ref()) {
-                            let p = Path::new(f);
-                            if p.exists() && glob.supporto(f).is_none() {
-                                let info = crate::supporti::info(p);
-                                glob.supporti.push(config::Supporto {
-                                    uuid: glib::uuid_string_random().to_string(),
-                                    percorso: p.to_path_buf(),
-                                    formato: info.formato,
-                                    tipo: "Normale".into(),
-                                    dimensione_virtuale: info.dimensione_virtuale,
-                                    genitore: None,
-                                });
-                            }
-                        }
-                    }
+                    crate::media::completa(&mut glob, &[(percorso.clone(), vm.clone())]);
                     match glob.salva() {
                         Ok(()) => {
                             if let Some(gr) = &gruppo {

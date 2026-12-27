@@ -20,6 +20,7 @@ use crate::caldo;
 use crate::cifratura::{self, Chiavi};
 use crate::config::{self, Globale, Supporto};
 use crate::esecuzione::{file_nvram, file_stato};
+use crate::media;
 use crate::supporti;
 use crate::vm::{Istantanea, StatoVm, TipoDispositivo, Vm};
 
@@ -108,6 +109,8 @@ struct Nuovo {
 fn nuovi_dischi(vm: &Vm, percorso: &Path) -> Vec<Nuovo> {
     cifratura::dischi(vm)
         .into_iter()
+        // i dischi Writethrough e Condivisibili non seguono le istantanee
+        .filter(|d| !media::separato(&media::tipo(d)))
         .map(|v| Nuovo {
             formato: supporti::formato_qemu(Path::new(&v)),
             vecchio: v,
@@ -228,6 +231,12 @@ pub fn crea(percorso: &Path, nome: &str, descrizione: &str, chiavi: &Chiavi, av:
     let vm = config::carica_vm(percorso).map_err(|e| e.to_string())?;
     if nome.trim().is_empty() {
         return Err("Il nome dell'istantanea è vuoto".into());
+    }
+    // la memoria salvata e un disco che va avanti da solo non andrebbero più d'accordo
+    if accesa(&vm) || file_stato(percorso).exists() {
+        if let Some(d) = cifratura::dischi(&vm).into_iter().find(|d| media::separato(&media::tipo(d))) {
+            return Err(format!("Il disco «{d}» è di tipo {} e resta fuori dalle istantanee: per crearne una spegni la macchina.", media::tipo(&d)));
+        }
     }
     let uuid = gtk::glib::uuid_string_random().to_string();
     let dischi = nuovi_dischi(&vm, percorso);
@@ -544,25 +553,43 @@ pub fn cambia_testi(percorso: &Path, uuid: &str, nome: &str, descrizione: &str) 
     config::salva_vm(&vm, percorso).map_err(|e| e.to_string())
 }
 
-/// Un disco collegato a mano può essere fermo in un'istantanea: scriverci la
-/// rovinerebbe. Come VirtualBox, la macchina ci lavora su un differenziale.
-/// Va chiamata prima di accendere.
+/// Dischi su cui la macchina non deve scrivere direttamente: quelli fermi in
+/// un'istantanea, se collegati a mano, e quelli Invariabili o a Collegamento
+/// multiplo. Come VirtualBox, ci lavora su un differenziale; quello di un
+/// disco Invariabile riparte vuoto a ogni accensione. Va chiamata prima di
+/// accendere.
 pub fn proteggi_dischi(percorso: &Path, chiavi: &Chiavi) -> Result<bool, String> {
     let mut vm = config::carica_vm(percorso).map_err(|e| e.to_string())?;
-    if vm.istantanee.is_none() || file_stato(percorso).exists() {
+    if file_stato(percorso).exists() {
         return Ok(false);
     }
     let fermi: Vec<String> = vm.tutte()[1..].iter().flat_map(|v| strati_di(v)).collect();
-    let dischi: Vec<Nuovo> = nuovi_dischi(&vm, percorso).into_iter().filter(|d| fermi.contains(&d.vecchio)).collect();
-    for d in &dischi {
-        crea_differenziale(&d.vecchio, &d.formato, &d.nuovo, chiavi).map_err(|e| format!("{}: {e}", d.vecchio))?;
+    let mut dischi = Vec::new();
+    let mut azzerati = Vec::new();
+    for d in nuovi_dischi(&vm, percorso) {
+        if fermi.contains(&d.vecchio) || matches!(media::tipo(&d.vecchio).as_str(), media::INVARIABILE | media::MULTIPLO) {
+            dischi.push((d.vecchio.clone(), d));
+            continue;
+        }
+        // il suo differenziale si rifà vuoto sulla stessa base (il disco, o l'ultima istantanea)
+        let strati = supporti::strati(&d.vecchio);
+        if strati.len() > 1 && strati[1..].iter().any(|s| media::tipo(s) == media::INVARIABILE) {
+            azzerati.push(d.vecchio.clone());
+            dischi.push((strati[1].clone(), d));
+        }
     }
+    for (base, d) in &dischi {
+        let formato = supporti::formato_qemu(Path::new(base));
+        crea_differenziale(base, &formato, &d.nuovo, chiavi).map_err(|e| format!("{base}: {e}")).inspect_err(|_| dischi.iter().for_each(|(_, d)| togli(&d.nuovo)))?;
+    }
+    let dischi: Vec<Nuovo> = dischi.into_iter().map(|(_, d)| d).collect();
     if dischi.is_empty() {
         return Ok(false);
     }
     sostituisci(&mut vm, &coppie(&dischi));
     config::salva_vm(&vm, percorso).map_err(|e| e.to_string())?;
-    allinea_supporti(&vm, &[]);
+    azzerati.iter().for_each(|d| togli(Path::new(d)));
+    allinea_supporti(&vm, &azzerati);
     Ok(true)
 }
 
@@ -587,14 +614,7 @@ pub fn allinea(g: &mut Globale, vm: &Vm, tolti: &[String]) {
             let p = Path::new(&d);
             let i = g.supporti.iter().position(|s| s.percorso == p).unwrap_or_else(|| {
                 let virtuale = genitore.as_ref().map(|(_, v)| *v).unwrap_or_else(|| supporti::info(p).dimensione_virtuale);
-                g.supporti.push(Supporto {
-                    uuid: gtk::glib::uuid_string_random().to_string(),
-                    percorso: p.into(),
-                    formato: supporti::formato_da_estensione(p),
-                    tipo: "Normale".into(),
-                    dimensione_virtuale: virtuale,
-                    genitore: None,
-                });
+                g.supporti.push(Supporto { genere: Some(TipoDispositivo::DiscoFisso), ..Supporto::nuovo(p, &supporti::formato_da_estensione(p), virtuale) });
                 g.supporti.len() - 1
             });
             g.supporti[i].genitore = genitore.map(|(u, _)| u);
@@ -937,6 +957,53 @@ mod test {
     }
 
     fn nudo(_: f64) {}
+
+    /// I tipi di disco di VirtualBox: Invariabile riparte da capo, Collegamento
+    /// multiplo lascia ferma la base, Writethrough ignora le istantanee.
+    #[test]
+    fn tipi_di_disco() {
+        let d = cartella_prova("tipi");
+        let v: Vec<PathBuf> = ["inv", "multi", "wt"].iter().map(|n| d.join(format!("{n}.qcow2"))).collect();
+        for x in &v {
+            supporti::crea_disco(x, "qcow2", 4 * MB as u64, false, false).unwrap();
+        }
+        media::TIPI_DI_PROVA.with(|m| {
+            for (x, t) in v.iter().zip([media::INVARIABILE, media::MULTIPLO, media::WRITETHROUGH]) {
+                m.borrow_mut().insert(x.to_string_lossy().into_owned(), t.into());
+            }
+        });
+        let k = Chiavi::new();
+        let (_, p) = macchina(&d, &[&v[0], &v[1], &v[2]]);
+        let vm = || config::carica_vm(&p).unwrap();
+        let accendi_e_scrivi = |mega: usize, valore: u8| {
+            proteggi_dischi(&p, &k).unwrap();
+            for x in cifratura::dischi(&vm()) {
+                scrivi(&x, mega, valore, "qcow2");
+            }
+        };
+        accendi_e_scrivi(0, 1);
+        assert_eq!(segni(&vm()), [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]]);
+        assert!(v[..2].iter().all(|x| leggi(&x.to_string_lossy()).iter().all(|b| *b == 0)), "le basi non si toccano");
+        accendi_e_scrivi(1, 2);
+        assert_eq!(segni(&vm()), [[0, 2, 0, 0], [1, 2, 0, 0], [1, 2, 0, 0]]);
+        assert_eq!(fs::read_dir(d.join("Snapshots")).unwrap().count(), 2, "il differenziale vecchio se ne va");
+        // con un'istantanea l'Invariabile riparte da lei
+        let u = crea(&p, "Uno", "", &k, &nudo).unwrap();
+        assert_eq!(cifratura::dischi(&vm())[2], v[2].to_string_lossy());
+        accendi_e_scrivi(2, 3);
+        accendi_e_scrivi(3, 4);
+        assert_eq!(segni(&vm()), [[0, 2, 0, 4], [1, 2, 3, 4], [1, 2, 3, 4]]);
+        ripristina(&p, &u, &k).unwrap();
+        assert_eq!(segni(&vm()), [[0, 2, 0, 0], [1, 2, 0, 0], [1, 2, 3, 4]]);
+        elimina(&p, &u, &k, &nudo).unwrap();
+        assert_eq!(segni(&vm()), [[0, 2, 0, 0], [1, 2, 0, 0], [1, 2, 3, 4]]);
+        // a macchina accesa o salvata non si può
+        let mut accesa = vm();
+        accesa.stato = StatoVm::InEsecuzione;
+        config::salva_vm(&accesa, &p).unwrap();
+        assert!(crea(&p, "Due", "", &k, &nudo).unwrap_err().contains("Writethrough"));
+        fs::remove_dir_all(&d).unwrap();
+    }
 
     /// Crea, ripristina, dirama ed elimina con dischi veri di formati diversi,
     /// controllando ogni volta che cosa contengono.

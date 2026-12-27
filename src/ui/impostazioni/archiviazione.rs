@@ -12,7 +12,7 @@ use gtk::{gio, glib};
 
 use super::campi::*;
 use crate::caldo::Accesso;
-use crate::config::{Globale, Supporto};
+use crate::config::Globale;
 use crate::supporti;
 use crate::ui::icone;
 use crate::ui::util::{dimensione, svuota, tr};
@@ -181,15 +181,7 @@ pub fn registra_supporto(glob: &Rc<RefCell<Globale>>, p: &Path) {
     if g.supporti.iter().any(|s| s.percorso == p) {
         return;
     }
-    let info = supporti::info(p);
-    g.supporti.push(Supporto {
-        uuid: glib::uuid_string_random().to_string(),
-        percorso: p.to_path_buf(),
-        formato: info.formato,
-        tipo: "Normale".into(),
-        dimensione_virtuale: info.dimensione_virtuale,
-        genitore: None,
-    });
+    crate::media::aggiungi(&mut g, p, None);
 }
 
 struct Stato {

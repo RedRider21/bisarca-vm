@@ -38,6 +38,10 @@ COMPOSTE = {
     "schermo-cattura": ("sez-schermo", "copia"), "schermo-virtuale": ("sez-schermo", "ingranaggio"),
     "istantanea-crea": ("istantanea", "piu"),
 }
+for n, b in (("ottico", "cd"), ("floppy", "floppy")):
+    for k in ("aggiungi", "copia", "sposta", "rimuovi", "rilascia", "cerca", "proprieta", "aggiorna"):
+        COMPOSTE[f"{n}-{k}"] = (b, COMPOSTE[f"supporto-{k}"][1])
+COMPOSTE["ottico-modifica"] = ("cd", "matita")
 GRUPPI = '<rect x="{0}" y="{1}" width="15" height="15" rx="2" fill="{2}" stroke="{3}" stroke-width="1.5"/>'
 def gruppi():
     return (GRUPPI.format(11, 3, "#5b9bf0", "#1a4f9c") + GRUPPI.format(7, 8, "#f5a623", "#a86400") + GRUPPI.format(3, 13, "#73d216", "#3f7d00"))
@@ -64,6 +68,11 @@ NUOVE = {
     "stato-inaccessibile": '<circle cx="16" cy="16" r="13" fill="#e5533d" stroke="#8c1c10" stroke-width="1.500"/><rect x="7" y="13" width="18" height="6" rx="1" fill="#fff"/>',
 }
 NUOVE["supporto-crea"] = base("tool-supporti") + '<path d="M24 14l2.300 5.600 6-.9-3.700 4.800 3.700 4.800-6-.9L24 33l-2.300-5.600-6 .9 3.700-4.800-3.700-4.800 6 .9z" fill="#3584e4" stroke="#fff"/>'
+STELLA = NUOVE["supporto-crea"][len(base("tool-supporti")):]
+GOMMA = '<path d="M15 25l9-9 7 6-9 9h-4z" fill="#f29bb0" stroke="#fff"/><path d="M15 25l4-4 7 6-4 4h-4z" fill="#e8e8e8" stroke="#8c1c40"/>'
+for n, b in (("ottico", "cd"), ("floppy", "floppy")):
+    NUOVE[n + "-crea"] = base(b) + STELLA
+    NUOVE[n + "-cancella"] = base(b) + GOMMA
 for n, (b, s) in COMPOSTE.items():
     if s:
         NUOVE[n] = base(b) + SIMBOLI[s]

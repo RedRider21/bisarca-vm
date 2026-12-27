@@ -421,6 +421,10 @@ fn aggiungi_unita(sock: &Path, ci: usize, c: &crate::vm::Controller, d: &Collega
             if crate::supporti::strati(f).iter().any(|s| crate::cifratura::cifrato(Path::new(s))) {
                 return Err("un disco cifrato si collega solo a macchina spenta: sarà collegato dal prossimo avvio, che ne chiederà la password.".into());
             }
+            let tipo = crate::media::tipo(f);
+            if matches!(tipo.as_str(), crate::media::INVARIABILE | crate::media::MULTIPLO) {
+                return Err(format!("un disco di tipo {tipo} si collega solo a macchina spenta: sarà collegato dal prossimo avvio."));
+            }
             let aio = if crate::motore::io_uring() { ",aio=io_uring" } else { "" };
             let cache = if c.cache_host { "writeback" } else { "none" };
             spec.push_str(&format!(",file={},format={},cache={cache}{aio}", qemu::esc(f), qemu::formato(f)));
@@ -432,10 +436,11 @@ fn aggiungi_unita(sock: &Path, ci: usize, c: &crate::vm::Controller, d: &Collega
         spec.push_str(",media=cdrom,readonly=on");
     }
     let ssd = if d.ssd { ",rotation_rate=1" } else { "" };
+    let insieme = qemu::condiviso(d);
     let dev = match c.bus {
         TipoBus::VirtioScsi if ottico => format!("scsi-cd,drive={nome},bus=ctl{ci}.0,scsi-id={}", d.porta),
-        TipoBus::VirtioScsi => format!("scsi-hd{ssd},drive={nome},bus=ctl{ci}.0,scsi-id={}", d.porta),
-        TipoBus::Usb if !ottico => format!("usb-storage,drive={nome},bus=usb.0"),
+        TipoBus::VirtioScsi => format!("scsi-hd{ssd}{insieme},drive={nome},bus=ctl{ci}.0,scsi-id={}", d.porta),
+        TipoBus::Usb if !ottico => format!("usb-storage{insieme},drive={nome},bus=usb.0"),
         TipoBus::Usb => return Err("i lettori ottici USB non sono ancora disponibili.".into()),
         _ => return Err("QEMU collega a macchina accesa solo dischi USB e virtio-scsi: sarà collegato dal prossimo avvio.".into()),
     };

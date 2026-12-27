@@ -156,6 +156,16 @@ pub fn unisci(da: &str, a: &Path, chiavi: &Chiavi, password: &str, bit: u32, ava
     })
 }
 
+/// Ingrandisce un disco cifrato, o un differenziale con una base cifrata.
+pub fn ridimensiona(disco: &str, byte: u64, chiavi: &Chiavi) -> Result<(), String> {
+    let s = Segreti::nuovi()?;
+    let mut c = Command::new(supporti::qemu_img());
+    c.args(["resize", "-q"]);
+    let o = con_basi(disco, "qcow2", &mut con_segreti(&mut c, &s, chiavi))?;
+    c.args(["--image-opts", &o, &byte.to_string()]);
+    riesce(c)
+}
+
 /// Fonde un differenziale nel disco che gli sta subito sotto (`qemu-img commit`),
 /// cifrati o no. Il differenziale resta com'è: finché c'è, la catena vale ancora.
 pub fn fondi(figlio: &str, disco: &str, chiavi: &Chiavi, avanzamento: &dyn Fn(f64)) -> Result<(), String> {

@@ -124,6 +124,12 @@ pub fn prepara(origine: &Vm, percorso_origine: &Path, op: &Opzioni, formato: imp
     if let Some(e) = errore_nome(&op.nome, &op.cartella) {
         return Err(e);
     }
+    if op.tipo == TipoClone::Collegato {
+        // l'origine continuerebbe a scrivere sulla base del clone
+        if let Some(d) = crate::cifratura::dischi(origine).into_iter().find(|d| crate::media::separato(&crate::media::tipo(d))) {
+            return Err(format!("Il disco «{d}» è di tipo {} e non può fare da base a un clone collegato: scegli il clone completo.", crate::media::tipo(&d)));
+        }
+    }
     let nome = op.nome.trim().to_string();
     let percorso_vm = config::percorso_nuova_vm(&op.cartella, &nome);
     let dir = percorso_vm.parent().unwrap().to_path_buf();
@@ -551,17 +557,12 @@ pub fn registra(glob: &mut Globale, piano: &Piano) {
     }
     for b in &piano.basi {
         if let Some(s) = glob.supporti.iter_mut().find(|s| s.percorso == *b) {
-            s.tipo = "Immutabile".into();
+            if s.tipo == "Normale" {
+                s.tipo = "Immutabile".into();
+            }
         } else {
             let info = supporti::info(b);
-            glob.supporti.push(Supporto {
-                uuid: gtk::glib::uuid_string_random().to_string(),
-                percorso: b.clone(),
-                formato: info.formato,
-                tipo: "Immutabile".into(),
-                dimensione_virtuale: info.dimensione_virtuale,
-                genitore: None,
-            });
+            glob.supporti.push(Supporto { tipo: "Immutabile".into(), ..Supporto::nuovo(b, &info.formato, info.dimensione_virtuale) });
         }
     }
     for (p, base) in nuovi {
@@ -570,14 +571,7 @@ pub fn registra(glob: &mut Globale, piano: &Piano) {
         }
         let genitore = base.and_then(|b| glob.supporti.iter().find(|s| s.percorso == b).map(|s| s.uuid.clone()));
         let info = supporti::info(&p);
-        glob.supporti.push(Supporto {
-            uuid: gtk::glib::uuid_string_random().to_string(),
-            percorso: p,
-            formato: info.formato,
-            tipo: "Normale".into(),
-            dimensione_virtuale: info.dimensione_virtuale,
-            genitore,
-        });
+        glob.supporti.push(Supporto { genitore, ..Supporto::nuovo(&p, &info.formato, info.dimensione_virtuale) });
     }
 }
 

@@ -182,6 +182,13 @@ pub fn esc(s: &str) -> String {
 /// Quante cartelle condivise si possono aggiungere o togliere a macchina accesa.
 pub const POSTI: usize = 8;
 
+
+/// Un disco di tipo Condivisibile si apre anche mentre lo usa un'altra macchina.
+pub fn condiviso(d: &crate::vm::Collegamento) -> &'static str {
+    let si = d.tipo == TipoDispositivo::DiscoFisso && d.supporto.as_deref().is_some_and(|s| crate::media::tipo(s) == crate::media::CONDIVISIBILE);
+    if si { ",share-rw=on" } else { "" }
+}
+
 /// Nome in QEMU del disco o lettore: dipende dal posto, non dall'ordine, così
 /// resta lo stesso quando a macchina accesa se ne aggiungono o tolgono altri.
 pub fn nome_unita(controller: usize, d: &crate::vm::Collegamento) -> String {
@@ -783,7 +790,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             } else {
                 // il nome serve a toglierlo a macchina accesa
                 let nome = if bus_a_caldo(c.bus) { format!(",id=x{drive}") } else { String::new() };
-                arg(&["-device", &format!("{dev}{bi}{nome}")]);
+                arg(&["-device", &format!("{dev}{}{bi}{nome}", condiviso(d))]);
             }
             if d.collegabile_a_caldo && c.bus == TipoBus::Sata {
                 avvisi.push("Il collegamento a caldo dei dischi SATA non è supportato da QEMU.".into());

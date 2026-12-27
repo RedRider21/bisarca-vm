@@ -18,6 +18,7 @@ mod esecuzione;
 mod gruppi;
 mod host;
 mod iso9660;
+mod iso_crea;
 mod istantanee;
 mod non_presidiata;
 mod qemu;
@@ -29,6 +30,7 @@ mod reti;
 mod nat;
 mod rete_host;
 mod ritocco;
+mod media;
 mod motore;
 #[cfg(unix)]
 mod puntatore_x11;

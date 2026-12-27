@@ -14,7 +14,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-const SETTORE: u64 = 2048;
+pub const SETTORE: u64 = 2048;
 
 /// Un elemento di una cartella dell'ISO.
 #[derive(Debug, Clone)]
@@ -270,17 +270,17 @@ impl Iso {
 /// Data fissa dei record (1/1/2026): non serve altro a chi legge questi CD.
 const DATA_RECORD: [u8; 7] = [126, 1, 1, 0, 0, 0, 0];
 
-fn ambo16(v: u16) -> [u8; 4] {
+pub fn ambo16(v: u16) -> [u8; 4] {
     let (l, b) = (v.to_le_bytes(), v.to_be_bytes());
     [l[0], l[1], b[0], b[1]]
 }
 
-fn ambo32(v: u32) -> [u8; 8] {
+pub fn ambo32(v: u32) -> [u8; 8] {
     let (l, b) = (v.to_le_bytes(), v.to_be_bytes());
     [l[0], l[1], l[2], l[3], b[0], b[1], b[2], b[3]]
 }
 
-fn record(nome: &[u8], settore: u32, lunghezza: u32, cartella: bool) -> Vec<u8> {
+pub fn record(nome: &[u8], settore: u32, lunghezza: u32, cartella: bool) -> Vec<u8> {
     let pad = if nome.len() % 2 == 0 { 1 } else { 0 };
     let mut r = vec![0u8; 33 + nome.len() + pad];
     r[0] = r.len() as u8;
@@ -294,12 +294,12 @@ fn record(nome: &[u8], settore: u32, lunghezza: u32, cartella: bool) -> Vec<u8> 
     r
 }
 
-fn ucs2(testo: &str) -> Vec<u8> {
+pub fn ucs2(testo: &str) -> Vec<u8> {
     testo.encode_utf16().flat_map(|c| c.to_be_bytes()).collect()
 }
 
 /// Nome 8.3 maiuscolo per l'albero principale (i nomi veri stanno in Joliet).
-fn nome_8_3(nome: &str, usati: &mut Vec<String>) -> String {
+pub fn nome_8_3(nome: &str, usati: &mut Vec<String>) -> String {
     let pulisci = |t: &str, n: usize| -> String {
         t.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).take(n).collect()
     };

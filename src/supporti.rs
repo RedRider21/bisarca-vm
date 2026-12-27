@@ -111,7 +111,12 @@ pub fn info(p: &Path) -> InfoSupporto {
     if info.formato == "ISO" {
         return info;
     }
-    let uscita = Command::new(qemu_img()).args(["info", "--output=json", "-U"]).arg(p).output();
+    let mut c = Command::new(qemu_img());
+    c.args(["info", "--output=json", "-U"]);
+    if vhd_fisso(p) {
+        c.args(["-f", "vpc"]);
+    }
+    let uscita = c.arg(p).output();
     if let Ok(o) = uscita {
         if o.status.success() {
             if let Ok(j) = serde_json::from_slice::<serde_json::Value>(&o.stdout) {
@@ -138,8 +143,21 @@ pub fn info(p: &Path) -> InfoSupporto {
     info
 }
 
+/// Un VHD a dimensione fissa ha la firma solo in fondo al file e QEMU, che
+/// guarda l'inizio, lo prenderebbe per un disco grezzo.
+pub fn vhd_fisso(p: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut b = [0u8; 8];
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("vhd"))
+        && std::fs::File::open(p).and_then(|mut f| f.seek(SeekFrom::End(-512)).and_then(|_| f.read_exact(&mut b))).is_ok()
+        && &b == b"conectix"
+}
+
 /// Formato del file per qemu-img ("qcow2", "vdi", "vpc", "vmdk", "raw").
 pub fn formato_qemu(p: &Path) -> String {
+    if vhd_fisso(p) {
+        return "vpc".into();
+    }
     let uscita = Command::new(qemu_img()).args(["info", "--output=json", "-U"]).arg(p).output();
     if let Ok(o) = uscita {
         if let Ok(j) = serde_json::from_slice::<serde_json::Value>(&o.stdout) {

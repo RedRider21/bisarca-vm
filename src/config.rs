@@ -32,13 +32,43 @@ pub struct Supporto {
     pub percorso: PathBuf,
     /// "VDI", "VMDK", "VHD", "QCOW2", "RAW", "ISO"
     pub formato: String,
-    /// "Normale", "Immutabile", "Scrivibile", "Multi-collegamento"
+    /// Uno di `media::TIPI`; «Immutabile» segna la base di un clone collegato.
     #[serde(default = "normale")]
     pub tipo: String,
     #[serde(default)]
     pub dimensione_virtuale: u64,
     #[serde(default)]
     pub genitore: Option<String>,
+    /// Disco fisso, ottico o floppy; `None` finché non si sa.
+    #[serde(default)]
+    pub genere: Option<crate::vm::TipoDispositivo>,
+    #[serde(default)]
+    pub descrizione: String,
+    /// Solo per le immagini ISO create da file del computer: serve a «Modifica».
+    #[serde(default)]
+    pub iso: Option<ContenutoIso>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ContenutoIso {
+    pub etichetta: String,
+    pub voci: Vec<crate::iso_crea::VoceIso>,
+}
+
+impl Supporto {
+    pub fn nuovo(percorso: &Path, formato: &str, dimensione_virtuale: u64) -> Supporto {
+        Supporto {
+            uuid: gtk::glib::uuid_string_random().to_string(),
+            percorso: percorso.into(),
+            formato: formato.into(),
+            tipo: normale(),
+            dimensione_virtuale,
+            genitore: None,
+            genere: None,
+            descrizione: String::new(),
+            iso: None,
+        }
+    }
 }
 
 fn normale() -> String {
