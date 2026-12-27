@@ -147,8 +147,13 @@ pub fn destinazioni(attuale: &str, gruppi_vm: &[String], salvati: &[GruppoSalvat
 
 /// «Nuovo gruppo N» al primo livello, col primo N libero.
 pub fn nuovo_gruppo(gruppi_vm: &[String], salvati: &[GruppoSalvato]) -> String {
-    let esistenti = figli("/", gruppi_vm, salvati);
-    (1..).map(|n| format!("/Nuovo gruppo {n}")).find(|p| !esistenti.contains(p)).unwrap()
+    nuovo_gruppo_in("/", gruppi_vm, salvati)
+}
+
+/// Come sopra, dentro `padre`.
+fn nuovo_gruppo_in(padre: &str, gruppi_vm: &[String], salvati: &[GruppoSalvato]) -> String {
+    let esistenti = figli(padre, gruppi_vm, salvati);
+    (1..).map(|n| normalizza(&format!("{padre}/Nuovo gruppo {n}"))).find(|p| !esistenti.contains(p)).unwrap()
 }
 
 /// Ripulisce il nome scritto dall'utente: niente barre (separano i livelli) e
@@ -227,6 +232,143 @@ pub fn ordina_gruppi(salvati: &mut Vec<GruppoSalvato>, padre: &str, gruppi_vm: &
 pub fn pulisci(salvati: &mut Vec<GruppoSalvato>, gruppi_vm: &[String]) {
     let esistenti = tutti(gruppi_vm, salvati);
     salvati.retain(|s| esistenti.contains(&s.percorso));
+}
+
+/// Un elemento dell'elenco: una macchina (indice) o un gruppo (percorso).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Elemento {
+    Macchina(usize),
+    Gruppo(String),
+}
+
+/// Dove si rilascia rispetto alla riga: sul bordo alto, sul bordo basso o in mezzo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Posto {
+    Sopra,
+    Sotto,
+    Dentro,
+}
+
+/// VirtualBox: i 10 pixel vicini a un bordo mettono prima o dopo la riga.
+const BORDO: f64 = 10.0;
+
+pub fn posto(y: f64, altezza: f64) -> Posto {
+    if y < BORDO {
+        Posto::Sopra
+    } else if y > altezza - BORDO {
+        Posto::Sotto
+    } else {
+        Posto::Dentro
+    }
+}
+
+/// L'elenco dopo un trascinamento.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spostati {
+    /// Il gruppo di ogni macchina, con gli indici di prima.
+    pub gruppi: Vec<String>,
+    /// Nuovo ordine delle macchine (indici di prima).
+    pub ordine: Vec<usize>,
+    pub salvati: Vec<GruppoSalvato>,
+    /// Gli elementi spostati, o il gruppo appena creato.
+    pub selezione: Vec<Elemento>,
+}
+
+/// Primo nome libero in `padre` a partire da `nome`: «Casa», «Casa 2», «Casa 3»...
+fn nome_libero(padre: &str, nome: &str, esistenti: &[String]) -> String {
+    let primo = normalizza(&format!("{padre}/{nome}"));
+    std::iter::once(primo.clone()).chain((2..).map(|n| format!("{primo} {n}"))).find(|p| !esistenti.contains(p)).unwrap()
+}
+
+/// Rilascia `oggetti` sulla riga `bersaglio`. None = lì non si può.
+/// Verificato sul VirtualBox 7.2 vero:
+/// - in mezzo a un gruppo: ci finiscono dentro, in fondo;
+/// - in mezzo a una macchina: nasce «Nuovo gruppo N» allo stesso livello, con
+///   quella macchina e quelle trascinate (un gruppo lì non si può rilasciare);
+/// - su un bordo: prima o dopo quella riga, allo stesso livello.
+pub fn trascina(oggetti: &[Elemento], bersaglio: &Elemento, posto: Posto, gruppi_vm: &[String], salvati: &[GruppoSalvato]) -> Option<Spostati> {
+    let mut gv: Vec<String> = gruppi_vm.iter().map(|g| normalizza(g)).collect();
+    let presi: Vec<String> = oggetti.iter().filter_map(|o| if let Elemento::Gruppo(p) = o { Some(p.clone()) } else { None }).collect();
+    // quello che sta già in un gruppo trascinato si muove con lui
+    let presi: Vec<String> = presi.iter().filter(|p| !presi.iter().any(|q| q != *p && dentro(p, q))).cloned().collect();
+    let macchine: Vec<usize> = oggetti
+        .iter()
+        .filter_map(|o| if let Elemento::Macchina(i) = o { Some(*i) } else { None })
+        .filter(|i| !presi.iter().any(|p| dentro(&gv[*i], p)))
+        .collect();
+    if presi.is_empty() && macchine.is_empty() {
+        return None;
+    }
+    // non su sé stessi, né dentro un gruppo che si sta trascinando
+    let su_di_se = match bersaglio {
+        Elemento::Macchina(i) => macchine.contains(i) || presi.iter().any(|p| dentro(&gv[*i], p)),
+        Elemento::Gruppo(g) => presi.iter().any(|p| dentro(g, p)),
+    };
+    if su_di_se {
+        return None;
+    }
+
+    // tutti i gruppi fra i salvati, nell'ordine in cui si vedono
+    let mut nuovi: Vec<GruppoSalvato> =
+        tutti(&gv, salvati).into_iter().map(|p| GruppoSalvato { aperto: aperto(&p, salvati), percorso: p }).collect();
+    let mut ordine: Vec<usize> = (0..gv.len()).filter(|i| !macchine.contains(i)).collect();
+    let mut selezione = Vec::new();
+
+    // una macchina sull'altra: gruppo nuovo
+    if let (Elemento::Macchina(b), Posto::Dentro) = (bersaglio, posto) {
+        if !presi.is_empty() {
+            return None;
+        }
+        let nuovo = nuovo_gruppo_in(&gv[*b], &gv, salvati);
+        for i in macchine.iter().chain([b]) {
+            gv[*i] = nuovo.clone();
+        }
+        let dopo = ordine.iter().position(|i| i == b)? + 1;
+        ordine.splice(dopo..dopo, macchine.iter().copied());
+        nuovi.push(GruppoSalvato { percorso: nuovo.clone(), aperto: true });
+        return Some(Spostati { gruppi: gv, ordine, salvati: nuovi, selezione: vec![Elemento::Gruppo(nuovo)] });
+    }
+
+    let livello = match (bersaglio, posto) {
+        (Elemento::Gruppo(g), Posto::Dentro) => g.clone(),
+        (Elemento::Gruppo(g), _) => genitore(g),
+        (Elemento::Macchina(i), _) => gv[*i].clone(),
+    };
+    // riga accanto a cui mettere il prossimo gruppo (None = in fondo)
+    let mut accanto = match bersaglio {
+        Elemento::Gruppo(g) if posto != Posto::Dentro => Some((g.clone(), posto)),
+        _ => None,
+    };
+    for p in &presi {
+        let esistenti: Vec<String> = tutti(&gv, &nuovi).into_iter().filter(|e| e != p).collect();
+        let nuovo = nome_libero(&livello, nome(p), &esistenti);
+        for g in gv.iter_mut() {
+            *g = sostituisci(g, p, &nuovo);
+        }
+        rinomina_salvati(&mut nuovi, |x| sostituisci(x, p, &nuovo));
+        let i = nuovi.iter().position(|s| s.percorso == nuovo)?;
+        let voce = nuovi.remove(i);
+        let dove = match &accanto {
+            Some((a, q)) => nuovi.iter().position(|s| s.percorso == *a)? + (*q == Posto::Sotto) as usize,
+            None => nuovi.len(),
+        };
+        nuovi.insert(dove, voce);
+        // i successivi restano nell'ordine in cui erano
+        accanto = accanto.map(|_| (nuovo.clone(), Posto::Sotto));
+        selezione.push(Elemento::Gruppo(nuovo));
+    }
+    let dove = match (bersaglio, posto) {
+        (Elemento::Macchina(b), _) => ordine.iter().position(|i| i == b)? + (posto == Posto::Sotto) as usize,
+        (Elemento::Gruppo(_), Posto::Dentro) => ordine.len(),
+        // le macchine vengono dopo i gruppi: accanto a un gruppo vuol dire per prime
+        (Elemento::Gruppo(_), _) => ordine.iter().position(|i| gv[*i] == livello).unwrap_or(ordine.len()),
+    };
+    for i in &macchine {
+        gv[*i] = livello.clone();
+    }
+    ordine.splice(dove..dove, macchine.iter().copied());
+    selezione.extend(macchine.into_iter().map(Elemento::Macchina));
+    Some(Spostati { gruppi: gv, ordine, salvati: nuovi, selezione })
 }
 
 #[cfg(test)]
@@ -328,5 +470,77 @@ mod test {
         assert_eq!(s, vec![GruppoSalvato { percorso: "/Casa".into(), aperto: true }]);
         // Casa (salvato) prima di Server (nuovo, in coda)
         assert_eq!(tutti(&vm, &s), g(&["/Casa", "/Server"]));
+    }
+
+    /// Quello che si vede dopo un trascinamento, con tutti i gruppi aperti.
+    fn vista(nomi: &[&str], x: &Spostati) -> Vec<String> {
+        let mut s = x.salvati.clone();
+        let gv: Vec<String> = x.ordine.iter().map(|&i| x.gruppi[i].clone()).collect();
+        for p in tutti(&gv, &s) {
+            imposta_aperto(&mut s, &p, true);
+        }
+        righe(&gv, &s)
+            .into_iter()
+            .map(|v| match v {
+                Voce::Gruppo { percorso, .. } => percorso,
+                Voce::Macchina { indice, .. } => nomi[x.ordine[indice]].to_string(),
+            })
+            .collect()
+    }
+
+    /// Le stesse prove fatte trascinando nel VirtualBox 7.2 vero.
+    #[test]
+    fn trascina_come_virtualbox() {
+        use Elemento::{Gruppo, Macchina};
+        let nomi = ["Alfa", "Beta", "Gamma", "Delta", "Epsi"];
+        let gr = |p: &str| Gruppo(p.to_string());
+        let vm = g(&["/", "/", "/", "/", "/Prova"]);
+        // Alfa sul gruppo Prova: dentro, in fondo
+        let x = trascina(&[Macchina(0)], &gr("/Prova"), Posto::Dentro, &vm, &[]).unwrap();
+        assert_eq!(vista(&nomi, &x), ["/Prova", "Epsi", "Alfa", "Beta", "Gamma", "Delta"]);
+        // Epsi su Beta: gruppo nuovo con Beta ed Epsi
+        let vm = g(&["/Prova", "/", "/", "/", "/Prova"]);
+        let x = trascina(&[Macchina(4)], &Macchina(1), Posto::Dentro, &vm, &[]).unwrap();
+        assert_eq!(vista(&nomi, &x), ["/Prova", "Alfa", "/Nuovo gruppo 1", "Beta", "Epsi", "Gamma", "Delta"]);
+        assert_eq!(x.selezione, [gr("/Nuovo gruppo 1")]);
+        // Delta sul bordo alto di Gamma: prima di lei
+        let vm = x.gruppi.clone();
+        let x = trascina(&[Macchina(3)], &Macchina(2), Posto::Sopra, &vm, &x.salvati).unwrap();
+        assert_eq!(vista(&nomi, &x), ["/Prova", "Alfa", "/Nuovo gruppo 1", "Beta", "Epsi", "Delta", "Gamma"]);
+        // Prova su «Nuovo gruppo 1»: diventa un suo sottogruppo
+        let x = trascina(&[gr("/Prova")], &gr("/Nuovo gruppo 1"), Posto::Dentro, &vm, &x.salvati).unwrap();
+        assert_eq!(vista(&nomi, &x), ["/Nuovo gruppo 1", "/Nuovo gruppo 1/Prova", "Alfa", "Beta", "Epsi", "Gamma", "Delta"]);
+        // Epsi sul bordo basso di Delta: esce dal gruppo
+        let vm = x.gruppi.clone();
+        let y = trascina(&[Macchina(4)], &Macchina(3), Posto::Sotto, &vm, &x.salvati).unwrap();
+        assert_eq!(vista(&nomi, &y), ["/Nuovo gruppo 1", "/Nuovo gruppo 1/Prova", "Alfa", "Beta", "Gamma", "Delta", "Epsi"]);
+        // Delta su Beta, che è in un gruppo: il gruppo nuovo nasce lì dentro
+        let y = trascina(&[Macchina(3)], &Macchina(1), Posto::Dentro, &vm, &x.salvati).unwrap();
+        assert_eq!(y.gruppi[3], "/Nuovo gruppo 1/Nuovo gruppo 1");
+        // un gruppo su una macchina, su sé stesso o dentro un suo sottogruppo: niente
+        assert_eq!(trascina(&[gr("/Nuovo gruppo 1")], &Macchina(2), Posto::Dentro, &vm, &[]), None);
+        assert_eq!(trascina(&[gr("/Nuovo gruppo 1")], &gr("/Nuovo gruppo 1/Prova"), Posto::Dentro, &vm, &[]), None);
+        assert_eq!(trascina(&[Macchina(2)], &Macchina(2), Posto::Sopra, &vm, &[]), None);
+        assert_eq!((posto(3.0, 57.0), posto(14.0, 57.0), posto(50.0, 57.0)), (Posto::Sopra, Posto::Dentro, Posto::Sotto));
+    }
+
+    #[test]
+    fn trascina_gruppi_e_piu_elementi() {
+        use Elemento::{Gruppo, Macchina};
+        let gr = |p: &str| Gruppo(p.to_string());
+        let nomi = ["a", "b", "c", "d"];
+        let vm = g(&["/Uno", "/Due", "/Due/Uno", "/"]);
+        // Due sul bordo alto di Uno: solo l'ordine
+        let x = trascina(&[gr("/Due")], &gr("/Uno"), Posto::Sopra, &vm, &[]).unwrap();
+        assert_eq!(vista(&nomi, &x), ["/Due", "/Due/Uno", "c", "b", "/Uno", "a", "d"]);
+        assert_eq!(x.gruppi, vm);
+        // Uno dentro Due, dove c'è già un Uno: i due gruppi non si mescolano
+        let x = trascina(&[gr("/Uno")], &gr("/Due"), Posto::Dentro, &vm, &[]).unwrap();
+        assert_eq!(x.gruppi, g(&["/Due/Uno 2", "/Due", "/Due/Uno", "/"]));
+        // più macchine insieme restano nel loro ordine; b è già dentro Due, che si muove
+        let x = trascina(&[Macchina(0), Macchina(2)], &Macchina(3), Posto::Sotto, &vm, &[]).unwrap();
+        assert_eq!(vista(&nomi, &x), ["/Due", "b", "d", "a", "c"]);
+        let x = trascina(&[gr("/Due"), Macchina(1), Macchina(3)], &gr("/Uno"), Posto::Dentro, &vm, &[]).unwrap();
+        assert_eq!(vista(&nomi, &x), ["/Uno", "/Uno/Due", "/Uno/Due/Uno", "c", "b", "a", "d"]);
     }
 }

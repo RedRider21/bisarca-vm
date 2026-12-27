@@ -527,6 +527,21 @@ label.grassetto {
   min-height: 24px;
 }
 
+/* trascinamento: dove finiranno le righe */
+.elenco-macchine row.rilascio-sopra {
+  box-shadow: inset 0 3px #1a5fb4;
+}
+.elenco-macchine row.rilascio-sotto {
+  box-shadow: inset 0 -3px #1a5fb4;
+}
+.elenco-macchine row.rilascio-dentro {
+  background-color: #cfe2fa;
+}
+.elenco-macchine:drop(active) {
+  box-shadow: none;
+  border-color: transparent;
+}
+
 /* barra «Cerca» in fondo all'elenco delle macchine */
 .barra-cerca {
   padding: 3px 4px;

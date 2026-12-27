@@ -322,8 +322,19 @@ Comportamento rilevato sul VirtualBox 7.2 vero (VBoxManage modifyvm --groups + p
 
 Implementazione: `gruppi.rs` (logica pura, con test), `Globale.gruppi` (ordine + aperto/chiuso), `Vm.gruppo`
 nel `.bvm`. Durante la rinomina le azioni della finestra sono sospese, altrimenti Ctrl+A apre «Apri macchina».
-Differenze rimaste: dopo «Separa» VirtualBox seleziona tutti gli elementi usciti (Bisarca non ha ancora la
-selezione multipla, ne seleziona uno); trascinamento delle macchine nei gruppi non ancora fatto.
+
+### Selezione multipla e trascinamento (dopo 0.7.0)
+
+Rilevato trascinando nel VirtualBox 7.2.24 vero: rilascio in mezzo a un gruppo = dentro, in fondo, gruppo aperto; in mezzo
+a una macchina = «Nuovo gruppo N» allo stesso livello con tutte e due (un gruppo lì non si può rilasciare); entro 10 pixel
+dal bordo = prima o dopo, allo stesso livello; nello spazio vuoto = niente. La regola è `gruppi::trascina`, pura e con test.
+- Con più righe: Impostazioni, Clona e Sposta spente; Rimuovi, Scarta, Avvia, Pausa... attive se almeno una macchina lo
+  permette e agiscono solo su quelle (`bersagli()`). Con un gruppo fra le righe «Sposta nel gruppo» è vuoto.
+- Differenze volute: VirtualBox trascina solo la riga afferrata, Bisarca tutte quelle selezionate; con gruppo + macchina
+  VirtualBox fa sparire il menu «Macchina», Bisarca lo tiene.
+- `voce_selezionata`, `selezionata` e `gruppo_selezionato` rispondono solo se la riga è una. La selezione da ripristinare è
+  una lista (`da_selezionare`). Le macchine inaccessibili non si trascinano: il loro file non si può scrivere.
+- Difetto noto di GTK 4.6 (c'era già): dopo aver chiuso un menu del tasto destro con Esc, il primo clic va perso.
 
 ## Ordina
 

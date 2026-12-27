@@ -17,7 +17,7 @@ use super::util::{etichetta, etichetta_markup, svuota, tr};
 use super::{dettagli, icone, icone_menu, menu};
 use crate::config::{self, Globale, Modalita};
 use crate::esecuzione::{self, Sessione};
-use crate::gruppi::{self, Voce};
+use crate::gruppi::{self, Elemento, Posto, Voce};
 use crate::qemu::Schermata;
 use crate::vm::{StatoVm, Vm};
 
@@ -87,7 +87,12 @@ pub struct Gestore {
     righe: RefCell<Vec<Voce>>,
     /// Contatori delle intestazioni dei gruppi (None per le macchine).
     contatori: RefCell<Vec<Option<gtk::Box>>>,
-    da_selezionare: RefCell<Option<Chiave>>,
+    /// Selezione da ripristinare dopo aver ridisegnato (vuota = quella attuale).
+    da_selezionare: RefCell<Vec<Chiave>>,
+    /// Righe che si stanno trascinando.
+    trascinate: RefCell<Vec<Chiave>>,
+    /// Scorrimento dell'elenco durante il trascinamento, vicino ai bordi.
+    scorri_trascinando: Cell<f64>,
     /// Cerca: uuid delle macchine trovate (in ordine di elenco) e quella attuale.
     trovate: RefCell<Vec<String>>,
     trovata: Cell<usize>,
@@ -105,12 +110,21 @@ impl Gestore {
         self.w.get().expect("finestra non ancora costruita")
     }
 
-    fn voce_selezionata(&self) -> Option<Voce> {
-        let i = self.w().elenco.selected_row()?.index() as usize;
-        self.righe.borrow().get(i).cloned()
+    /// Le righe selezionate, dall'alto in basso.
+    fn voci_selezionate(&self) -> Vec<Voce> {
+        let righe = self.righe.borrow();
+        let mut i: Vec<usize> = self.w().elenco.selected_rows().iter().map(|r| r.index() as usize).collect();
+        i.sort_unstable();
+        i.into_iter().filter_map(|i| righe.get(i).cloned()).collect()
     }
 
-    /// Indice della macchina selezionata (None se è selezionato un gruppo).
+    /// La riga selezionata, se è una sola.
+    fn voce_selezionata(&self) -> Option<Voce> {
+        let mut v = self.voci_selezionate();
+        if v.len() == 1 { v.pop() } else { None }
+    }
+
+    /// Indice della macchina selezionata (None se è un gruppo o se sono più righe).
     fn selezionata(&self) -> Option<usize> {
         match self.voce_selezionata()? {
             Voce::Macchina { indice, .. } => Some(indice),
@@ -125,11 +139,39 @@ impl Gestore {
         }
     }
 
-    fn chiave_selezionata(&self) -> Option<Chiave> {
-        match self.voce_selezionata()? {
-            Voce::Gruppo { percorso, .. } => Some(Chiave::Gruppo(percorso)),
-            Voce::Macchina { indice, .. } => self.vm.borrow().get(indice).map(|(_, v)| Chiave::Vm(v.uuid.clone())),
+    /// Le macchine selezionate direttamente; vuoto se c'è anche un gruppo.
+    fn macchine_selezionate(&self) -> Vec<(PathBuf, Vm)> {
+        let vms = self.vm.borrow();
+        let v: Option<Vec<_>> = self
+            .voci_selezionate()
+            .iter()
+            .map(|v| match v {
+                Voce::Macchina { indice, .. } => vms.get(*indice).cloned(),
+                Voce::Gruppo { .. } => None,
+            })
+            .collect();
+        v.unwrap_or_default()
+    }
+
+    fn chiave(&self, v: &Voce) -> Option<Chiave> {
+        match v {
+            Voce::Gruppo { percorso, .. } => Some(Chiave::Gruppo(percorso.clone())),
+            Voce::Macchina { indice, .. } => self.vm.borrow().get(*indice).map(|(_, v)| Chiave::Vm(v.uuid.clone())),
         }
+    }
+
+    fn chiavi_selezionate(&self) -> Vec<Chiave> {
+        self.voci_selezionate().iter().filter_map(|v| self.chiave(v)).collect()
+    }
+
+    /// Seleziona solo quella riga.
+    fn seleziona_riga(&self, riga: Option<&gtk::ListBoxRow>) {
+        let el = &self.w().elenco;
+        let prima = self.aggiornando.replace(true);
+        el.unselect_all();
+        el.select_row(riga);
+        self.aggiornando.set(prima);
+        self.selezione_cambiata();
     }
 
     /// Gruppo di ogni macchina, nell'ordine dell'elenco delle macchine.
@@ -137,14 +179,21 @@ impl Gestore {
         self.vm.borrow().iter().map(|(_, v)| gruppi::normalizza(&v.gruppo)).collect()
     }
 
-    /// Macchine su cui agiscono Avvia, Pausa, Ferma...: quella selezionata
-    /// oppure tutte quelle del gruppo selezionato (sottogruppi compresi).
+    /// Macchine su cui agiscono Avvia, Pausa, Ferma...: quelle selezionate e
+    /// tutte quelle dei gruppi selezionati (sottogruppi compresi).
     fn bersagli(&self) -> Vec<(PathBuf, Vm)> {
-        let indici = match self.voce_selezionata() {
-            Some(Voce::Macchina { indice, .. }) => vec![indice],
-            Some(Voce::Gruppo { percorso, .. }) => gruppi::macchine_in(&percorso, &self.gruppi_vm(), &self.glob.borrow().gruppi),
-            None => vec![],
-        };
+        let mut indici: Vec<usize> = Vec::new();
+        for v in self.voci_selezionate() {
+            let nuovi = match v {
+                Voce::Macchina { indice, .. } => vec![indice],
+                Voce::Gruppo { percorso, .. } => gruppi::macchine_in(&percorso, &self.gruppi_vm(), &self.glob.borrow().gruppi),
+            };
+            for i in nuovi {
+                if !indici.contains(&i) {
+                    indici.push(i);
+                }
+            }
+        }
         let vms = self.vm.borrow();
         indici.into_iter().filter_map(|i| vms.get(i).cloned()).collect()
     }
@@ -154,15 +203,16 @@ impl Gestore {
         if self.gruppo_selezionato().is_some() {
             return menu::Selezione::Gruppo;
         }
-        match self.selezionata() {
-            Some(i) => {
-                let gv = self.gruppi_vm();
-                let gruppo = gv[i].clone();
-                let destinazioni = gruppi::destinazioni(&gruppo, &gv, &self.glob.borrow().gruppi);
-                menu::Selezione::Macchina { gruppo, destinazioni }
-            }
-            None => menu::Selezione::Niente,
-        }
+        let macchine = self.macchine_selezionate();
+        let gruppi_sel: Vec<String> = macchine.iter().map(|(_, v)| gruppi::normalizza(&v.gruppo)).collect();
+        let Some(primo) = gruppi_sel.first() else {
+            return if self.voci_selezionate().is_empty() { menu::Selezione::Niente } else { menu::Selezione::Miste };
+        };
+        // si toglie dall'elenco solo il gruppo in cui stanno già tutte
+        let comune = gruppi_sel.iter().all(|g| g == primo);
+        let destinazioni = gruppi::destinazioni(if comune { primo } else { "/" }, &self.gruppi_vm(), &self.glob.borrow().gruppi);
+        let gruppo = gruppi_sel.iter().find(|g| *g != "/").unwrap_or(primo).clone();
+        menu::Selezione::Macchina { gruppo, destinazioni }
     }
 
     fn menu_contestuale(&self) -> gio::Menu {
@@ -180,8 +230,8 @@ impl Gestore {
     fn ricarica(&self) {
         // la riga selezionata va riconosciuta prima di cambiare l'elenco delle
         // macchine (gli indici delle righe valgono per quello vecchio)
-        if self.da_selezionare.borrow().is_none() && self.w.get().is_some() {
-            *self.da_selezionare.borrow_mut() = self.chiave_selezionata();
+        if self.da_selezionare.borrow().is_empty() && self.w.get().is_some() {
+            *self.da_selezionare.borrow_mut() = self.chiavi_selezionate();
         }
         let glob = Globale::carica();
         // stesso ordine di registrazione, come l'elenco di VirtualBox
@@ -203,15 +253,18 @@ impl Gestore {
         if let Some(g) = gruppo.filter(|g| g != "/") {
             self.apri_antenati(&g);
         }
-        *self.da_selezionare.borrow_mut() = Some(Chiave::Vm(uuid.to_string()));
+        *self.da_selezionare.borrow_mut() = vec![Chiave::Vm(uuid.to_string())];
         self.riempi_elenco();
         let _ = WidgetExt::activate_action(&self.w().finestra, "win.strumento", Some(&"macchine".to_variant()));
     }
 
     fn riempi_elenco(&self) {
         let w = self.w();
-        let voluta = self.da_selezionare.borrow_mut().take().or_else(|| self.chiave_selezionata());
-        let precedente = w.elenco.selected_row().map(|r| r.index() as usize);
+        let mut volute = self.da_selezionare.take();
+        if volute.is_empty() {
+            volute = self.chiavi_selezionate();
+        }
+        let precedente = w.elenco.selected_rows().iter().map(|r| r.index() as usize).min();
         self.aggiornando.set(true);
         while let Some(r) = w.elenco.row_at_index(0) {
             w.elenco.remove(&r);
@@ -246,8 +299,13 @@ impl Gestore {
         *self.contatori.borrow_mut() = contatori;
         let n = righe.len();
         if n > 0 {
-            let pos = voluta.and_then(|k| self.posizione(&k)).or(precedente.map(|p| p.min(n - 1))).unwrap_or(0);
-            w.elenco.select_row(w.elenco.row_at_index(pos as i32).as_ref());
+            let mut posti: Vec<usize> = volute.iter().filter_map(|k| self.posizione(k)).collect();
+            if posti.is_empty() {
+                posti.push(precedente.map(|p| p.min(n - 1)).unwrap_or(0));
+            }
+            for p in posti {
+                w.elenco.select_row(w.elenco.row_at_index(p as i32).as_ref());
+            }
         }
         self.aggiornando.set(false);
         self.applica_vista();
@@ -290,17 +348,15 @@ impl Gestore {
     /// selezionata, la selezione passa al gruppo.
     fn apri_chiudi(&self, percorso: &str, si: bool) {
         if !si {
-            let dentro = match self.chiave_selezionata() {
-                Some(Chiave::Gruppo(p)) => p != percorso && gruppi::dentro(&p, percorso),
-                Some(Chiave::Vm(u)) => self
-                    .vm
-                    .borrow()
-                    .iter()
-                    .any(|(_, v)| v.uuid == u && gruppi::dentro(&gruppi::normalizza(&v.gruppo), percorso)),
-                None => false,
+            let dentro = |k: &Chiave| match k {
+                Chiave::Gruppo(p) => p != percorso && gruppi::dentro(p, percorso),
+                Chiave::Vm(u) => self.vm.borrow().iter().any(|(_, v)| &v.uuid == u && gruppi::dentro(&gruppi::normalizza(&v.gruppo), percorso)),
             };
-            if dentro {
-                *self.da_selezionare.borrow_mut() = Some(Chiave::Gruppo(percorso.to_string()));
+            let mut chiavi = self.chiavi_selezionate();
+            if chiavi.iter().any(dentro) {
+                chiavi.retain(|k| !dentro(k) && *k != Chiave::Gruppo(percorso.to_string()));
+                chiavi.push(Chiave::Gruppo(percorso.to_string()));
+                *self.da_selezionare.borrow_mut() = chiavi;
             }
         }
         let p = percorso.to_string();
@@ -311,7 +367,7 @@ impl Gestore {
     /// Cambia il gruppo delle macchine: `f` dà il nuovo percorso a partire dal
     /// vecchio (vale anche per l'ordine e lo stato salvati dei gruppi). `in_coda`:
     /// macchina che va in fondo all'elenco (come VirtualBox quando la si sposta).
-    fn cambia_gruppi(self: &Rc<Self>, f: &dyn Fn(&str) -> String, in_coda: Option<&str>, poi: Chiave) {
+    fn cambia_gruppi(self: &Rc<Self>, f: &dyn Fn(&str) -> String, in_coda: &[String], poi: Vec<Chiave>) {
         let mut errori = Vec::new();
         for (p, v) in self.vm.borrow().iter() {
             let vecchio = gruppi::normalizza(&v.gruppo);
@@ -329,8 +385,8 @@ impl Gestore {
         }
         let mut glob = Globale::carica();
         gruppi::rinomina_salvati(&mut glob.gruppi, f);
-        if let Some(u) = in_coda {
-            if let Some(i) = glob.macchine.iter().position(|m| m.uuid == u) {
+        for u in in_coda {
+            if let Some(i) = glob.macchine.iter().position(|m| &m.uuid == u) {
                 let m = glob.macchine.remove(i);
                 glob.macchine.push(m);
             }
@@ -339,41 +395,217 @@ impl Gestore {
             errori.push(e.to_string());
         }
         self.ricarica();
-        let gruppo = match &poi {
-            Chiave::Gruppo(p) => Some(p.clone()),
-            Chiave::Vm(u) => self.vm.borrow().iter().find(|(_, v)| &v.uuid == u).map(|(_, v)| gruppi::normalizza(&v.gruppo)),
-        };
-        if let Some(g) = gruppo.filter(|g| g != "/") {
-            self.apri_antenati(&g);
+        self.mostra_e_seleziona(poi);
+        self.errori_gruppo(&errori);
+    }
+
+    /// Apre i gruppi che contengono quegli elementi e li seleziona.
+    fn mostra_e_seleziona(&self, chiavi: Vec<Chiave>) {
+        for k in &chiavi {
+            let gruppo = match k {
+                Chiave::Gruppo(p) => Some(p.clone()),
+                Chiave::Vm(u) => self.vm.borrow().iter().find(|(_, v)| &v.uuid == u).map(|(_, v)| gruppi::normalizza(&v.gruppo)),
+            };
+            if let Some(g) = gruppo.filter(|g| g != "/") {
+                self.apri_antenati(&g);
+            }
         }
-        *self.da_selezionare.borrow_mut() = Some(poi);
+        *self.da_selezionare.borrow_mut() = chiavi;
         self.riempi_elenco();
+    }
+
+    /// Macchina → Sposta nel gruppo → Nuovo gruppo.
+    fn nuovo_gruppo(self: &Rc<Self>) {
+        let nuovo = gruppi::nuovo_gruppo(&self.gruppi_vm(), &self.glob.borrow().gruppi);
+        self.sposta_in_gruppo(&nuovo);
+    }
+
+    /// Macchina → Sposta nel gruppo → «Nessun gruppo» o un gruppo esistente:
+    /// vale per tutte le macchine selezionate.
+    fn sposta_in_gruppo(self: &Rc<Self>, gruppo: &str) {
+        let gruppo = gruppi::normalizza(gruppo);
+        let mut errori = Vec::new();
+        let mut spostate = Vec::new();
+        for (percorso, vm) in self.macchine_selezionate() {
+            // chi c'è già resta al suo posto
+            if gruppi::normalizza(&vm.gruppo) == gruppo {
+                continue;
+            }
+            match cambia_gruppo_vm(&percorso, &gruppo) {
+                Ok(()) => spostate.push(vm.uuid),
+                Err(e) => errori.push(format!("{}: {e}", vm.nome)),
+            }
+        }
+        let poi = self.chiavi_selezionate();
+        self.cambia_gruppi(&|p| p.to_string(), &spostate, poi);
+        self.errori_gruppo(&errori);
+    }
+
+    fn errori_gruppo(&self, errori: &[String]) {
         if !errori.is_empty() {
             self.messaggio(gtk::MessageType::Error, &format!("{}\n\n{}", tr("Impossibile cambiare il gruppo delle macchine virtuali."), errori.join("\n")));
         }
     }
 
-    /// Macchina → Sposta nel gruppo → Nuovo gruppo.
-    fn nuovo_gruppo(self: &Rc<Self>) {
-        let Some((_, vm)) = self.selezionata_vm() else { return };
-        let nuovo = gruppi::nuovo_gruppo(&self.gruppi_vm(), &self.glob.borrow().gruppi);
-        let uuid = vm.uuid.clone();
-        self.sposta_in_gruppo_vm(&uuid, &nuovo);
+    // ---------------------------------------------------------- trascinamento
+
+    fn elemento(&self, k: &Chiave) -> Option<Elemento> {
+        match k {
+            Chiave::Gruppo(p) => Some(Elemento::Gruppo(p.clone())),
+            Chiave::Vm(u) => self.vm.borrow().iter().position(|(_, v)| &v.uuid == u).map(Elemento::Macchina),
+        }
     }
 
-    /// Macchina → Sposta nel gruppo → «Nessun gruppo» o un gruppo esistente.
-    fn sposta_in_gruppo_vm(self: &Rc<Self>, uuid: &str, gruppo: &str) {
-        let gruppo = gruppi::normalizza(gruppo);
-        // si cambia solo quella macchina: il gruppo d'origine resta agli altri
-        let Some(attuale) = self.vm.borrow().iter().find(|(_, v)| v.uuid == uuid).map(|(p, _)| p.clone()) else { return };
-        let esito = config::carica_vm(&attuale).and_then(|mut vm| {
-            vm.gruppo = gruppo.clone();
-            config::salva_vm(&vm, &attuale)
-        });
-        if let Err(e) = esito {
-            return self.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile cambiare il gruppo delle macchine virtuali.")));
+    /// Che cosa succede rilasciando a quell'altezza dell'elenco (None = niente).
+    fn rilascio(&self, y: f64) -> Option<(gtk::ListBoxRow, Posto, gruppi::Spostati)> {
+        let elenco = &self.w().elenco;
+        let riga = elenco.row_at_y(y as i32)?;
+        let zona = riga.compute_bounds(elenco)?;
+        let mut posto = gruppi::posto(y - zona.y() as f64, zona.height() as f64);
+        let bersaglio = match self.righe.borrow().get(riga.index() as usize)? {
+            Voce::Macchina { indice, .. } => {
+                // il file di una macchina inaccessibile non si può cambiare
+                if posto == Posto::Dentro && self.vm.borrow().get(*indice)?.1.stato == StatoVm::Inaccessibile {
+                    return None;
+                }
+                Elemento::Macchina(*indice)
+            }
+            Voce::Gruppo { percorso, aperto, .. } => {
+                // sotto l'intestazione di un gruppo aperto c'è il suo contenuto
+                if *aperto && posto == Posto::Sotto {
+                    posto = Posto::Dentro;
+                }
+                Elemento::Gruppo(percorso.clone())
+            }
+        };
+        let oggetti: Vec<Elemento> = self.trascinate.borrow().iter().filter_map(|k| self.elemento(k)).collect();
+        let esito = gruppi::trascina(&oggetti, &bersaglio, posto, &self.gruppi_vm(), &self.glob.borrow().gruppi)?;
+        Some((riga, posto, esito))
+    }
+
+    /// Scrive il risultato di un trascinamento.
+    fn applica_rilascio(self: &Rc<Self>, x: gruppi::Spostati) {
+        let vms = self.vm.borrow().clone();
+        let mut errori = Vec::new();
+        for ((percorso, vm), nuovo) in vms.iter().zip(&x.gruppi) {
+            if gruppi::normalizza(&vm.gruppo) != *nuovo {
+                if let Err(e) = cambia_gruppo_vm(percorso, nuovo) {
+                    errori.push(format!("{}: {e}", vm.nome));
+                }
+            }
         }
-        self.cambia_gruppi(&|p| p.to_string(), Some(uuid), Chiave::Vm(uuid.to_string()));
+        let mut glob = Globale::carica();
+        // le macchine registrate nel frattempo restano in fondo
+        let posto = |u: &str| x.ordine.iter().position(|&i| vms[i].1.uuid == u).unwrap_or(usize::MAX);
+        glob.macchine.sort_by_key(|m| posto(&m.uuid));
+        glob.gruppi = x.salvati;
+        if let Err(e) = glob.salva() {
+            errori.push(e.to_string());
+        }
+        let poi = x
+            .selezione
+            .iter()
+            .map(|e| match e {
+                Elemento::Gruppo(p) => Chiave::Gruppo(p.clone()),
+                Elemento::Macchina(i) => Chiave::Vm(vms[*i].1.uuid.clone()),
+            })
+            .collect();
+        self.ricarica();
+        self.mostra_e_seleziona(poi);
+        self.errori_gruppo(&errori);
+    }
+
+    fn segna_rilascio(&self, dove: Option<(&gtk::ListBoxRow, Posto)>) {
+        let elenco = &self.w().elenco;
+        let mut i = 0;
+        while let Some(r) = elenco.row_at_index(i) {
+            for (classe, posto) in [("rilascio-sopra", Posto::Sopra), ("rilascio-sotto", Posto::Sotto), ("rilascio-dentro", Posto::Dentro)] {
+                if dove.is_some_and(|(d, p)| *d == r && p == posto) { r.add_css_class(classe) } else { r.remove_css_class(classe) }
+            }
+            i += 1;
+        }
+    }
+
+    /// Trascinamento delle righe dell'elenco. In VirtualBox si muove solo la
+    /// riga afferrata; qui, se fa parte di una selezione, si muovono tutte.
+    fn installa_trascinamento(self: &Rc<Self>, scorri: &gtk::ScrolledWindow) {
+        let elenco = self.w().elenco.clone();
+        let sorgente = gtk::DragSource::new();
+        sorgente.set_actions(gtk::gdk::DragAction::MOVE);
+        let debole = Rc::downgrade(self);
+        sorgente.connect_prepare(move |s, _, y| {
+            let g = debole.upgrade()?;
+            let elenco = &g.w().elenco;
+            let riga = elenco.row_at_y(y as i32)?;
+            // mentre si rinomina un gruppo si trascina il testo, non la riga
+            if riga.child().is_some_and(|c| c.is::<gtk::Entry>()) {
+                return None;
+            }
+            if !riga.is_selected() {
+                g.seleziona_riga(Some(&riga));
+            }
+            if g.bersagli().iter().any(|(_, v)| v.stato == StatoVm::Inaccessibile) {
+                return None;
+            }
+            *g.trascinate.borrow_mut() = g.chiavi_selezionate();
+            // accanto al puntatore, come VirtualBox: la riga d'arrivo resta visibile
+            s.set_icon(immagine_righe(elenco).as_ref(), 0, 0);
+            Some(gtk::gdk::ContentProvider::for_value(&glib::BoxedAnyObject::new(()).to_value()))
+        });
+        let debole = Rc::downgrade(self);
+        let area = scorri.downgrade();
+        sorgente.connect_drag_begin(move |_, _| {
+            let (debole, area) = (debole.clone(), area.clone());
+            glib::timeout_add_local(std::time::Duration::from_millis(30), move || {
+                let (Some(g), Some(area)) = (debole.upgrade(), area.upgrade()) else { return glib::ControlFlow::Break };
+                if g.trascinate.borrow().is_empty() {
+                    return glib::ControlFlow::Break;
+                }
+                let v = area.vadjustment();
+                v.set_value(v.value() + g.scorri_trascinando.get());
+                glib::ControlFlow::Continue
+            });
+        });
+        let debole = Rc::downgrade(self);
+        sorgente.connect_drag_end(move |_, _, _| {
+            if let Some(g) = debole.upgrade() {
+                g.trascinate.borrow_mut().clear();
+                g.scorri_trascinando.set(0.0);
+                g.segna_rilascio(None);
+            }
+        });
+        elenco.add_controller(sorgente);
+
+        let arrivo = gtk::DropTarget::new(glib::BoxedAnyObject::static_type(), gtk::gdk::DragAction::MOVE);
+        let debole = Rc::downgrade(self);
+        let area = scorri.downgrade();
+        arrivo.connect_motion(move |_, x, y| {
+            let Some(g) = debole.upgrade() else { return gtk::gdk::DragAction::empty() };
+            if let Some(area) = area.upgrade() {
+                let y = g.w().elenco.translate_coordinates(&area, x, y).map(|(_, y)| y).unwrap_or(0.0);
+                let alto = area.height() as f64;
+                g.scorri_trascinando.set(if y < 24.0 { -8.0 } else if y > alto - 24.0 { 8.0 } else { 0.0 });
+            }
+            let r = g.rilascio(y);
+            g.segna_rilascio(r.as_ref().map(|(riga, p, _)| (riga, *p)));
+            if r.is_some() { gtk::gdk::DragAction::MOVE } else { gtk::gdk::DragAction::empty() }
+        });
+        let debole = Rc::downgrade(self);
+        arrivo.connect_leave(move |_| {
+            if let Some(g) = debole.upgrade() {
+                g.scorri_trascinando.set(0.0);
+                g.segna_rilascio(None);
+            }
+        });
+        let debole = Rc::downgrade(self);
+        arrivo.connect_drop(move |_, _, _, y| {
+            let Some(g) = debole.upgrade() else { return false };
+            let Some((_, _, esito)) = g.rilascio(y) else { return false };
+            // l'elenco si ridisegna a trascinamento finito
+            glib::idle_add_local_once(move || g.applica_rilascio(esito));
+            true
+        });
+        elenco.add_controller(arrivo);
     }
 
     /// Macchina/Gruppo → Crea scorciatoia sul desktop: come VirtualBox, una
@@ -466,7 +698,7 @@ impl Gestore {
             if let Some(g) = gruppo.filter(|g| g != "/") {
                 self.apri_antenati(&g);
             }
-            *self.da_selezionare.borrow_mut() = Some(Chiave::Vm(uuid));
+            *self.da_selezionare.borrow_mut() = vec![Chiave::Vm(uuid)];
         }
         self.riempi_elenco();
     }
@@ -476,7 +708,7 @@ impl Gestore {
     /// gruppi, poi le macchine, in ordine alfabetico, senza scendere più in basso.
     fn ordina(self: &Rc<Self>) {
         let gv = self.gruppi_vm();
-        let livello = match self.voce_selezionata() {
+        let livello = match self.voci_selezionate().into_iter().next() {
             Some(Voce::Gruppo { percorso, .. }) => percorso,
             Some(Voce::Macchina { indice, .. }) => gv[indice].clone(),
             None => "/".into(),
@@ -499,25 +731,24 @@ impl Gestore {
     /// Gruppo → Separa gruppo: il contenuto sale di un livello.
     fn separa_gruppo(self: &Rc<Self>) {
         let Some(gruppo) = self.gruppo_selezionato() else { return };
-        // si seleziona il primo elemento che c'era dentro (VirtualBox li seleziona tutti)
+        // resta selezionato tutto quello che c'era dentro, come in VirtualBox
         let gv = self.gruppi_vm();
         let salvati = self.glob.borrow().gruppi.clone();
-        let primo = match gruppi::tutti(&gv, &salvati).into_iter().find(|p| gruppi::genitore(p) == gruppo) {
-            Some(sotto) => Chiave::Gruppo(gruppi::dopo_separa(&sotto, &gruppo)),
-            None => match gv.iter().position(|v| *v == gruppo) {
-                Some(i) => Chiave::Vm(self.vm.borrow()[i].1.uuid.clone()),
-                None => Chiave::Gruppo(gruppi::genitore(&gruppo)),
-            },
-        };
+        let mut contenuto: Vec<Chiave> = gruppi::tutti(&gv, &salvati)
+            .into_iter()
+            .filter(|p| gruppi::genitore(p) == gruppo)
+            .map(|p| Chiave::Gruppo(gruppi::dopo_separa(&p, &gruppo)))
+            .collect();
+        contenuto.extend(self.vm.borrow().iter().zip(&gv).filter(|(_, g)| **g == gruppo).map(|((_, v), _)| Chiave::Vm(v.uuid.clone())));
         let g2 = gruppo.clone();
-        self.cambia_gruppi(&move |p| gruppi::dopo_separa(p, &g2), None, primo);
+        self.cambia_gruppi(&move |p| gruppi::dopo_separa(p, &g2), &[], contenuto);
     }
 
     /// Gruppo → Rinomina gruppo: il nome si cambia nell'intestazione, come in
     /// VirtualBox (Invio conferma, Esc annulla).
     fn rinomina_gruppo(self: &Rc<Self>) {
         let Some(percorso) = self.gruppo_selezionato() else { return };
-        let Some(riga) = self.w().elenco.selected_row() else { return };
+        let Some(riga) = self.w().elenco.selected_rows().into_iter().next() else { return };
         let campo = gtk::Entry::new();
         campo.set_text(gruppi::nome(&percorso));
         campo.add_css_class("modifica-gruppo");
@@ -541,7 +772,7 @@ impl Gestore {
                     match nuovo {
                         Some(nuovo) if nuovo != percorso => {
                             let (v, n2) = (percorso.clone(), nuovo.clone());
-                            g.cambia_gruppi(&move |p| gruppi::sostituisci(p, &v, &n2), None, Chiave::Gruppo(nuovo));
+                            g.cambia_gruppi(&move |p| gruppi::sostituisci(p, &v, &n2), &[], vec![Chiave::Gruppo(nuovo)]);
                         }
                         _ => g.riempi_elenco(),
                     }
@@ -582,6 +813,7 @@ impl Gestore {
         self.aggiorna_contatori();
         let gruppo = self.gruppo_selezionato();
         let inaccessibile = self.selezionata_vm().is_some_and(|(_, v)| v.stato == StatoVm::Inaccessibile);
+        let piu_righe = self.voci_selezionate().len() > 1;
         w.btn_impostazioni.set_visible(gruppo.is_none() && !inaccessibile);
         for b in [w.btn_scarta.upcast_ref::<gtk::Widget>(), w.btn_avvia.upcast_ref(), w.btn_avvia_menu.upcast_ref()] {
             b.set_visible(!inaccessibile);
@@ -597,8 +829,11 @@ impl Gestore {
             let _ = WidgetExt::activate_action(&w.finestra, "win.scheda", Some(&"dettagli".to_variant()));
         }
         self.abilita(&["rinomina-gruppo", "separa-gruppo"], gruppo.is_some());
-        self.abilita(&["nuovo-gruppo", "sposta-in-gruppo"], self.selezionata().is_some());
-        if gruppo.is_some() {
+        self.abilita(&["nuovo-gruppo", "sposta-in-gruppo"], {
+            let m = self.macchine_selezionate();
+            !m.is_empty() && m.iter().all(|(_, v)| v.stato != StatoVm::Inaccessibile)
+        });
+        if gruppo.is_some() || piu_righe {
             let bersagli = self.bersagli();
             let vms: Vec<&Vm> = bersagli.iter().map(|(_, v)| v).filter(|v| v.stato != StatoVm::Inaccessibile).collect();
             // come VirtualBox: con una sola macchina i Dettagli completi
@@ -609,10 +844,13 @@ impl Gestore {
             }
             let ferma = vms.iter().any(|v| matches!(v.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata));
             let in_corso = vms.iter().any(|v| matches!(v.stato, StatoVm::InEsecuzione | StatoVm::InPausa));
-            self.abilita(&["impostazioni", "clona", "sposta", "rimuovi", "scarta"], false);
+            self.abilita(&["impostazioni", "clona", "sposta"], false);
+            // come VirtualBox: basta che una delle macchine lo permetta
+            self.abilita(&["rimuovi"], piu_righe && bersagli.iter().any(|(_, v)| rimovibile(v)));
+            self.abilita(&["scarta"], vms.iter().any(|v| v.stato == StatoVm::Salvata));
             // come VirtualBox: serve solo se qualche macchina è inaccessibile
             self.abilita(&["aggiorna"], vms.len() < bersagli.len());
-            self.abilita(&["mostra-cartella", "scorciatoia"], true);
+            self.abilita(&["mostra-cartella", "scorciatoia"], !vms.is_empty());
             self.abilita(&["avvia"], ferma);
             self.pulsante_avvia(ferma, vms.iter().filter(|v| esecuzione::finestra_apribile(&v.uuid)).count() > 0);
             self.abilita(&["pausa", "reset", "salva-stato", "spegnimento-acpi", "spegni"], in_corso);
@@ -686,18 +924,21 @@ impl Gestore {
     /// Come VirtualBox: i contatori compaiono sul gruppo selezionato e sui
     /// gruppi che contengono la riga selezionata; bianchi sulla riga selezionata.
     fn aggiorna_contatori(&self) {
-        let sel = self.w().elenco.selected_row().map(|r| r.index() as usize);
-        let percorso_sel = match self.voce_selezionata() {
-            Some(Voce::Gruppo { percorso, .. }) => Some(percorso),
-            Some(Voce::Macchina { indice, .. }) => self.vm.borrow().get(indice).map(|(_, v)| gruppi::normalizza(&v.gruppo)),
-            None => None,
-        };
+        let sel: Vec<usize> = self.w().elenco.selected_rows().iter().map(|r| r.index() as usize).collect();
+        let percorsi: Vec<String> = self
+            .voci_selezionate()
+            .into_iter()
+            .filter_map(|v| match v {
+                Voce::Gruppo { percorso, .. } => Some(percorso),
+                Voce::Macchina { indice, .. } => self.vm.borrow().get(indice).map(|(_, v)| gruppi::normalizza(&v.gruppo)),
+            })
+            .collect();
         let righe = self.righe.borrow();
         for (i, c) in self.contatori.borrow().iter().enumerate() {
             let (Some(c), Some(Voce::Gruppo { percorso, .. })) = (c, righe.get(i)) else { continue };
-            let mostra = percorso_sel.as_deref().is_some_and(|p| p != "/" && gruppi::dentro(p, percorso));
+            let mostra = percorsi.iter().any(|p| p != "/" && gruppi::dentro(p, percorso));
             c.set_visible(mostra);
-            let bianco = sel == Some(i);
+            let bianco = sel.contains(&i);
             let mut figlio = c.first_child();
             while let Some(f) = figlio {
                 if let Ok(img) = f.clone().downcast::<gtk::Image>() {
@@ -896,6 +1137,36 @@ fn barra_pulsanti() -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     b.add_css_class("barra-pulsanti");
     b
+}
+
+/// Cambia solo il gruppo nel file della macchina.
+fn cambia_gruppo_vm(percorso: &Path, gruppo: &str) -> std::io::Result<()> {
+    let mut vm = config::carica_vm(percorso)?;
+    vm.gruppo = gruppo.to_string();
+    config::salva_vm(&vm, percorso)
+}
+
+/// Una macchina accesa non si può togliere dall'elenco.
+fn rimovibile(vm: &Vm) -> bool {
+    matches!(vm.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata | StatoVm::Inaccessibile)
+}
+
+/// L'immagine delle righe selezionate, una sotto l'altra.
+fn immagine_righe(elenco: &gtk::ListBox) -> Option<gtk::gdk::Paintable> {
+    let mut righe = elenco.selected_rows();
+    righe.sort_by_key(|r| r.index());
+    let (mut alto, mut largo) = (0, 0);
+    let s = gtk::Snapshot::new();
+    for r in &righe {
+        // width() e height() non contano i margini interni: la misura intera è quella dell'immagine
+        let foto = gtk::WidgetPaintable::new(Some(r)).current_image();
+        let (l, a) = (foto.intrinsic_width(), foto.intrinsic_height());
+        foto.snapshot(&s, l as f64, a as f64);
+        s.translate(&gtk::graphene::Point::new(0.0, a as f32));
+        alto += a;
+        largo = largo.max(l);
+    }
+    s.to_paintable(Some(&gtk::graphene::Size::new(largo as f32, alto as f32)))
 }
 
 fn riga_macchina(vm: &Vm) -> gtk::ListBoxRow {
@@ -1235,7 +1506,9 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         aggiornando: Cell::new(false),
         righe: RefCell::new(Vec::new()),
         contatori: RefCell::new(Vec::new()),
-        da_selezionare: RefCell::new(None),
+        da_selezionare: RefCell::default(),
+        trascinate: RefCell::default(),
+        scorri_trascinando: Cell::new(0.0),
         trovate: RefCell::new(Vec::new()),
         trovata: Cell::new(0),
         usb_passati: Default::default(),
@@ -1327,8 +1600,8 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     divisore.set_position(630);
     let elenco = gtk::ListBox::new();
     elenco.add_css_class("elenco-macchine");
-    elenco.set_selection_mode(gtk::SelectionMode::Browse);
-    // tasto destro su una macchina: la seleziona e apre il menu della macchina
+    elenco.set_selection_mode(gtk::SelectionMode::Multiple);
+    // tasto destro su una macchina: la seleziona (se non lo è già) e apre il menu della macchina
     // (sull'area vuota niente, come in VirtualBox)
     {
         let clic = gtk::GestureClick::new();
@@ -1339,7 +1612,9 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
             let Some(riga) = el.row_at_y(y as i32) else { return };
             let Some(gestore) = debole.upgrade() else { return };
             gesto.set_state(gtk::EventSequenceState::Claimed);
-            el.select_row(Some(&riga));
+            if !riga.is_selected() {
+                gestore.seleziona_riga(Some(&riga));
+            }
             // agganciato alla finestra (non all'elenco, che può essere basso):
             // così il menu ha tutto lo spazio della finestra
             let Some(radice) = el.root() else { return };
@@ -1542,7 +1817,20 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     }
     {
         let g = g.clone();
-        elenco.connect_row_selected(move |_, _| g.selezione_cambiata());
+        // Ctrl+clic sull'unica riga selezionata: come VirtualBox, resta selezionata
+        let ultima = Cell::new(0);
+        elenco.connect_selected_rows_changed(move |el| {
+            if g.aggiornando.get() {
+                return;
+            }
+            match el.selected_rows().first() {
+                Some(r) => {
+                    ultima.set(r.index());
+                    g.selezione_cambiata();
+                }
+                None => el.select_row(el.row_at_index(ultima.get()).as_ref()),
+            }
+        });
     }
     {
         // doppio clic su una VM = Avvia, come in VirtualBox (GTK attiva al clic singolo se non lo si toglie)
@@ -1563,9 +1851,18 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         // clic sulla freccia di un gruppo
         let clic = gtk::GestureClick::new();
         clic.set_button(1);
+        // la riga si seleziona già quando si preme, come in VirtualBox
         let (g2, el) = (g.clone(), elenco.clone());
-        clic.connect_released(move |_, n, x, y| {
-            if n != 1 {
+        clic.connect_pressed(move |gesto, _, _, y| {
+            let con_tasti = gesto.current_event_state().intersects(gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::SHIFT_MASK);
+            if let Some(riga) = el.row_at_y(y as i32).filter(|r| !con_tasti && !r.is_selected()) {
+                g2.seleziona_riga(Some(&riga));
+            }
+        });
+        let (g2, el) = (g.clone(), elenco.clone());
+        clic.connect_released(move |gesto, n, x, y| {
+            let con_tasti = gesto.current_event_state().intersects(gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::SHIFT_MASK);
+            if n != 1 || con_tasti {
                 return;
             }
             let Some(riga) = el.row_at_y(y as i32) else { return };
@@ -1597,8 +1894,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
                         return glib::Propagation::Proceed;
                     }
                     if let Some(i) = g2.posizione(&Chiave::Gruppo(padre)) {
-                        let el = &g2.w().elenco;
-                        el.select_row(el.row_at_index(i as i32).as_ref());
+                        g2.seleziona_riga(g2.w().elenco.row_at_index(i as i32).as_ref());
                     }
                 }
                 _ => return glib::Propagation::Proceed,
@@ -1608,6 +1904,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         elenco.add_controller(tasti);
     }
 
+    g.installa_trascinamento(&scorri_elenco);
     installa_azioni(&g);
     // le voci di un menu nascono quando ci sono le loro azioni
     if let Some(p) = g.w().btn_avvia_menu.popover() {
@@ -1730,8 +2027,7 @@ fn installa_azioni(g: &Rc<Gestore>) {
         let g = g.clone();
         sposta_gruppo.connect_activate(move |_, p| {
             let Some(dest) = p.and_then(|v| v.get::<String>()) else { return };
-            let Some((_, vm)) = g.selezionata_vm() else { return };
-            g.sposta_in_gruppo_vm(&vm.uuid, &dest);
+            g.sposta_in_gruppo(&dest);
         });
     }
     win.add_action(&sposta_gruppo);
@@ -2554,16 +2850,24 @@ impl Gestore {
     }
 
     fn scarta_stato(self: &Rc<Self>) {
-        let Some((percorso, vm)) = self.selezionata_vm() else { return };
-        if vm.stato != StatoVm::Salvata {
+        let salvate: Vec<(PathBuf, Vm)> = self.bersagli().into_iter().filter(|(_, v)| v.stato == StatoVm::Salvata).collect();
+        if salvate.is_empty() {
             return;
         }
+        let nomi: Vec<&str> = salvate.iter().map(|(_, v)| v.nome.as_str()).collect();
+        let (domanda, effetto) = if nomi.len() == 1 {
+            ("Vuoi davvero scartare lo stato salvato della macchina virtuale",
+             "È come spegnerla: le applicazioni aperte e i dati non salvati della macchina andranno persi.")
+        } else {
+            ("Vuoi davvero scartare lo stato salvato delle macchine virtuali",
+             "È come spegnerle: le applicazioni aperte e i dati non salvati delle macchine andranno persi.")
+        };
         let d = gtk::MessageDialog::new(
             Some(&self.finestra()),
             gtk::DialogFlags::MODAL,
             gtk::MessageType::Question,
             gtk::ButtonsType::None,
-            &format!("{} «{}»?\n\n{}", tr("Vuoi davvero scartare lo stato salvato della macchina virtuale"), vm.nome, tr("È come spegnerla: le applicazioni aperte e i dati non salvati della macchina andranno persi.")),
+            &format!("{} «{}»?\n\n{}", tr(domanda), nomi.join("», «"), tr(effetto)),
         );
         d.add_button(&tr("Annulla"), gtk::ResponseType::Cancel);
         d.add_button(&tr("Scarta"), gtk::ResponseType::Accept);
@@ -2571,8 +2875,10 @@ impl Gestore {
         d.connect_response(move |d, r| {
             d.close();
             if r == gtk::ResponseType::Accept {
-                let _ = std::fs::remove_file(esecuzione::file_stato(&percorso));
-                g.imposta_stato(&percorso, StatoVm::Spenta);
+                for (percorso, _) in &salvate {
+                    let _ = std::fs::remove_file(esecuzione::file_stato(percorso));
+                    g.imposta_stato(percorso, StatoVm::Spenta);
+                }
             }
         });
         d.present();
@@ -2589,13 +2895,23 @@ thread_local! {
 impl Gestore {
     /// Macchina → Rimuovi: stesso dialogo di VirtualBox 7.2.
     fn rimuovi(self: &Rc<Self>) {
-        let Some((percorso, vm)) = self.selezionata_vm() else { return };
-        if vm.stato == StatoVm::Inaccessibile {
-            return self.rimuovi_inaccessibile(&vm);
+        let macchine: Vec<(PathBuf, Vm)> = {
+            let sessioni = self.sessioni.borrow();
+            self.bersagli().into_iter().filter(|(_, v)| rimovibile(v) && !sessioni.contains_key(&v.uuid)).collect()
+        };
+        match macchine.as_slice() {
+            [] => return,
+            [(_, vm)] if vm.stato == StatoVm::Inaccessibile => return self.rimuovi_inaccessibile(vm),
+            _ => {}
         }
-        if !matches!(vm.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata) || self.sessioni.borrow().contains_key(&vm.uuid) {
-            return;
-        }
+        let (domanda, file) = if macchine.len() == 1 {
+            ("Stai per rimuovere la seguente macchina virtuale dall'elenco delle macchine:",
+             "Vuoi eliminare anche dal disco i file che contengono la macchina virtuale? In questo modo saranno eliminati anche i file dei suoi dischi fissi virtuali, se non sono usati da un'altra macchina.")
+        } else {
+            ("Stai per rimuovere le seguenti macchine virtuali dall'elenco delle macchine:",
+             "Vuoi eliminare anche dal disco i file che contengono le macchine virtuali? In questo modo saranno eliminati anche i file dei loro dischi fissi virtuali, se non sono usati da un'altra macchina.")
+        };
+        let nomi: Vec<&str> = macchine.iter().map(|(_, v)| v.nome.as_str()).collect();
         let d = gtk::MessageDialog::new(
             Some(&self.finestra()),
             gtk::DialogFlags::MODAL,
@@ -2605,9 +2921,9 @@ impl Gestore {
         );
         d.set_markup(&format!(
             "{}\n\n<b>{}</b>\n\n{}",
-            glib::markup_escape_text(&tr("Stai per rimuovere la seguente macchina virtuale dall'elenco delle macchine:")),
-            glib::markup_escape_text(&vm.nome),
-            glib::markup_escape_text(&tr("Vuoi eliminare anche dal disco i file che contengono la macchina virtuale? In questo modo saranno eliminati anche i file dei suoi dischi fissi virtuali, se non sono usati da un'altra macchina."))
+            glib::markup_escape_text(&tr(domanda)),
+            glib::markup_escape_text(&nomi.join(", ")),
+            glib::markup_escape_text(&tr(file))
         ));
         d.add_button(&tr("Elimina tutti i file"), gtk::ResponseType::Other(1));
         d.add_button(&tr("Rimuovi solo"), gtk::ResponseType::Other(2));
@@ -2617,14 +2933,18 @@ impl Gestore {
         d.connect_response(move |d, r| {
             d.close();
             let mut glob = Globale::carica();
-            let errori = match r {
-                gtk::ResponseType::Other(1) => config::elimina_vm(&mut glob, &percorso, &vm),
-                gtk::ResponseType::Other(2) => {
+            if !matches!(r, gtk::ResponseType::Other(1 | 2)) {
+                return;
+            }
+            let mut errori = Vec::new();
+            for (percorso, vm) in &macchine {
+                // di una macchina che non si legge non si sa quali file eliminare
+                if r == gtk::ResponseType::Other(1) && vm.stato != StatoVm::Inaccessibile {
+                    errori.extend(config::elimina_vm(&mut glob, percorso, vm));
+                } else {
                     config::rimuovi_dall_elenco(&mut glob, &vm.uuid);
-                    Vec::new()
                 }
-                _ => return,
-            };
+            }
             if let Err(e) = glob.salva() {
                 g.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile salvare l'elenco delle macchine.")));
             }

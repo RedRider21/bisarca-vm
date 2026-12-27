@@ -75,8 +75,12 @@ impl Vista {
 pub enum Selezione {
     Niente,
     /// Una macchina: il suo gruppo e i gruppi in cui si può spostare.
+    /// Anche più macchine: `gruppo` è "/" se nessuna è in un gruppo.
     Macchina { gruppo: String, destinazioni: Vec<String> },
     Gruppo,
+    /// Più righe con almeno un gruppo: come VirtualBox, il menu delle macchine
+    /// ma senza spostamenti.
+    Miste,
 }
 
 /// Sottomenu «Sposta nel gruppo». Per una macchina, come VirtualBox 7.2:
@@ -323,7 +327,7 @@ pub fn barra(strumento: &str, sel: &Selezione, vista: Vista) -> gio::Menu {
         "home" => barra.append_submenu(Some(&tr("_Macchina")), &macchina_ridotto()),
         "macchine" => match sel {
             Selezione::Niente => barra.append_submenu(Some(&tr("_Macchina")), &macchina_ridotto()),
-            Selezione::Macchina { .. } => barra.append_submenu(Some(&tr("_Macchina")), &macchina_completo(sel, vista)),
+            Selezione::Macchina { .. } | Selezione::Miste => barra.append_submenu(Some(&tr("_Macchina")), &macchina_completo(sel, vista)),
             Selezione::Gruppo => barra.append_submenu(Some(&tr("_Gruppo")), &gruppo(true, vista)),
         },
         altro => {
