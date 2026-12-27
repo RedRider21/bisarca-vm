@@ -421,7 +421,8 @@ expander-widget.sezione-procedura > box > title > expander {
 
 /* titoli delle sezioni nei Dettagli: collegamenti alle Impostazioni */
 window.bisarca label.collegamento-sezione:hover {
-  text-decoration: underline;
+  border-bottom: 1px solid currentColor;
+  margin-bottom: -1px;
   color: #1f5fbf;
 }
 window.bisarca label.valore-modificabile:hover {
@@ -692,4 +693,8 @@ button.miniatura-istantanea {
   border: 1px solid #a8a8a8;
   border-radius: 0;
   background: #ffffff;
+}
+.riquadro-informazioni label.diverso {
+  border-bottom: 1px solid currentColor;
+  margin-bottom: -1px;
 }

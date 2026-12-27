@@ -252,7 +252,10 @@ comprese le schede nascoste.
   dati non presidiati, MAC secondo il criterio, `uuid_hardware` se si mantiene l'UUID), `esegui` lo esegue in un thread
   e `registra` aggiorna `Bisarca.json`. Nomi dei dischi come VirtualBox: «<clone>.<ext>», poi «<clone>-disk1.<ext>»…
 - Clone completo «Stato corrente»: `qemu-img convert -p -O <formato d'origine>` (unisce le eventuali basi); «Tutto»
-  (solo se la macchina ha istantanee, gruppo nascosto altrimenti): copia del file, che tiene le istantanee interne.
+  e «Ramo corrente» (solo se la macchina ha istantanee, gruppo nascosto altrimenti): `prepara_albero` copia ogni strato
+  dei dischi, le basi prima, e lo riappoggia alla copia della sua base; le istantanee del clone hanno UUID nuovi.
+- Clone collegato: sull'origine nasce l'istantanea «Base collegata per X e Y», come in VirtualBox; da un'istantanea
+  invece il clone si appoggia direttamente al suo disco e l'origine non cambia.
 - Clone collegato = l'equivalente QEMU di quello di VirtualBox: per ogni disco si crea un differenziale QCOW2 per il
   clone (`<clone>/Snapshots/{uuid}.qcow2`) e uno per l'origine (`<origine>/Snapshots/{uuid}.qcow2`), entrambi con
   la stessa base; la base diventa sola lettura e nel registro «Immutabile». `config::elimina_vm` considera usate
@@ -574,6 +577,23 @@ riprende la macchina e spiega il limite.
 - Linux di prova: `riferimenti/strumenti/mini-linux.sh <alpine.iso> <cartella>`.
 - Gestore e finestra della macchina seguono la data del file `.bvm` (`caldo::file_cambiato`).
 - Prova: `BISARCA_LINUX_PROVA=<iso> cargo test -- --ignored a_caldo` (i requisiti della ISO sono scritti nel test).
+
+## Istantanee (dopo la 0.7.0)
+
+- `src/istantanee.rs` (senza interfaccia) e `src/ui/istantanee.rs` (scheda, domande, barra di avanzamento).
+- Le istantanee interne di QCOW2 (`savevm`) sono in fila, vogliono tutti i dischi QCOW2 e fermano la macchina: non si
+  usano. Come VirtualBox, i dischi dell'istantanea restano fermi e la macchina scrive su differenziali
+  `Snapshots/{uuid}.qcow2`; ogni nodo dell'albero contiene la `Vm` di allora. Accanto: `{uuid}.stato` (memoria),
+  `.stato.json`, `.nvram`, `.tpm`, `.png`.
+- A macchina accesa: si preparano i differenziali (`blockdev-create`, `blockdev-add`), si salva la memoria con `migrate`
+  e `pause-before-switchover`; al «pre-switchover» la macchina è ferma, si copiano NVRAM e TPM e una `transaction`
+  sposta tutti i dischi insieme, poi si riparte. Se la memoria non converge in 20 secondi la macchina si ferma.
+  Se qualcosa non riesce si torna indietro con un `block-commit`.
+- Eliminare: il differenziale che dipende dal disco dell'istantanea si fonde nel disco (`qemu-img commit` o
+  `block-commit`). Il segno `interrotta` impedisce di ripristinare un'istantanea fusa a metà; l'eliminazione si può rifare.
+- Il file `.bvm` si scrive solo a lavoro finito; un `flock` sulla cartella evita due operazioni insieme.
+- `proteggi_dischi` prima dell'avvio: un disco fermo ricollegato a mano riceve un differenziale.
+- Prove: `cargo test istantanee`; con una macchina vera `BISARCA_LINUX_PROVA=<iso> cargo test -- --ignored istantanea_viva`.
 
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".

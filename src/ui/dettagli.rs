@@ -391,9 +391,12 @@ pub fn informazioni(allora: &Vm, adesso: &Vm, percorso: &std::path::Path, glob: 
             g.attach(&t, 1, 0, 2, 1);
             for (i, (voce, valore, _)) in righe.iter().enumerate() {
                 let uguale = oggi.iter().any(|(v, x, _)| v == voce && x == valore);
-                let testo = gtk::glib::markup_escape_text(valore);
-                let l = etichetta_markup(&if uguale { testo.to_string() } else { format!("<u>{testo}</u>") });
-                l.set_selectable(false);
+                let l = etichetta(valore);
+                if !uguale {
+                    // GTK 4.6 non disegna la sottolineatura del testo: la fa il bordo
+                    l.set_halign(gtk::Align::Start);
+                    l.add_css_class("diverso");
+                }
                 if voce.is_empty() {
                     g.attach(&l, 1, i as i32 + 1, 2, 1);
                 } else {

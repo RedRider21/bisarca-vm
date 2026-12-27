@@ -19,7 +19,7 @@ quando il programma gira su Linux o su Windows.
 | Gestore supporti (crea, ridimensiona, converte, compatta) | `qemu-img` | ✅ | ✅ |
 | Controller IDE / SATA / SCSI / NVMe / VirtIO / floppy | dispositivi QEMU equivalenti | ✅ | ✅ |
 | Cifratura del disco | LUKS dentro i file QCOW2, password all'avvio | ✅ | ⚠️ tappa 3 |
-| Istantanee, anche con la VM accesa | snapshot interni QCOW2 (`savevm`) | ✅ | ✅ |
+| Istantanee, anche con la VM accesa | dischi differenziali QCOW2 e memoria su file, coordinati da Bisarca (QMP `transaction`, `migrate`, `block-commit`) | ✅ | ✅ |
 | Salva lo stato della macchina | `savevm` / migrazione su file tramite QMP | ✅ | ✅ |
 | Clone completo / collegato | `qemu-img convert` / file di base (backing file) | ✅ | ✅ |
 | **Rete** | | | |

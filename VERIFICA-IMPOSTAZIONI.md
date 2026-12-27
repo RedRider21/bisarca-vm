@@ -33,6 +33,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Nome, cartella, tipo, sottotipo, versione | sì | `-name` (titolo della finestra) | ✅ rinomina di cartella, file e dischi provata |
 | Avanzate: appunti condivisi | sì | canale `com.redhat.spice.0` gestito da Bisarca (serve spice-vdagent nell'ospite) | ✅ testo e immagini, due sensi, direzione unica, finestra riaperta, stato salvato e ripreso, con spice-vdagent 0.22.1 in un ospite Linux; ⚠️ Windows da provare. Con la finestra di QEMU: solo testo, sempre nei due sensi |
 | Avanzate: trascinamento | sì | agente QEMU + aiutante `ospite/bisarca-ospite.rs` | ✅ ospite Linux (X11) nei due sensi, contenuto identico; ⚠️ Windows: solo verso l'ospite, da provare |
+| Avanzate: cartella delle istantanee | sì | cartella dei dischi differenziali e degli stati delle istantanee | ✅ bloccata finché la macchina ha istantanee |
 | Descrizione | sì | solo nel file della VM | ✅ |
 | Cifratura dischi (cifrario, password) | sì | LUKS nei QCOW2 (`src/cifratura.rs`), password chiesta all'avvio | ✅ provata: cifrare, cambiare password e cifrario, togliere la cifratura con contenuto identico; password sbagliata rifiutata; avvio dal disco cifrato, stato salvato e clone completo. VDI, VHD, VMDK e RAW diventano QCOW2. Cloni collegati: base e differenziali cambiano insieme, contenuto identico, avvio, Sposta e nuovi cloni provati |
 
