@@ -119,6 +119,9 @@ Obiettivo: lo zip su GitHub contiene tutto, chi lo scarica non deve installare a
 - [x] «Rete cloud [SPERIMENTALE]» nell'elenco (solo voce, come VirtualBox senza cloud configurato)
 - [x] Cifratura dei dischi (LUKS di QEMU, password all'avvio): cifra, cambia password o cifrario, toglie la cifratura
 
+## A progetto completato
+- [ ] Copia del repository su thecloners21 (deciso il 27/12/2026: non prima)
+
 ## Fatto (dal 20/12/2026)
 - [x] Gruppi, Ordina, Cerca, Crea scorciatoia sul desktop (`--startvm`) — 0.4.2
 - [x] Ctrl+A e tasti di scrittura nei campi di testo — 0.4.2
