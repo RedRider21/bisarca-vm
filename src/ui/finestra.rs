@@ -60,6 +60,9 @@ struct Widget {
     registri: Rc<super::registri::Registri>,
     /// Pulsanti della scheda Registri, al posto di quelli delle macchine.
     btn_registri: Vec<gtk::Widget>,
+    risorse: Rc<super::risorse::Scheda>,
+    btn_risorse: Vec<gtk::Widget>,
+    misure: Rc<super::risorse::Misure>,
     /// Pulsanti delle macchine (Nuova, Apri) e delle istantanee: gli uni o gli altri.
     btn_macchine: Vec<gtk::Widget>,
     btn_istantanee: Vec<gtk::Widget>,
@@ -92,6 +95,7 @@ pub struct Gestore {
     w: std::cell::OnceCell<Widget>,
     rete: std::cell::OnceCell<Rc<StrumentoRete>>,
     supporti: std::cell::OnceCell<Rc<StrumentoSupporti>>,
+    risorse: std::cell::OnceCell<Rc<super::risorse::Strumento>>,
     sorveglia: std::cell::OnceCell<gio::FileMonitor>,
     aggiornando: Cell<bool>,
     /// Righe dell'elenco (gruppi e macchine), nello stesso ordine del ListBox.
@@ -824,6 +828,7 @@ impl Gestore {
         self.mostra_selezione();
         self.aggiorna_istantanee();
         self.aggiorna_registri();
+        self.aggiorna_risorse();
     }
 
     /// Si sta guardando questa scheda?
@@ -833,6 +838,48 @@ impl Gestore {
 
     fn scheda_istantanee(&self) -> bool {
         self.scheda_aperta("istantanee")
+    }
+
+    fn da_guardare(v: &Vm) -> super::risorse::Macchina {
+        let accesa = !matches!(v.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata | StatoVm::Inaccessibile);
+        super::risorse::Macchina { uuid: v.uuid.clone(), nome: v.nome.clone(), cpu: v.sistema.cpu, accesa }
+    }
+
+    /// Grafici delle macchine scelte e strumento Risorse.
+    fn aggiorna_risorse(&self) {
+        let w = self.w();
+        let qui = self.scheda_aperta("risorse");
+        if qui {
+            w.risorse.imposta(self.bersagli().iter().filter(|(_, v)| v.stato != StatoVm::Inaccessibile).map(|(_, v)| Self::da_guardare(v)).collect());
+            w.btn_macchine.iter().for_each(|b| b.set_visible(false));
+        }
+        w.btn_risorse.iter().for_each(|b| b.set_visible(qui));
+        w.risorse.attiva(qui);
+    }
+
+    /// Un giro di misure, solo se qualcuno le sta guardando.
+    fn batti_risorse(self: &Rc<Self>) {
+        let (scheda, strumento) = (self.scheda_aperta("risorse"), *self.strumento.borrow() == "risorse");
+        if !(scheda || strumento) || !self.w().finestra.is_visible() {
+            return;
+        }
+        let macchine: Vec<_> = self.vm.borrow().iter().filter(|(_, v)| v.stato != StatoVm::Inaccessibile).map(|(_, v)| Self::da_guardare(v)).collect();
+        let accese: Vec<_> = macchine.iter().filter(|m| m.accesa).cloned().collect();
+        if let Some(s) = self.risorse.get().filter(|_| strumento) {
+            s.imposta(macchine);
+            s.batti(self.glob.borrow().cartella_macchine.clone());
+            s.aggiorna();
+        }
+        let d = Rc::downgrade(self);
+        let poi: Rc<dyn Fn()> = Rc::new(move || {
+            let Some(g) = d.upgrade() else { return };
+            if g.scheda_aperta("risorse") {
+                g.w().risorse.aggiorna();
+            } else if let Some(s) = g.risorse.get() {
+                s.aggiorna();
+            }
+        });
+        self.w().misure.batti(&accese, &poi);
     }
 
     /// Registri di tutte le macchine scelte, coi loro pulsanti e le loro azioni.
@@ -1025,7 +1072,7 @@ impl Gestore {
     }
 
     fn vista(&self) -> menu::Vista {
-        menu::Vista { esperto: self.glob.borrow().modalita == Modalita::Esperto, macchine: !self.vm.borrow().is_empty(), istantanee: self.w.get().is_some() && self.scheda_istantanee(), registri: self.w.get().is_some() && self.scheda_aperta("registri") }
+        menu::Vista { esperto: self.glob.borrow().modalita == Modalita::Esperto, macchine: !self.vm.borrow().is_empty(), istantanee: self.w.get().is_some() && self.scheda_istantanee(), registri: self.w.get().is_some() && self.scheda_aperta("registri"), risorse: self.w.get().is_some() && self.scheda_aperta("risorse") }
     }
 
     /// Mostra solo gli strumenti, le schede e le voci della modalità attuale.
@@ -1056,7 +1103,7 @@ impl Gestore {
             return;
         }
         let w = self.w();
-        let pagina = if matches!(id, "home" | "macchine" | "rete" | "supporti") { id } else { "altro" };
+        let pagina = if matches!(id, "home" | "macchine" | "rete" | "supporti" | "risorse") { id } else { "altro" };
         if pagina == "altro" {
             if let Some(p) = w.pagine.child_by_name("altro") {
                 w.pagine.remove(&p);
@@ -1472,6 +1519,32 @@ fn installa_istantanee(g: &Rc<Gestore>) {
     win.add_action(&a);
 }
 
+fn installa_risorse(g: &Rc<Gestore>) {
+    let r = &g.w().risorse;
+    let win = &g.w().finestra;
+    let d = Rc::downgrade(g);
+    r.azione_risorse().connect_activate(move |_, _| {
+        if let Some(g) = d.upgrade() {
+            g.mostra_strumento("risorse");
+            g.batti_risorse();
+        }
+    });
+    let d = Rc::downgrade(g);
+    let s = super::risorse::Strumento::nuovo(
+        g.w().misure.clone(),
+        Box::new(move |uuid| {
+            if let Some(g) = d.upgrade() {
+                g.mostra_strumento("macchine");
+                g.mostra_e_seleziona(vec![Chiave::Vm(uuid.into())]);
+                g.mostra_scheda("risorse");
+            }
+        }),
+    );
+    r.azioni.iter().chain(&s.azioni).for_each(|a| win.add_action(a));
+    g.w().pagine.add_named(&s.radice, Some("risorse"));
+    let _ = g.risorse.set(s);
+}
+
 fn installa_registri(g: &Rc<Gestore>) {
     let r = &g.w().registri;
     r.azioni.iter().for_each(|a| g.w().finestra.add_action(a));
@@ -1566,15 +1639,6 @@ fn pagina_segnaposto(id: &str) -> gtk::Box {
     pagina
 }
 
-fn pagina_scheda_segnaposto(testo: &str) -> gtk::Widget {
-    let l = etichetta(&tr(testo));
-    l.add_css_class("segnaposto");
-    l.set_margin_top(20);
-    l.set_margin_start(20);
-    l.set_valign(gtk::Align::Start);
-    l.upcast()
-}
-
 thread_local! {
     /// Il gestore, per la riga di comando (`--startvm`).
     static GESTORE: RefCell<std::rc::Weak<Gestore>> = RefCell::new(std::rc::Weak::new());
@@ -1636,6 +1700,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         w: std::cell::OnceCell::new(),
         rete: std::cell::OnceCell::new(),
         supporti: std::cell::OnceCell::new(),
+        risorse: std::cell::OnceCell::new(),
         sorveglia: std::cell::OnceCell::new(),
         aggiornando: Cell::new(false),
         righe: RefCell::new(Vec::new()),
@@ -1719,7 +1784,8 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     ];
     let btn_ist_clona = pulsante_grande("clona", "Clona", Some("win.ist-clona"));
     let btn_registri = super::registri::pulsanti();
-    btn_macchine.iter().chain(&btn_istantanee).chain(&btn_registri).for_each(|b| barra.append(b));
+    let btn_risorse = super::risorse::pulsanti();
+    btn_macchine.iter().chain(&btn_istantanee).chain(&btn_registri).chain(&btn_risorse).for_each(|b| barra.append(b));
     barra.append(&btn_ist_clona);
     barra.append(&separatore());
     let btn_impostazioni = pulsante_grande("impostazioni", "Impostazioni", Some("win.impostazioni"));
@@ -1828,6 +1894,8 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     let gestore_file = super::gestore_file::GestoreFile::nuovo();
     let istantanee = super::istantanee::Scheda::nuova();
     let registri = super::registri::Registri::nuovo();
+    let misure = Rc::<super::risorse::Misure>::default();
+    let risorse = super::risorse::Scheda::nuova(misure.clone());
     let mut pulsanti_scheda: Vec<(gtk::ToggleButton, gtk::Label)> = Vec::new();
     for (i, (id, nome, icona)) in SCHEDE.iter().enumerate() {
         let b = gtk::ToggleButton::new();
@@ -1845,11 +1913,11 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         b.set_action_target_value(Some(&id.to_variant()));
         barra_schede.append(&b);
         pulsanti_scheda.push((b, l));
-        let pagina = match *id {
+        let pagina: gtk::Widget = match *id {
             "dettagli" => contenuto_dettagli.clone().upcast(),
             "istantanee" => istantanee.radice.clone().upcast(),
             "registri" => registri.radice.clone().upcast(),
-            "risorse" => pagina_scheda_segnaposto("L'utilizzo delle risorse sarà mostrato qui durante l'esecuzione."),
+            "risorse" => risorse.radice.clone().upcast(),
             _ => gestore_file.radice.clone().upcast(),
         };
         schede.add_named(&pagina, Some(id));
@@ -1879,6 +1947,9 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         istantanee,
         registri,
         btn_registri,
+        risorse,
+        btn_risorse,
+        misure,
         btn_macchine,
         btn_istantanee,
         btn_ist_clona,
@@ -2054,6 +2125,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     }
     installa_istantanee(&g);
     installa_registri(&g);
+    installa_risorse(&g);
     g.ricarica();
     g.ricollega_sessioni();
     {
@@ -2062,6 +2134,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         glib::timeout_add_local(std::time::Duration::from_millis(1000), move || match debole.upgrade() {
             Some(g) => {
                 g.controlla_sessioni();
+                g.batti_risorse();
                 glib::ControlFlow::Continue
             }
             None => glib::ControlFlow::Break,

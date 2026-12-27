@@ -81,7 +81,10 @@ pub fn di_azione(azione: &str) -> Option<&'static str> {
         "non-disponibile::Importa profili" => "cloud-importa",
         "non-disponibile::Rimuovi profilo" => "cloud-rimuovi",
         "non-disponibile::Proprietà profilo" => "cloud-proprieta",
-        "non-disponibile::Utilizzo delle risorse" => "tool-risorse",
+        "ris-scheda" => "risorse-vai",
+        "att-esporta" => "risorse-esporta",
+        "att-risorse" => "tool-risorse",
+        "att-preferenze" => "risorse-preferenze",
         // finestra della macchina
         "istantanea" | "ist-crea" => "istantanea-crea",
         "ist-elimina" => "istantanea-elimina",
@@ -300,7 +303,7 @@ mod test {
     #[test]
     fn ogni_voce_ha_la_sua_icona() {
         use crate::ui::menu::{barra, contestuale_macchina, gruppo, Selezione, Vista};
-        let vista = Vista { esperto: true, macchine: true, istantanee: true, registri: true };
+        let vista = Vista { esperto: true, macchine: true, istantanee: true, registri: true, risorse: true };
         let sel = Selezione::Macchina { gruppo: "/a".into(), destinazioni: vec!["/b".into()] };
         for s in ["home", "macchine", "estensioni", "supporti", "rete", "cloud", "risorse"] {
             let b = barra(s, &sel, vista);

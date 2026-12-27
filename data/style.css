@@ -781,3 +781,29 @@ window.bisarca paned.horizontal > separator:dir(ltr) {
   margin: 0;
   padding: 0;
 }
+
+/* ---------- risorse ---------- */
+.pagina-risorse {
+  padding: 8px;
+  background-color: #faf9f8;
+}
+.grafico-risorse {
+  background-color: #ffffff;
+  padding: 2px 0;
+}
+.computer-risorse {
+  padding: 8px;
+}
+.tabella-risorse button {
+  border-radius: 0;
+  min-height: 0;
+  padding: 1px 4px;
+  font-weight: normal;
+}
+.tabella-risorse row {
+  padding: 0;
+  min-height: 0;
+}
+.tabella-risorse .cella {
+  padding: 1px 4px;
+}

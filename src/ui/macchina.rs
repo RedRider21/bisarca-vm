@@ -58,6 +58,7 @@ struct Finestra {
     integrazione: Cell<Option<bool>>,
     gestore_file: RefCell<Option<(gtk::Window, Rc<super::gestore_file::GestoreFile>)>>,
     registri: RefCell<glib::WeakRef<gtk::Window>>,
+    sessione: RefCell<glib::WeakRef<gtk::Window>>,
     menu: gtk::PopoverMenuBar,
     stato: gtk::Box,
     freccia: gtk::Image,
@@ -211,6 +212,7 @@ impl Finestra {
             integrazione: Cell::new(None),
             gestore_file: RefCell::new(None),
             registri: Default::default(),
+            sessione: Default::default(),
             menu,
             stato,
             freccia: icone::immagine("stato-tastiera", 16),
@@ -1770,17 +1772,27 @@ impl Finestra {
     }
 
     fn informazioni(self: &Rc<Self>) {
+        if let Some(w) = self.sessione.borrow().upgrade().filter(|w| w.is_visible()) {
+            return w.present();
+        }
         let (l, a) = self.schermo.dimensione_macchina();
         let g = self.clone();
         glib::spawn_future_local(async move {
             let cpu = qmp(&g.qmp, "query-cpus-fast", json!({})).await.ok().and_then(|v| v.as_array().map(|a| a.len())).unwrap_or(0);
             let ver = qmp(&g.qmp, "query-version", json!({})).await.ok().and_then(|v| Some(format!("{}.{}.{}", v["qemu"]["major"], v["qemu"]["minor"], v["qemu"]["micro"]))).unwrap_or_default();
             let vm = g.vm.borrow().clone();
-            let testo = format!(
-                "{}: {}\n{}: {l}x{a}\n{}: {cpu}\n{}: {} MB\n{}: {}\n{}: QEMU {ver}",
-                tr("Nome"), vm.nome, tr("Risoluzione"), tr("Processori"), tr("Memoria di base"), vm.sistema.memoria_mb, tr("Scheda grafica"), vm.schermo.scheda.etichetta(), tr("Motore")
-            );
-            g.messaggio(gtk::MessageType::Info, &testo);
+            let dati = [
+                ("Nome", vm.nome.clone()),
+                ("Risoluzione", format!("{l}x{a}")),
+                ("Processori", cpu.to_string()),
+                ("Memoria di base", format!("{} MB", vm.sistema.memoria_mb)),
+                ("Scheda grafica", vm.schermo.scheda.etichetta().to_string()),
+                ("Motore", format!("QEMU {ver}")),
+            ]
+            .map(|(n, v)| (tr(n), v));
+            let m = super::risorse::Macchina { uuid: vm.uuid.clone(), nome: vm.nome.clone(), cpu: vm.sistema.cpu, accesa: true };
+            let w = super::risorse::finestra_sessione(g.finestra.upcast_ref(), m, &dati);
+            g.sessione.replace(w.downgrade());
         });
     }
 }

@@ -100,6 +100,26 @@ pub struct Globale {
     pub reti_solo_host: Vec<ReteSoloHost>,
     /// Pannello Preferenze del visualizzatore dei registri.
     pub registri: AspettoRegistri,
+    /// Grafici e tabella delle risorse.
+    pub risorse: AspettoRisorse,
+}
+
+/// Come si vedono le risorse.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AspettoRisorse {
+    pub colore1: String,
+    pub colore2: String,
+    /// Chiavi di `ui::risorse::COLONNE`.
+    pub colonne_nascoste: Vec<String>,
+    /// Nello strumento anche le macchine spente.
+    pub tutte: bool,
+}
+
+impl Default for AspettoRisorse {
+    fn default() -> Self {
+        AspettoRisorse { colore1: "#ff00ff".into(), colore2: "#0000ff".into(), colonne_nascoste: Vec::new(), tutte: false }
+    }
 }
 
 /// Come si vedono i registri.
@@ -205,6 +225,7 @@ impl Default for Globale {
             dettagli_chiusi: Vec::new(),
             istantanee_proprieta: false,
             registri: Default::default(),
+            risorse: Default::default(),
             gruppi: Vec::new(),
             preferenze: Preferenze::default(),
             modalita: Modalita::NonScelta,

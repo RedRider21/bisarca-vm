@@ -988,6 +988,10 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         }
     }
 
+    // ---------------- Memoria usata dall'ospite (src/risorse.rs) ----------------
+    // in fondo: gli altri dispositivi PCI restano al loro posto e gli stati salvati prima si riprendono
+    arg(&["-device", "virtio-balloon-pci,id=memoria"]);
+
     // ---------------- Controllo e stato salvato ----------------
     arg(&["-qmp", &format!("unix:{},server=on,wait=off", esc(&avvio.qmp.to_string_lossy()))]);
     if let Some((file, comandi)) = &avvio.registro_eventi {

@@ -40,6 +40,7 @@ pub struct Vista {
     pub istantanee: bool,
     /// Lo stesso per la scheda Registri.
     pub registri: bool,
+    pub risorse: bool,
 }
 
 impl Vista {
@@ -305,6 +306,39 @@ pub fn registro() -> gio::Menu {
     m
 }
 
+/// Menu «Utilizzo delle risorse» della scheda, come VirtualBox 7.2.
+fn attivita() -> gio::Menu {
+    let m = gio::Menu::new();
+    sezione(&m, &[("Esporta...", "win.att-esporta"), ("Risorse...", "win.att-risorse"), ("Preferenze", "win.att-preferenze")]);
+    m
+}
+
+/// Tasto destro su un grafico; la torta e l'area ci sono solo per CPU e RAM.
+pub fn contestuale_grafico(a_torta: bool) -> gio::Menu {
+    let m = gio::Menu::new();
+    sezione(&m, &[("Esporta", "win.att-esporta")]);
+    let v = [("Ripristina", "win.att-azzera"), ("Mostra grafico a torta", "win.att-torta"), ("Traccia grafico ad area", "win.att-area")];
+    sezione(&m, if a_torta { &v } else { &v[..1] });
+    m
+}
+
+/// Le colonne della tabella delle risorse, con la spunta.
+pub fn colonne_risorse() -> gio::Menu {
+    let m = gio::Menu::new();
+    for (k, titolo) in super::risorse::COLONNE {
+        voce(&m, titolo, &format!("win.ris-col-{k}"));
+    }
+    m
+}
+
+/// Tasto destro nella tabella delle risorse.
+pub fn contestuale_risorse() -> gio::Menu {
+    let m = gio::Menu::new();
+    sezione(&m, &[("Utilizzo delle risorse", "win.ris-scheda")]);
+    sezione(&m, &[("Elenca tutte le macchine virtuali", "win.ris-tutte")]);
+    m
+}
+
 /// Tasto destro sul testo di un registro.
 pub fn contestuale_registro() -> gio::Menu {
     let m = gio::Menu::new();
@@ -375,7 +409,8 @@ fn menu_strumento(strumento: &str) -> (String, gio::Menu) {
             "Cloud"
         }
         _ => {
-            sezione(&m, &[("Utilizzo delle risorse", "win.non-disponibile::Utilizzo delle risorse")]);
+            icone_menu::aggiungi_sottomenu(&m, "Colonne", &tr("Colonne"), &colonne_risorse());
+            voce(&m, "Utilizzo delle risorse", "win.ris-scheda");
             "Risorse"
         }
     };
@@ -406,6 +441,9 @@ pub fn barra(strumento: &str, sel: &Selezione, vista: Vista) -> gio::Menu {
     if strumento == "macchine" && vista.registri {
         barra.append_submenu(Some(&tr("_Log")), &registro());
     }
+    if strumento == "macchine" && vista.risorse {
+        barra.append_submenu(Some(&tr("_Utilizzo delle risorse")), &attivita());
+    }
     barra.append_submenu(Some(&tr("_Aiuto")), &aiuto());
     barra
 }
@@ -433,7 +471,7 @@ mod test {
     fn voci_nascoste_in_base() {
         let sel = Selezione::Macchina { gruppo: "/".into(), destinazioni: vec![] };
         let elenco = |esperto| {
-            let vista = Vista { esperto, macchine: true, istantanee: true, registri: true };
+            let vista = Vista { esperto, macchine: true, istantanee: true, registri: true, risorse: true };
             let mut v = Vec::new();
             azioni(barra("macchine", &sel, vista).upcast_ref(), &mut v);
             azioni(contestuale_macchina(&sel, vista).upcast_ref(), &mut v);
