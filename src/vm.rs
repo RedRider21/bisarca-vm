@@ -569,13 +569,20 @@ pub struct Usb {
     pub filtri: Vec<FiltroUsb>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CartellaCondivisa {
     pub nome: String,
     pub percorso: String,
     pub sola_lettura: bool,
     pub montaggio_automatico: bool,
     pub punto_di_montaggio: String,
+    /// Vale finché la macchina è accesa: non si salva nel file.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub di_passaggio: bool,
+    /// Posto occupato nella macchina accesa (`caldo::posti`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub posto: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

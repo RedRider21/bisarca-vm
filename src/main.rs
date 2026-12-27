@@ -7,6 +7,7 @@
 
 mod aggiornamenti;
 mod avvisi;
+mod caldo;
 mod cifratura;
 mod config;
 mod clonazione;
@@ -20,6 +21,7 @@ mod iso9660;
 mod non_presidiata;
 mod qemu;
 mod registrazione;
+mod remoto;
 mod rete;
 mod reti;
 #[cfg(target_os = "linux")]
@@ -79,6 +81,16 @@ fn main() -> glib::ExitCode {
     let arg: Vec<String> = std::env::args().collect();
     if arg.get(1).map(String::as_str) == Some("--registra") {
         return match registrazione::da_riga(arg.get(2).map(String::as_str).unwrap_or_default()) {
+            Ok(()) => glib::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
+    // porta sulla rete lo schermo di una macchina (lo avvia Bisarca)
+    if arg.get(1).map(String::as_str) == Some("--remoto") {
+        return match remoto::servi(std::path::Path::new(arg.get(2).map(String::as_str).unwrap_or_default())) {
             Ok(()) => glib::ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{e}");

@@ -664,6 +664,7 @@ pub fn registra(p: &Parametri) -> Result<(), String> {
     let passo = Duration::from_secs_f64(1.0 / p.fps as f64);
     let mut prossimo = inizio;
     let mut rifiniture = 0;
+    let ferma = p.socket.with_file_name(FERMA);
     let mut copia = Immagine::default();
     loop {
         let t = inizio.elapsed();
@@ -676,7 +677,7 @@ pub fn registra(p: &Parametri) -> Result<(), String> {
                 copia.a = sc.im.a;
                 copia.dati.clone_from(&sc.im.dati);
             }
-            (nuova, sc.chiuso)
+            (nuova, sc.chiuso || ferma.exists())
         };
         let ms = t.as_millis() as u64;
         if let Some(v) = video.as_mut() {
@@ -725,15 +726,48 @@ pub fn registra(_p: &Parametri) -> Result<(), String> {
 pub fn da_riga(file: &str) -> Result<(), String> {
     let t = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
     let p: Parametri = serde_json::from_str(&t).map_err(|e| format!("{file}: {e}"))?;
-    registra(&p)
+    let esito = registra(&p);
+    let _ = std::fs::remove_file(p.socket.with_file_name("registra.viva"));
+    esito
+}
+
+const FERMA: &str = "registra.ferma";
+
+/// Chiude il filmato in corso e aspetta che sia completo.
+pub fn ferma(run: &Path) {
+    if !run.join("registra.viva").exists() {
+        return;
+    }
+    let _ = std::fs::write(run.join(FERMA), "");
+    let inizio = Instant::now();
+    while run.join("registra.viva").exists() && inizio.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Comincia a registrare secondo le impostazioni di `vm`.
+pub fn avvia_per(vm: &Vm, percorso_vm: &Path, socket: &Path, run: &Path) -> Result<(), String> {
+    let adesso = gtk::glib::DateTime::now_local().and_then(|d| d.format("%Y-%m-%dT%H-%M-%S")).map(|s| s.to_string()).unwrap_or_default();
+    let Some(p) = Parametri::da_vm(vm, percorso_vm, socket, &adesso) else { return Ok(()) };
+    if !p.video && !p.audio {
+        return Err("Registrazione «Solo audio», ma l'audio della macchina è disattivato: non viene registrato nulla.".into());
+    }
+    let _ = std::fs::remove_file(run.join(FERMA));
+    let registro = crate::esecuzione::file_registro(percorso_vm).with_file_name("Registrazione.log");
+    avvia(&p, run, &registro).map_err(|e| format!("La registrazione non è partita: {e}"))
 }
 
 /// Avvia il processo che registra. Il registro va accanto a quello di QEMU.
-pub fn avvia(p: &Parametri, run: &Path, registro: &Path) -> Result<(), String> {
+fn avvia(p: &Parametri, run: &Path, registro: &Path) -> Result<(), String> {
+    let viva = run.join("registra.viva");
+    std::fs::write(&viva, "").map_err(|e| e.to_string())?;
     if cfg!(test) {
         // nei test l'eseguibile è quello dei test
         let p = p.clone();
-        std::thread::spawn(move || registra(&p).unwrap_or_else(|e| eprintln!("registrazione: {e}")));
+        std::thread::spawn(move || {
+            registra(&p).unwrap_or_else(|e| eprintln!("registrazione: {e}"));
+            let _ = std::fs::remove_file(viva);
+        });
         return Ok(());
     }
     let json = run.join("registra.json");

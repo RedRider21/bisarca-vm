@@ -9,6 +9,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 
 use super::campi::*;
+use crate::caldo::Accesso;
 use crate::ui::icone;
 use crate::ui::util::tr;
 use crate::vm::{CartellaCondivisa, ControllerUsb, FiltroUsb};
@@ -21,7 +22,7 @@ fn pulsante_icona(icona: &str, suggerimento: &str) -> gtk::Button {
     b
 }
 
-pub fn usb(m: &Modello) -> Sezione {
+pub fn usb(m: &Modello, accesso: Accesso) -> Sezione {
     let u = m.borrow().usb.clone();
     let corpo = gtk::Box::new(gtk::Orientation::Vertical, 6);
     corpo.set_margin_start(10);
@@ -246,9 +247,14 @@ pub fn usb(m: &Modello) -> Sezione {
         });
     }
 
-    let dip: Vec<gtk::Widget> = vec![radio.upcast(), lf.upcast(), h.upcast(), permesso.upcast()];
+    let dip: Vec<gtk::Widget> = vec![radio.clone().upcast(), lf.upcast(), h.upcast(), permesso.upcast()];
     let attiva = move |on: bool| dip.iter().for_each(|w| w.set_sensitive(on));
+    let radio2 = radio.clone();
     attiva(u.abilitato);
+    if !accesso.pieno() {
+        abil.set_sensitive(false);
+        radio2.set_sensitive(false);
+    }
     {
         let m = m.clone();
         abil.connect_toggled(move |c| {
@@ -358,15 +364,9 @@ fn icona_testo(icona: &str, testo: &str) -> gtk::Box {
 }
 
 /// Finestra "Aggiungi/Modifica condivisione".
-fn finestra_cartella(padre: Option<&gtk::Window>, iniziale: Option<CartellaCondivisa>, fatto: impl Fn(CartellaCondivisa) + 'static) {
+fn finestra_cartella(padre: Option<&gtk::Window>, accesa: bool, iniziale: Option<CartellaCondivisa>, fatto: impl Fn(CartellaCondivisa) + 'static) {
     let modifica = iniziale.is_some();
-    let c = iniziale.unwrap_or(CartellaCondivisa {
-        nome: String::new(),
-        percorso: String::new(),
-        sola_lettura: false,
-        montaggio_automatico: false,
-        punto_di_montaggio: String::new(),
-    });
+    let c = iniziale.unwrap_or_default();
     let d = gtk::Window::builder()
         .title(tr(if modifica { "Modifica condivisione" } else { "Aggiungi condivisione" }))
         .modal(true)
@@ -394,6 +394,11 @@ fn finestra_cartella(padre: Option<&gtk::Window>, iniziale: Option<CartellaCondi
     g.attach(&auto, 1, 3, 1, 1);
     let punto = campo_testo(&c.punto_di_montaggio);
     riga(&g, 4, "Punto di m_ontaggio:", &punto);
+    // solo a macchina accesa: senza la spunta la cartella dura fino allo spegnimento
+    let permanente = casella("_Rendi permanente", modifica && !c.di_passaggio);
+    if accesa {
+        g.attach(&permanente, 1, 5, 1, 1);
+    }
     {
         let (percorso, nome, d) = (percorso.clone(), nome.clone(), d.clone());
         sfoglia.connect_clicked(move |_| {
@@ -448,6 +453,8 @@ fn finestra_cartella(padre: Option<&gtk::Window>, iniziale: Option<CartellaCondi
                 sola_lettura: sola.is_active(),
                 montaggio_automatico: auto.is_active(),
                 punto_di_montaggio: punto.text().trim().to_string(),
+                di_passaggio: accesa && !permanente.is_active(),
+                ..Default::default()
             });
             d2.close();
         });
@@ -455,7 +462,9 @@ fn finestra_cartella(padre: Option<&gtk::Window>, iniziale: Option<CartellaCondi
     d.present();
 }
 
-pub fn cartelle(m: &Modello, finestra: Rc<RefCell<Option<gtk::Window>>>) -> Sezione {
+pub fn cartelle(m: &Modello, finestra: Rc<RefCell<Option<gtk::Window>>>, a: Accesso) -> Sezione {
+    // riga dell'elenco → cartella (None = intestazione)
+    let righe: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
     let h = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     h.set_margin_start(10);
     h.set_margin_end(10);
@@ -493,12 +502,17 @@ pub fn cartelle(m: &Modello, finestra: Rc<RefCell<Option<gtk::Window>>>) -> Sezi
     }
 
     let riempi: Rc<dyn Fn()> = {
-        let (m, lista) = (m.clone(), lista.clone());
+        let (m, lista, righe) = (m.clone(), lista.clone(), righe.clone());
         Rc::new(move || {
             while let Some(r) = lista.row_at_index(0) {
                 lista.remove(&r);
             }
-            let intest = gtk::Label::new(Some(&tr("Cartelle della macchina")));
+            righe.borrow_mut().clear();
+            for di_passaggio in [false, true] {
+                if di_passaggio && !a.accesa() {
+                    break;
+                }
+            let intest = gtk::Label::new(Some(&tr(if di_passaggio { "Cartelle di passaggio" } else { "Cartelle della macchina" })));
             intest.set_xalign(0.0);
             intest.set_margin_start(16);
             let r0 = gtk::ListBoxRow::new();
@@ -506,7 +520,8 @@ pub fn cartelle(m: &Modello, finestra: Rc<RefCell<Option<gtk::Window>>>) -> Sezi
             r0.set_selectable(false);
             r0.set_activatable(false);
             lista.append(&r0);
-            for c in m.borrow().cartelle_condivise.iter() {
+            righe.borrow_mut().push(None);
+            for (i, c) in m.borrow().cartelle_condivise.iter().enumerate().filter(|(_, c)| c.di_passaggio == di_passaggio) {
                 let g = gtk::Grid::new();
                 g.set_column_spacing(14);
                 g.set_margin_start(30);
@@ -527,19 +542,21 @@ pub fn cartelle(m: &Modello, finestra: Rc<RefCell<Option<gtk::Window>>>) -> Sezi
                     g.attach(&l, i as i32, 0, 1, 1);
                 }
                 lista.append(&g);
+                righe.borrow_mut().push(Some(i));
+            }
             }
         })
     };
     riempi();
     let indice = {
         let lista = lista.clone();
-        move || lista.selected_row().map(|r| r.index() as usize).filter(|i| *i >= 1).map(|i| i - 1)
+        move || lista.selected_row().and_then(|r| righe.borrow().get(r.index() as usize).copied().flatten())
     };
     {
         let (m, rf, f) = (m.clone(), riempi.clone(), finestra.clone());
         aggiungi.connect_clicked(move |_| {
             let (m, rf) = (m.clone(), rf.clone());
-            finestra_cartella(f.borrow().as_ref(), None, move |c| {
+            finestra_cartella(f.borrow().as_ref(), a.accesa(), None, move |c| {
                 m.borrow_mut().cartelle_condivise.push(c);
                 rf();
             });
@@ -551,7 +568,7 @@ pub fn cartelle(m: &Modello, finestra: Rc<RefCell<Option<gtk::Window>>>) -> Sezi
             let Some(i) = ind() else { return };
             let attuale = m.borrow().cartelle_condivise.get(i).cloned();
             let (m, rf) = (m.clone(), rf.clone());
-            finestra_cartella(f.borrow().as_ref(), attuale, move |c| {
+            finestra_cartella(f.borrow().as_ref(), a.accesa(), attuale, move |c| {
                 m.borrow_mut().cartelle_condivise[i] = c;
                 rf();
             });

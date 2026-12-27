@@ -84,6 +84,7 @@ Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasport
 ## ▶ RIPARTIRE DA QUI (26/12/2026, mattina)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
 Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Fatto il punto 7 (controlla aggiornamenti). Fatto il punto 8 (ripristina tutti gli avvisi). Fatto il punto 9 (Aiuto). Fatto il punto 10 (Base/Esperto). Fatto il punto 11 (icone nei menu, macchine inaccessibili). Fatto il punto 12 (selezione multipla e trascinamento). Prossimo: **punto 13**, impostazioni a macchina accesa.
+**Alla prossima pubblicazione (richiesto il 27/12/2026):** README su GitHub e sito (italiano e inglese) devono menzionare ed elencare tutte le parti software scritte ex novo per dare funzioni che in QEMU non esistevano (elenco ricavato dal codice, distinguendo ciò che QEMU faceva già).
 Da provare ancora: finestra sullo schermo vero e in una sessione Wayland, pacchetto zip con la finestra nuova. Poi proporre la 0.8.0.
 
 ### Punto precedente (26/12/2026)

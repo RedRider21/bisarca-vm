@@ -15,6 +15,7 @@ use gtk::{gio, glib};
 use super::strumento_rete::Strumento as StrumentoRete;
 use super::util::{etichetta, etichetta_markup, svuota, tr};
 use super::{dettagli, icone, icone_menu, menu};
+use crate::caldo::{self, Accesso};
 use crate::config::{self, Globale, Modalita};
 use crate::esecuzione::{self, Sessione};
 use crate::gruppi::{self, Elemento, Posto, Voce};
@@ -100,7 +101,10 @@ pub struct Gestore {
     usb_passati: std::sync::Arc<std::sync::Mutex<HashMap<String, Vec<String>>>>,
     /// Cartelle condivise automatiche: per ogni macchina accesa, il segnale
     /// che ferma il suo «montatore».
-    montatori: RefCell<HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>>,
+    /// Per macchina: script di montaggio in uso e segnale per fermarlo.
+    montatori: RefCell<HashMap<String, (String, std::sync::Arc<std::sync::atomic::AtomicBool>)>>,
+    /// Ultima modifica vista del file delle macchine accese.
+    file_visti: RefCell<HashMap<PathBuf, Option<std::time::SystemTime>>>,
     /// VM in esecuzione, per uuid.
     sessioni: RefCell<HashMap<String, Sessione>>,
 }
@@ -1036,13 +1040,7 @@ impl Gestore {
     fn apri_impostazioni(self: &Rc<Self>, sezione: Option<&str>) {
         let Some(i) = self.selezionata() else { return };
         let Some((percorso, attuale)) = self.vm.borrow().get(i).cloned() else { return };
-        if !matches!(attuale.stato, StatoVm::Spenta | StatoVm::Interrotta) {
-            self.messaggio(
-                gtk::MessageType::Info,
-                "Le impostazioni si possono modificare solo con la macchina spenta.\n\nSpegni la macchina oppure, se ha uno stato salvato, scartalo.",
-            );
-            return;
-        }
+        let accesso = Accesso::di(attuale.stato);
         let vm = match crate::config::carica_vm(&percorso) {
             Ok(vm) => vm,
             Err(e) => {
@@ -1055,6 +1053,7 @@ impl Gestore {
             &self.finestra(),
             percorso,
             vm,
+            accesso,
             Globale::carica(),
             sezione,
             Rc::new(move || g.ricarica()),
@@ -1062,18 +1061,12 @@ impl Gestore {
     }
 
     /// Cambia la macchina selezionata da un editor rapido dei Dettagli: come le
-    /// Impostazioni, solo a macchina spenta; il nome nuovo rinomina anche
+    /// Impostazioni, a macchina accesa solo quello che si può; il nome nuovo rinomina anche
     /// cartella e file.
     fn modifica_selezionata(self: &Rc<Self>, f: Box<dyn FnOnce(&mut Vm, &mut Globale)>) {
         let Some(i) = self.selezionata() else { return };
         let Some((percorso, attuale)) = self.vm.borrow().get(i).cloned() else { return };
-        if !matches!(attuale.stato, StatoVm::Spenta | StatoVm::Interrotta) {
-            self.messaggio(
-                gtk::MessageType::Info,
-                "Le impostazioni si possono modificare solo con la macchina spenta.\n\nSpegni la macchina oppure, se ha uno stato salvato, scartalo.",
-            );
-            return;
-        }
+        let accesso = Accesso::di(attuale.stato);
         let mut vm = match crate::config::carica_vm(&percorso) {
             Ok(vm) => vm,
             Err(e) => {
@@ -1083,7 +1076,18 @@ impl Gestore {
         };
         let vecchio = vm.nome.clone();
         let mut g = Globale::carica();
+        let disco = vm.clone();
         f(&mut vm, &mut g);
+        if !accesso.pieno() {
+            let foto = |v: &Vm| serde_json::to_string(v).unwrap_or_default();
+            vm = caldo::fondi(&disco, &vm, accesso);
+            if foto(&vm) == foto(&disco) {
+                return self.messaggio(
+                    gtk::MessageType::Info,
+                    "Questa impostazione si può cambiare solo con la macchina spenta.\n\nSpegni la macchina oppure, se ha uno stato salvato, scartalo.",
+                );
+            }
+        }
         let esito = crate::config::rinomina_vm(&mut g, &percorso, &mut vm, &vecchio)
             .and_then(|nuovo| crate::config::salva_vm(&vm, &nuovo))
             .and_then(|_| g.salva());
@@ -1092,6 +1096,10 @@ impl Gestore {
                 gtk::MessageType::Error,
                 &format!("{}\n\n{e}", tr("Impossibile salvare le impostazioni della macchina virtuale.")),
             );
+        } else if accesso.accesa() {
+            let mut cartelle = vm.cartelle_condivise.clone();
+            cartelle.extend(caldo::cartelle(&vm).into_iter().filter(|c| c.di_passaggio));
+            super::impostazioni::applica_subito(Some(self.finestra().upcast()), disco, vm, cartelle, percorso);
         }
         self.ricarica();
     }
@@ -1513,6 +1521,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         trovata: Cell::new(0),
         usb_passati: Default::default(),
         montatori: RefCell::new(HashMap::new()),
+        file_visti: Default::default(),
     });
 
     let finestra = gtk::ApplicationWindow::builder()
@@ -2508,7 +2517,7 @@ impl Gestore {
                 self.sessioni.borrow_mut().insert(vm.uuid.clone(), sessione);
                 self.imposta_stato(&percorso, StatoVm::InEsecuzione);
                 // collegamento QMP: cavi di rete scollegati, ripristino dello stato salvato
-                let (vm2, file_stato) = (vm.clone(), esecuzione::file_stato(&percorso));
+                let (vm2, file_stato, percorso2) = (vm.clone(), esecuzione::file_stato(&percorso), percorso.clone());
                 let g = self.clone();
                 glib::spawn_future_local(async move {
                     let esito = gio::spawn_blocking(move || {
@@ -2518,6 +2527,13 @@ impl Gestore {
                         }
                         if ripristino {
                             esecuzione::completa_ripristino(&qmp, &file_stato)?;
+                            // cartelle cambiate mentre lo stato era salvato
+                            let mut cartelle = vm2.cartelle_condivise.clone();
+                            cartelle.extend(caldo::cartelle(&vm2).into_iter().filter(|c| c.di_passaggio));
+                            let avvisi = caldo::applica(&vm2, &vm2, &cartelle, &percorso2);
+                            if !avvisi.is_empty() {
+                                return Err(avvisi.join("\n\n"));
+                            }
                         }
                         esecuzione::applica_cavi(&qmp, &vm2);
                         esecuzione::applica_limite_cpu(&qmp, &vm2)?;
@@ -2616,7 +2632,7 @@ impl Gestore {
         use std::sync::atomic::{AtomicBool, Ordering};
         let sessioni: Vec<(String, PathBuf)> = self.sessioni.borrow().iter().map(|(u, s)| (u.clone(), s.qmp.clone())).collect();
         let mut montatori = self.montatori.borrow_mut();
-        montatori.retain(|u, ferma| {
+        montatori.retain(|u, (_, ferma)| {
             let viva = sessioni.iter().any(|(x, _)| x == u);
             if !viva {
                 ferma.store(true, Ordering::Relaxed);
@@ -2625,20 +2641,26 @@ impl Gestore {
         });
         let vms = self.vm.borrow();
         for (uuid, qmp) in sessioni {
-            if montatori.contains_key(&uuid) {
-                continue;
-            }
             // gli ospiti Windows montano da soli le cartelle virtiofs (servizio VirtIO-FS)
             let Some(script) = vms
                 .iter()
                 .find(|(_, v)| v.uuid == uuid && v.tipo().famiglia != "Microsoft Windows")
-                .and_then(|(_, v)| esecuzione::script_montaggio(&v.cartelle_condivise))
+                .and_then(|(_, v)| esecuzione::script_montaggio(&caldo::cartelle(v)))
             else {
+                if let Some((_, ferma)) = montatori.remove(&uuid) {
+                    ferma.store(true, Ordering::Relaxed);
+                }
                 continue;
             };
+            match montatori.get(&uuid) {
+                Some((s, _)) if *s == script => continue,
+                // cartelle cambiate a macchina accesa
+                Some((_, ferma)) => ferma.store(true, Ordering::Relaxed),
+                None => {}
+            }
             let qga = qmp.with_file_name("qga.sock");
             let ferma = std::sync::Arc::new(AtomicBool::new(false));
-            montatori.insert(uuid, ferma.clone());
+            montatori.insert(uuid, (script.clone(), ferma.clone()));
             std::thread::spawn(move || {
                 // si ferma solo con la sessione: il socket dell'agente può non
                 // esistere ancora (QEMU appena partito, ripresa da stato salvato)
@@ -2657,7 +2679,27 @@ impl Gestore {
         }
     }
 
+    /// Impostazioni cambiate dalla finestra della macchina.
+    fn segui_i_file(&self) {
+        let accese: Vec<PathBuf> = self.sessioni.borrow().values().map(|s| s.percorso_vm.clone()).collect();
+        let mut visti = self.file_visti.borrow_mut();
+        visti.retain(|p, _| accese.contains(p));
+        let mut diversa = false;
+        for p in accese {
+            if caldo::file_cambiato(&p, visti.entry(p.clone()).or_default()) {
+                if let Ok(v) = config::carica_vm(&p) {
+                    diversa |= self.vm.borrow().iter().any(|(q, x)| *q == p && !caldo::stesse_impostazioni(x, &v));
+                }
+            }
+        }
+        drop(visti);
+        if diversa {
+            self.ricarica();
+        }
+    }
+
     fn controlla_sessioni(self: &Rc<Self>) {
+        self.segui_i_file();
         self.sincronizza_usb();
         self.sincronizza_cartelle();
         self.aggiorna_gestore_file();
@@ -2876,7 +2918,7 @@ impl Gestore {
             d.close();
             if r == gtk::ResponseType::Accept {
                 for (percorso, _) in &salvate {
-                    let _ = std::fs::remove_file(esecuzione::file_stato(percorso));
+                    esecuzione::togli_stato(&esecuzione::file_stato(percorso));
                     g.imposta_stato(percorso, StatoVm::Spenta);
                 }
             }

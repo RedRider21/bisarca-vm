@@ -73,6 +73,8 @@ struct Finestra {
     massimo: Option<(u32, u32)>,
     acquisizione: bool,
     finita: Cell<bool>,
+    /// Ultima modifica vista del file della macchina.
+    file_visto: Cell<Option<std::time::SystemTime>>,
 }
 
 /// Uno schermo della macchina e la finestra che lo mostra.
@@ -216,6 +218,7 @@ impl Finestra {
             massimo: (p.dimensione_massima == "Consigliata").then_some((p.larghezza_massima, p.altezza_massima)),
             acquisizione: p.acquisizione_tastiera,
             finita: Cell::new(false),
+            file_visto: Cell::new(None),
             vm: RefCell::new(vm),
         });
         f.azioni();
@@ -273,6 +276,7 @@ impl Finestra {
                 let n = g.schermo.fotogrammi();
                 eprintln!("fotogrammi al secondo: {}", n.wrapping_sub(ultimi.replace(n)));
             }
+            g.segui_il_file();
             let g = g.clone();
             glib::spawn_future_local(async move {
                 let s = g.qmp.clone();
@@ -421,8 +425,17 @@ impl Finestra {
         };
         semplice("chiudi", true, Box::new(|g| g.chiedi_chiusura()));
         semplice("gestore-file", true, Box::new(|g| g.apri_gestore_file()));
-        // arrivano con i punti 13, 15 e 17 dell'elenco
-        for nome in ["impostazioni", "istantanea", "log", "trasparente"] {
+        semplice("impostazioni", true, Box::new(|g| g.apri_impostazioni(None)));
+        let di = gio::SimpleAction::new("impostazioni-di", Some(glib::VariantTy::STRING));
+        let g = Rc::downgrade(self);
+        di.connect_activate(move |_, p| {
+            if let (Some(g), Some(s)) = (g.upgrade(), p.and_then(|v| v.get::<String>())) {
+                g.apri_impostazioni(Some(&s));
+            }
+        });
+        self.finestra.add_action(&di);
+        // arrivano con i punti 15 e 17 dell'elenco
+        for nome in ["istantanea", "log", "trasparente"] {
             semplice(nome, false, Box::new(|_| ()));
         }
         semplice("sessione", true, Box::new(|g| g.informazioni()));
@@ -471,6 +484,9 @@ impl Finestra {
             let testo = tr("La finestra della macchina virtuale passerà ora alla modalità <b>scalata</b>: lo schermo della macchina si ingrandisce o si riduce con la finestra.");
             g.cambia_modo("scala", "confirmGoingScale", &testo, |g| g.imposta_scala(true));
         }));
+        let (reg, rem) = (self.vm.borrow().schermo.registrazione, self.vm.borrow().schermo.desktop_remoto);
+        spunta("registra", reg, Box::new(|g, v| g.cambia_subito(|vm| vm.schermo.registrazione = v)));
+        spunta("schermo-remoto", rem, Box::new(|g, v| g.cambia_subito(|vm| vm.schermo.desktop_remoto = v)));
         spunta("adegua", true, Box::new(|g, v| g.adegua.set(v)));
         let (m, s) = (self.vm.borrow().interfaccia.barra_menu, self.vm.borrow().interfaccia.barra_stato);
         spunta("mostra-menu", m, Box::new(|g, v| {
@@ -612,7 +628,14 @@ impl Finestra {
         let m = gio::Menu::new();
         sezione(&m, &[("Modalità schermo intero", "schermo-intero"), ("Modalità trasparente", "trasparente"), ("Modalità scalata", "scala")]);
         sezione(&m, &[("Adatta la dimensione della finestra", "adatta"), ("Ridimensiona automaticamente lo schermo del Guest", "adegua")]);
-        sezione(&m, &[("Cattura schermata...", "cattura")]);
+        let s = gio::Menu::new();
+        voce(&s, "Cattura schermata...", "win.cattura", self.tasto_di("cattura"));
+        let r = gio::Menu::new();
+        sezione(&r, &[("Impostazioni di registrazione...", "impostazioni-di::schermo")]);
+        sezione(&r, &[("Avvia registrazione", "registra")]);
+        icone_menu::aggiungi_sottomenu(&s, "Registrazione", &tr("Registrazione"), &r);
+        voce(&s, "Schermo remoto", "win.schermo-remoto", None);
+        m.append_section(None, &s);
         let s = gio::Menu::new();
         for (nome, testo, azione) in [("Barra dei menu", "Mostra barra dei menu", "mostra-menu"), ("Barra di stato", "Mostra barra di stato", "mostra-stato")] {
             let b = gio::Menu::new();
@@ -653,10 +676,13 @@ impl Finestra {
 
         let m = gio::Menu::new();
         let s = gio::Menu::new();
+        let t = gio::Menu::new();
+        sezione(&t, &[("Impostazioni dischi fissi...", "impostazioni-di::archiviazione")]);
+        icone_menu::aggiungi_sottomenu(&s, "Dischi fissi", &tr("Dischi fissi"), &t);
         let mut ottici = Vec::new();
         for (ci, c) in vm.archiviazione.iter().enumerate() {
-            for (di, d) in c.dispositivi.iter().enumerate().filter(|(_, d)| d.tipo == TipoDispositivo::LettoreOttico) {
-                ottici.push((format!("d{ci}_{di}"), format!("{} {}", c.nome, c.nome_posizione(d.porta, d.dispositivo)), d.supporto.clone().unwrap_or_default()));
+            for d in c.dispositivi.iter().filter(|d| d.tipo == TipoDispositivo::LettoreOttico) {
+                ottici.push((crate::qemu::nome_unita(ci, d), format!("{} {}", c.nome, c.nome_posizione(d.porta, d.dispositivo)), d.supporto.clone().unwrap_or_default()));
             }
         }
         if !ottici.is_empty() {
@@ -673,13 +699,22 @@ impl Finestra {
             icone_menu::aggiungi_sottomenu(&s, "Lettori ottici", &tr("Lettori ottici"), &o);
         }
         let r = gio::Menu::new();
+        sezione(&r, &[("Impostazioni di rete...", "impostazioni-di::rete")]);
+        let schede = gio::Menu::new();
         for (i, n) in vm.rete.iter().enumerate().filter(|(_, n)| n.abilitata) {
             let testo = format!("{} {}", tr(if n.cavo_collegato { "Scollega scheda di rete" } else { "Collega scheda di rete" }), i + 1);
             let v = icone_menu::voce_con_valore(&testo, "win.cavo", &(i as i32).to_variant());
-            r.append_item(&v);
+            schede.append_item(&v);
         }
-        if r.n_items() > 0 {
-            icone_menu::aggiungi_sottomenu(&s, "Rete", &tr("Rete"), &r);
+        r.append_section(None, &schede);
+        icone_menu::aggiungi_sottomenu(&s, "Rete", &tr("Rete"), &r);
+        for (nome, testo, azione) in [
+            ("USB", "Impostazioni USB...", "impostazioni-di::usb"),
+            ("Cartelle condivise", "Impostazioni cartelle condivise...", "impostazioni-di::cartelle"),
+        ] {
+            let t = gio::Menu::new();
+            sezione(&t, &[(testo, azione)]);
+            icone_menu::aggiungi_sottomenu(&s, nome, &tr(nome), &t);
         }
         m.append_section(None, &s);
         let s = gio::Menu::new();
@@ -765,18 +800,15 @@ impl Finestra {
         }
         let g = self.clone();
         glib::spawn_future_local(async move {
-            let r = if file.is_empty() {
-                qmp(&g.qmp, "eject", json!({ "device": unita, "force": true })).await
-            } else {
-                qmp(&g.qmp, "blockdev-change-medium", json!({ "device": unita, "filename": file, "format": "raw", "force": true })).await
-            };
+            let (s, u, f) = (g.qmp.clone(), unita.clone(), file.clone());
+            let r = gio::spawn_blocking(move || crate::caldo::cambia_supporto(&s, &u, Some(&f))).await.unwrap_or_else(|_| Err("errore interno".into()));
             if let Err(e) = r {
                 return g.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile cambiare il disco del lettore.")));
             }
             let nuovo = (!file.is_empty()).then_some(file);
             g.modifica(|vm| {
-                if let Some((c, d)) = unita[1..].split_once('_').and_then(|(c, d)| Some((c.parse::<usize>().ok()?, d.parse::<usize>().ok()?))) {
-                    if let Some(x) = vm.archiviazione.get_mut(c).and_then(|c| c.dispositivi.get_mut(d)) {
+                for (c, ctl) in vm.archiviazione.iter_mut().enumerate() {
+                    for x in ctl.dispositivi.iter_mut().filter(|x| crate::qemu::nome_unita(c, x) == unita) {
                         x.supporto = nuovo.clone();
                     }
                 }
@@ -797,6 +829,74 @@ impl Finestra {
                 g.messaggio(gtk::MessageType::Error, &e);
             }
         });
+    }
+
+    /// Cambia la macchina, il file e subito anche QEMU.
+    fn cambia_subito(self: &Rc<Self>, f: impl Fn(&mut Vm)) {
+        let prima = self.vm.borrow().clone();
+        self.modifica(f);
+        let dopo = self.vm.borrow().clone();
+        let cartelle = crate::caldo::cartelle(&dopo);
+        super::impostazioni::applica_subito(Some(self.finestra.clone().upcast()), prima, dopo, cartelle, self.percorso.clone());
+    }
+
+    fn apri_impostazioni(self: &Rc<Self>, sezione: Option<&str>) {
+        let vm = match config::carica_vm(&self.percorso) {
+            Ok(vm) => vm,
+            Err(e) => return self.messaggio(gtk::MessageType::Error, &e.to_string()),
+        };
+        self.prendi_tastiera(false);
+        let g = self.clone();
+        super::impostazioni::apri(self.finestra.upcast_ref(), self.percorso.clone(), vm, crate::caldo::Accesso::Accesa, Globale::carica(), sezione, Rc::new(move || g.segui_il_file()));
+    }
+
+    /// Impostazioni cambiate dal gestore o dalla finestra delle Impostazioni:
+    /// menu, barre, appunti e scala le seguono subito.
+    fn segui_il_file(self: &Rc<Self>) {
+        let mut visto = self.file_visto.get();
+        let cambiato = crate::caldo::file_cambiato(&self.percorso, &mut visto);
+        self.file_visto.set(visto);
+        if !cambiato {
+            return;
+        }
+        let Ok(nuova) = config::carica_vm(&self.percorso) else { return };
+        if crate::caldo::stesse_impostazioni(&nuova, &self.vm.borrow()) {
+            return;
+        }
+        let prima = self.vm.replace(nuova.clone());
+        let stato = |n: &str, v: glib::Variant| {
+            if let Some(a) = self.azione(n) {
+                a.set_state(&v);
+            }
+        };
+        if prima.appunti_condivisi != nuova.appunti_condivisi {
+            stato("appunti", nuova.appunti_condivisi.to_variant());
+            Appunti::cambia_direzione(&nuova.appunti_condivisi);
+        }
+        stato("trascinamento", nuova.trascinamento.to_variant());
+        stato("registra", nuova.schermo.registrazione.to_variant());
+        stato("schermo-remoto", nuova.schermo.desktop_remoto.to_variant());
+        if prima.schermo.fattore_scala != nuova.schermo.fattore_scala {
+            stato("fattore", (nuova.schermo.fattore_scala as i32).to_variant());
+            for v in self.viste.borrow().clone() {
+                v.schermo.imposta_fattore(nuova.schermo.fattore_scala);
+                let g = self.clone();
+                glib::idle_add_local_once(move || g.adatta_vista(&v));
+            }
+        }
+        let i = &nuova.interfaccia;
+        if prima.interfaccia.barra_menu != i.barra_menu {
+            stato("mostra-menu", i.barra_menu.to_variant());
+            self.menu.set_visible(i.barra_menu);
+        }
+        if prima.interfaccia.barra_stato != i.barra_stato {
+            stato("mostra-stato", i.barra_stato.to_variant());
+            self.stato.set_visible(i.barra_stato);
+        }
+        self.minibarra.set_valign(if i.mini_barra_in_alto { gtk::Align::Start } else { gtk::Align::End });
+        self.aggiorna_titolo();
+        self.costruisci_menu();
+        self.costruisci_stato();
     }
 
     /// Cambia la macchina qui e nel file, poi rifà menu e indicatori.

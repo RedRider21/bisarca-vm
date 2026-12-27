@@ -15,6 +15,28 @@ use crate::vm::Vm;
 /// La VM in modifica: tutti i campi scrivono qui, OK la salva.
 pub type Modello = Rc<RefCell<Vm>>;
 
+/// Rende grigie le righe della griglia per cui `quali` è vera: sono le
+/// impostazioni che non si cambiano con la macchina accesa o salvata.
+pub fn blocca_righe(g: &gtk::Grid, quali: impl Fn(i32) -> bool) {
+    let mut figlio = g.first_child();
+    while let Some(w) = figlio {
+        if quali(g.query_child(&w).1) {
+            w.set_sensitive(false);
+        }
+        figlio = w.next_sibling();
+    }
+}
+
+/// Rende grigia una scheda con la sua linguetta.
+pub fn blocca_scheda(n: &gtk::Notebook, i: u32) {
+    if let Some(p) = n.nth_page(Some(i)) {
+        p.set_sensitive(false);
+        if let Some(l) = n.tab_label(&p) {
+            l.set_sensitive(false);
+        }
+    }
+}
+
 /// Una sezione della finestra (Generale, Sistema, ...).
 pub struct Sezione {
     pub id: &'static str,

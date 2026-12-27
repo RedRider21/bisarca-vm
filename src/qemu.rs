@@ -123,8 +123,15 @@ pub struct Avvio {
     pub chiavi: std::collections::HashMap<String, PathBuf>,
     /// Lo schermo va alla finestra di Bisarca (`-display dbus`).
     pub dbus: bool,
-    /// Socket del server VNC locale da cui si registra lo schermo.
-    pub registrazione: Option<PathBuf>,
+    /// Cartella con i socket dei due server VNC locali (`registra.sock` e
+    /// `remoto.sock`): sempre pronti, così registrazione e schermo remoto si
+    /// possono accendere anche a macchina avviata.
+    pub vnc: Option<PathBuf>,
+    /// Posti per le cartelle condivise a caldo (cartella con i collegamenti);
+    /// None con uno stato salvato da una versione che non li aveva.
+    pub posti: Option<PathBuf>,
+    /// Lo stato salvato aveva la memoria condivisa per virtiofs.
+    pub memoria_condivisa: bool,
     /// Cartella dei socket delle reti condivise; None se il QEMU in uso è
     /// troppo vecchio per collegarvisi.
     pub reti: Option<PathBuf>,
@@ -165,8 +172,31 @@ fn uuid_valido(u: &str) -> bool {
 }
 
 /// Le virgole nei valori delle opzioni di QEMU vanno raddoppiate.
-fn esc(s: &str) -> String {
+pub fn esc(s: &str) -> String {
     s.replace(',', ",,")
+}
+
+/// Quante cartelle condivise si possono aggiungere o togliere a macchina accesa.
+pub const POSTI: usize = 8;
+
+/// Nome in QEMU del disco o lettore: dipende dal posto, non dall'ordine, così
+/// resta lo stesso quando a macchina accesa se ne aggiungono o tolgono altri.
+pub fn nome_unita(controller: usize, d: &crate::vm::Collegamento) -> String {
+    format!("d{controller}_{}_{}", d.porta, d.dispositivo)
+}
+
+/// I bus che QEMU sa collegare e scollegare a macchina accesa.
+pub fn bus_a_caldo(bus: TipoBus) -> bool {
+    matches!(bus, TipoBus::Usb | TipoBus::VirtioScsi)
+}
+
+/// Dove sta la cartella condivisa del posto `k` sul bus PCI della macchina.
+pub fn bus_del_posto(q35: bool, k: usize) -> String {
+    if q35 {
+        format!("bus=posto{k}")
+    } else {
+        format!("bus=pci.0,addr=0x{:x}", 0x15 + k)
+    }
 }
 
 /// Virgolette per la shell (usata da `-incoming exec:`).
@@ -217,6 +247,107 @@ fn wwn(uuid: &str, controller: usize, porta: u32) -> String {
     format!("0x5{:015x}", h & 0x0fff_ffff_ffff_ffff)
 }
 
+/// Chipset q35, scelto o richiesto da Secure Boot.
+pub fn usa_q35(vm: &Vm) -> bool {
+    vm.sistema.chipset == "ICH9" || (vm.sistema.secure_boot && vm.sistema.firmware == Firmware::Efi)
+}
+
+/// Regola di inoltro come la vuole QEMU: «tcp:ip:porta-ip:porta».
+pub fn regola_inoltro(r: &crate::vm::InoltroPorta) -> String {
+    format!("{}-{}:{}", inoltro_host(r), r.ip_ospite.trim(), r.porta_ospite)
+}
+
+/// La parte del computer di una regola, che basta a toglierla.
+pub fn inoltro_host(r: &crate::vm::InoltroPorta) -> String {
+    let proto = if r.protocollo.eq_ignore_ascii_case("UDP") { "udp" } else { "tcp" };
+    format!("{proto}:{}:{}", r.ip_host.trim(), r.porta_host)
+}
+
+pub const SENZA_PASSWORD: &str = "Lo schermo remoto richiede una password, ma non è stata impostata: scrivila in Impostazioni → Schermo → Schermo remoto.";
+
+/// Porta TCP dello schermo remoto.
+pub fn porta_remota(vm: &Vm) -> Result<u16, String> {
+    let t = vm.schermo.porta_remota.trim();
+    let porta: u32 = if t.is_empty() { 5900 } else { t.parse().unwrap_or(0) };
+    if !(5900..=65535).contains(&porta) {
+        return Err(format!("Porta dello schermo remoto «{t}» non valida: per VNC servono porte da 5900 in su."));
+    }
+    Ok(porta as u16)
+}
+
+type RetiDaAvviare = Vec<(Tipo, String, Option<crate::rete::Scheda>)>;
+
+/// A cosa si collega la scheda `i` (argomento di `-netdev`, con id `net{i}`);
+/// None = non connessa. In `reti` le reti condivise da avviare prima.
+pub fn collegamento_rete(n: &crate::vm::SchedaRete, i: usize, cartella: Option<&Path>, reti: &mut RetiDaAvviare, avvisi: &mut Vec<String>) -> Result<Option<String>, String> {
+    let id = format!("net{i}");
+    Ok(match n.connessione {
+        Connessione::NonConnessa => None,
+        Connessione::Nat => {
+            let mut s = format!("user,id={id}");
+            for r in &n.inoltro_porte {
+                s.push_str(&format!(",hostfwd={}", regola_inoltro(r)));
+            }
+            Some(s)
+        }
+        Connessione::ReteNat | Connessione::ReteInterna | Connessione::Bridge | Connessione::SoloHost => {
+            let tipo = match n.connessione {
+                Connessione::ReteNat => Tipo::Nat,
+                Connessione::ReteInterna => Tipo::Interna,
+                Connessione::Bridge => Tipo::Bridge,
+                _ => Tipo::SoloHost,
+            };
+            if tipo == Tipo::Bridge && n.nome.trim().is_empty() {
+                return Err(format!("Scheda {}: scegli l'interfaccia per la rete con bridge.", i + 1));
+            }
+            // «vboxnet0» e «bisarca0» sono la stessa rete
+            let interfaccia = crate::rete_host::interfaccia_solo_host(&n.nome);
+            let nome = match n.nome.trim() {
+                _ if tipo == Tipo::SoloHost => &interfaccia,
+                "" => tipo.nome_predefinito(),
+                x => x,
+            };
+            match cartella {
+                Some(dir) => {
+                    let sock = crate::rete::socket(dir, tipo, nome);
+                    let scheda = crate::rete::Scheda::nuova(&mac(&n.mac), crate::rete::Promiscua::da_testo(&n.modalita_promiscua));
+                    let sock = scheda.map_or(sock.clone(), |s| s.socket(&sock));
+                    reti.push((tipo, nome.to_string(), scheda));
+                    // se lo switch si ferma e riparte la macchina si ricollega
+                    Some(format!("stream,id={id},server=off,addr.type=unix,addr.path={},reconnect-ms=1000", esc(&sock.to_string_lossy())))
+                }
+                None if tipo == Tipo::Nat => {
+                    avvisi.push(format!("Scheda {}: la «Rete con NAT» condivisa richiede QEMU 9.2 o successivo (quello incluso nel pacchetto); la scheda usa il NAT semplice.", i + 1));
+                    Some(format!("user,id={id}"))
+                }
+                None if tipo != Tipo::Interna => {
+                    return Err(format!("Scheda {}: «{}» richiede QEMU 9.2 o successivo (quello incluso nel pacchetto).", i + 1, n.connessione.etichetta()));
+                }
+                // solo sull'interfaccia locale: la rete interna non deve uscire dal computer
+                None => Some(format!("socket,id={id},mcast=230.0.0.1:{},localaddr=127.0.0.1", porta_rete_interna(nome))),
+            }
+        }
+        Connessione::ReteCloud => return Err(format!("Scheda {}: nessuna rete cloud configurata. Scegli un altro tipo di connessione.", i + 1)),
+        Connessione::Generico => {
+            let spec = n.nome.trim();
+            if spec.is_empty() || !spec.contains(',') {
+                return Err(format!(
+                    "Scheda {}: per il driver generico scrivi nel campo Nome la configurazione QEMU della rete, ad esempio «vde,sock=/tmp/switch».",
+                    i + 1
+                ));
+            }
+            Some(format!("{spec},id={id}"))
+        }
+    })
+}
+
+/// Lato della scheda e lato della rete stanno su un hub di QEMU: così a
+/// macchina accesa si cambia la rete senza toccare la scheda (misurato:
+/// stessa velocità del collegamento diretto).
+pub fn porta_hub(i: usize) -> String {
+    format!("hubport,id=hub{i},hubid={i},netdev=net{i}")
+}
+
 pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String> {
     let mut a: Vec<String> = Vec::new();
     let mut avvisi: Vec<String> = Vec::new();
@@ -248,9 +379,8 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         avvisi.push("Virtualizzazione hardware non disponibile: la macchina viene emulata (TCG) e sarà molto più lenta.".into());
     }
     let mut secure_boot = s.secure_boot && s.firmware == Firmware::Efi;
-    let mut q35 = s.chipset == "ICH9";
-    if secure_boot && !q35 {
-        q35 = true;
+    let q35 = usa_q35(vm);
+    if secure_boot && s.chipset != "ICH9" {
         avvisi.push("Secure Boot richiede il chipset ICH9: per questa esecuzione viene usato ICH9 (q35).".into());
     }
     let mut macchina = if q35 { "q35".to_string() } else { "pc".to_string() };
@@ -260,7 +390,8 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     // Ospiti Windows: cartelle condivise con virtiofs (virtio-9p non ha un
     // driver Windows); virtiofs vuole la memoria dell'ospite condivisa.
     let windows_ospite = vm.tipo().famiglia == "Microsoft Windows";
-    let usa_virtiofs = windows_ospite && !vm.cartelle_condivise.is_empty() && avvio.virtiofsd && !amb.windows;
+    let usa_virtiofs = windows_ospite && (!vm.cartelle_condivise.is_empty() || avvio.memoria_condivisa) && avvio.virtiofsd && !amb.windows;
+    let posti = avvio.posti.as_ref().filter(|_| !windows_ospite || usa_virtiofs);
     if usa_virtiofs {
         macchina.push_str(",memory-backend=mem");
     }
@@ -304,6 +435,14 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         avvisi.push("Con KVM la paginazione nidificata (EPT/RVI) è sempre usata quando il processore la offre.".into());
     }
     arg(&["-rtc", if s.orologio_utc { "base=utc" } else { "base=localtime" }]);
+
+    // ---------------- Posti per le cartelle condivise a caldo ----------------
+    if posti.is_some() && q35 {
+        // su q35 si collegano periferiche a caldo solo dietro una porta PCIe
+        for k in 0..POSTI {
+            arg(&["-device", &format!("pcie-root-port,id=posto{k},chassis={n},slot={n},addr=0x15.{k},multifunction=on,io-reserve=0", n = k + 1)]);
+        }
+    }
 
     // ---------------- Firmware ----------------
     if s.firmware == Firmware::Efi {
@@ -360,9 +499,19 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
 
     // ---------------- Schermo ----------------
     let sc = &vm.schermo;
-    let tre_d = sc.accelerazione_3d && matches!(sc.scheda, SchedaGrafica::VirtioGpu | SchedaGrafica::VmwareSvga) && !amb.windows;
+    let mut tre_d = sc.accelerazione_3d && matches!(sc.scheda, SchedaGrafica::VirtioGpu | SchedaGrafica::VmwareSvga) && !amb.windows;
     if sc.accelerazione_3d && !tre_d {
         avvisi.push("L'accelerazione 3D è disponibile solo con le schede VMSVGA e VirtIO GPU su Linux.".into());
+    }
+    // QEMU non mette insieme un server VNC e il 3D
+    let vuole_vnc = sc.desktop_remoto || sc.registrazione;
+    if tre_d && vuole_vnc {
+        if avvio.stato_salvato.is_some() {
+            avvisi.push("Lo stato è stato salvato con l'accelerazione 3D: schermo remoto e registrazione funzioneranno quando spegnerai e riaccenderai la macchina.".into());
+        } else {
+            tre_d = false;
+            avvisi.push("QEMU non può usare l'accelerazione 3D insieme allo schermo remoto o alla registrazione: in questa sessione il 3D è spento.".into());
+        }
     }
     match avvio.schermata {
         // anche senza interfaccia: la finestra si può aprire dopo
@@ -398,28 +547,27 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         avvisi.push(format!("Più monitor richiedono la scheda VirtIO GPU o QXL: con {} ne viene usato uno.", sc.scheda.etichetta()));
     }
     if sc.desktop_remoto {
-        let porta: u32 = sc.porta_remota.trim().parse().unwrap_or(5900);
-        if porta < 5900 {
-            return Err(format!("Porta dello schermo remoto {porta} non valida: per VNC servono porte da 5900 in su."));
+        porta_remota(vm)?;
+        // mai partire senza protezione se la password è richiesta
+        if sc.autenticazione_remota != "Nessuna" && (sc.password_remota.is_empty() || avvio.password_vnc.is_none()) {
+            return Err(SENZA_PASSWORD.into());
         }
-        let condivisione = if sc.connessioni_multiple { "force-shared" } else { "allow-exclusive" };
-        let mut vnc = format!(":{},share={condivisione}", porta - 5900);
-        if sc.autenticazione_remota != "Nessuna" {
-            // mai partire senza protezione se la password è richiesta
-            let file = match &avvio.password_vnc {
-                Some(f) if !sc.password_remota.is_empty() => f,
-                _ => return Err("Lo schermo remoto richiede una password, ma non è stata impostata: scrivila in Impostazioni → Schermo → Schermo remoto.".into()),
-            };
-            arg(&["-object", &format!("secret,id=vnc0,file={}", esc(&file.to_string_lossy()))]);
-            vnc.push_str(",password-secret=vnc0");
-        }
-        arg(&["-vnc", &vnc]);
     }
-    if let Some(sock) = &avvio.registrazione {
-        // separato dallo schermo remoto: niente rete, solo questo utente
+    if let Some(dir) = avvio.vnc.as_ref().filter(|_| !tre_d) {
+        let sock = |n: &str| esc(&dir.join(n).to_string_lossy());
+        // solo per questo utente: alla rete li porta il processo «--remoto»
         let audio = if vm.audio.abilitato && (vm.audio.uscita || vm.audio.ingresso) { ",audiodev=snd0" } else { "" };
-        arg(&["-vnc", &format!("unix:{},id=registra,share=ignore{audio}", esc(&sock.to_string_lossy()))]);
-        if monitor > 1 {
+        arg(&["-vnc", &format!("unix:{},id=registra,share=ignore{audio}", sock("registra.sock"))]);
+        let password = match &avvio.password_vnc {
+            Some(f) => {
+                arg(&["-object", &format!("secret,id=vnc0,file={}", esc(&f.to_string_lossy()))]);
+                "password-secret=vnc0"
+            }
+            // finché non se ne dà una non entra nessuno
+            None => "password=on",
+        };
+        arg(&["-vnc", &format!("unix:{},id=remoto,share=ignore,{password}", sock("remoto.sock"))]);
+        if sc.registrazione && monitor > 1 {
             avvisi.push("La registrazione riprende solo il primo monitor.".into());
         }
     }
@@ -524,8 +672,8 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             TipoBus::Ide | TipoBus::Nvme => {}
         }
         let cache = if c.cache_host { "writeback" } else { "none" };
-        for (di, d) in c.dispositivi.iter().enumerate() {
-            let drive = format!("d{ci}_{di}");
+        for d in &c.dispositivi {
+            let drive = nome_unita(ci, d);
             let ottico = d.tipo == TipoDispositivo::LettoreOttico;
             let mut spec = format!("if=none,id={drive}");
             let mut passa = false;
@@ -630,7 +778,9 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                     arg(&["-global", &format!("isa-fdc.bootindex{lettera}={n}")]);
                 }
             } else {
-                arg(&["-device", &format!("{dev}{bi}")]);
+                // il nome serve a toglierlo a macchina accesa
+                let nome = if bus_a_caldo(c.bus) { format!(",id=x{drive}") } else { String::new() };
+                arg(&["-device", &format!("{dev}{bi}{nome}")]);
             }
             if d.collegabile_a_caldo && c.bus == TipoBus::Sata {
                 avvisi.push("Il collegamento a caldo dei dischi SATA non è supportato da QEMU.".into());
@@ -670,71 +820,14 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     // ---------------- Rete ----------------
     let mut reti = Vec::new();
     for (i, n) in vm.rete.iter().enumerate().filter(|(_, n)| n.abilitata) {
-        let id = format!("net{i}");
-        let netdev = match n.connessione {
-            Connessione::NonConnessa => None,
-            Connessione::Nat => {
-                let mut s = format!("user,id={id}");
-                for r in &n.inoltro_porte {
-                    let proto = if r.protocollo.eq_ignore_ascii_case("UDP") { "udp" } else { "tcp" };
-                    s.push_str(&format!(",hostfwd={proto}:{}:{}-{}:{}", r.ip_host.trim(), r.porta_host, r.ip_ospite.trim(), r.porta_ospite));
-                }
-                Some(s)
-            }
-            Connessione::ReteNat | Connessione::ReteInterna | Connessione::Bridge | Connessione::SoloHost => {
-                let tipo = match n.connessione {
-                    Connessione::ReteNat => Tipo::Nat,
-                    Connessione::ReteInterna => Tipo::Interna,
-                    Connessione::Bridge => Tipo::Bridge,
-                    _ => Tipo::SoloHost,
-                };
-                if tipo == Tipo::Bridge && n.nome.trim().is_empty() {
-                    return Err(format!("Scheda {}: scegli l'interfaccia per la rete con bridge.", i + 1));
-                }
-                // «vboxnet0» e «bisarca0» sono la stessa rete
-                let interfaccia = crate::rete_host::interfaccia_solo_host(&n.nome);
-                let nome = match n.nome.trim() {
-                    _ if tipo == Tipo::SoloHost => &interfaccia,
-                    "" => tipo.nome_predefinito(),
-                    x => x,
-                };
-                match &avvio.reti {
-                    Some(dir) => {
-                        let sock = crate::rete::socket(dir, tipo, nome);
-                        let scheda = crate::rete::Scheda::nuova(&mac(&n.mac), crate::rete::Promiscua::da_testo(&n.modalita_promiscua));
-                        let sock = scheda.map_or(sock.clone(), |s| s.socket(&sock));
-                        reti.push((tipo, nome.to_string(), scheda));
-                        // se lo switch si ferma e riparte la macchina si ricollega
-                        Some(format!("stream,id={id},server=off,addr.type=unix,addr.path={},reconnect-ms=1000", esc(&sock.to_string_lossy())))
-                    }
-                    None if tipo == Tipo::Nat => {
-                        avvisi.push(format!("Scheda {}: la «Rete con NAT» condivisa richiede QEMU 9.2 o successivo (quello incluso nel pacchetto); la scheda usa il NAT semplice.", i + 1));
-                        Some(format!("user,id={id}"))
-                    }
-                    None if tipo != Tipo::Interna => {
-                        return Err(format!("Scheda {}: «{}» richiede QEMU 9.2 o successivo (quello incluso nel pacchetto).", i + 1, n.connessione.etichetta()));
-                    }
-                    // solo sull'interfaccia locale: la rete interna non deve uscire dal computer
-                    None => Some(format!("socket,id={id},mcast=230.0.0.1:{},localaddr=127.0.0.1", porta_rete_interna(nome))),
-                }
-            }
-            Connessione::ReteCloud => return Err(format!("Scheda {}: nessuna rete cloud configurata. Scegli un altro tipo di connessione.", i + 1)),
-            Connessione::Generico => {
-                let spec = n.nome.trim();
-                if spec.is_empty() || !spec.contains(',') {
-                    return Err(format!(
-                        "Scheda {}: per il driver generico scrivi nel campo Nome la configurazione QEMU della rete, ad esempio «vde,sock=/tmp/switch».",
-                        i + 1
-                    ));
-                }
-                Some(format!("{spec},id={id}"))
-            }
-        };
+        let netdev = collegamento_rete(n, i, avvio.reti.as_deref(), &mut reti, &mut avvisi)?;
         let mut dev = format!("{},id=nic{i}", n.modello.dispositivo_qemu());
         if let Some(nd) = &netdev {
             arg(&["-netdev", nd]);
-            dev.push_str(&format!(",netdev={id}"));
+            arg(&["-netdev", &porta_hub(i)]);
         }
+        arg(&["-netdev", &format!("hubport,id=sch{i},hubid={i}")]);
+        dev.push_str(&format!(",netdev=sch{i}"));
         let m = mac(&n.mac);
         if !m.is_empty() {
             dev.push_str(&format!(",mac={m}"));
@@ -779,13 +872,29 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
 
     // ---------------- Cartelle condivise (virtio-9p o virtiofs) ----------------
     let mut virtiofs = Vec::new();
+    if let Some(dir) = posti.filter(|_| !windows_ospite) {
+        // QEMU apre la cartella solo quando la si collega: fino ad allora il
+        // percorso (un collegamento simbolico) può non esistere
+        for k in 0..POSTI {
+            let p = esc(&dir.join(k.to_string()).to_string_lossy());
+            arg(&["-fsdev", &format!("local,id=caldo{k},path={p},security_model=none")]);
+            arg(&["-fsdev", &format!("local,id=caldo{k}ro,path={p},security_model=none,readonly=on")]);
+        }
+    }
     if windows_ospite && !vm.cartelle_condivise.is_empty() && !usa_virtiofs {
         avvisi.push(
             "Le cartelle condivise in Windows richiedono virtiofsd, che non è stato trovato (va accanto a Bisarca o nel PATH): la macchina parte senza cartelle condivise."
                 .into(),
         );
     }
+    let assegnati = crate::caldo::posti(&vm.cartelle_condivise);
     for (i, c) in vm.cartelle_condivise.iter().enumerate() {
+        let (i, dove) = match assegnati[i].filter(|_| posti.is_some()) {
+            Some(k) => (k, format!(",id=cartella{k},{}", bus_del_posto(q35, k))),
+            // i nomi dei posti restano liberi
+            None if posti.is_some() => (i + POSTI, String::new()),
+            None => (i, String::new()),
+        };
         if !Path::new(&c.percorso).is_dir() {
             return Err(format!("La cartella condivisa «{}» non esiste: {}", c.nome, c.percorso));
         }
@@ -793,14 +902,14 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             if usa_virtiofs {
                 let sock = avvio.qmp.with_file_name(format!("vfs{i}.sock"));
                 arg(&["-chardev", &format!("socket,id=vfs{i},path={}", esc(&sock.to_string_lossy()))]);
-                arg(&["-device", &format!("vhost-user-fs-pci,chardev=vfs{i},tag={}", esc(&c.nome))]);
+                arg(&["-device", &format!("vhost-user-fs-pci,chardev=vfs{i},tag={}{dove}", esc(&c.nome))]);
                 virtiofs.push((sock, c.percorso.clone(), c.sola_lettura));
             }
             continue;
         }
         let ro = if c.sola_lettura { ",readonly=on" } else { "" };
         arg(&["-fsdev", &format!("local,id=fs{i},path={},security_model=none{ro}", esc(&c.percorso))]);
-        arg(&["-device", &format!("virtio-9p-pci,fsdev=fs{i},mount_tag={}", esc(&c.nome))]);
+        arg(&["-device", &format!("virtio-9p-pci,fsdev=fs{i},mount_tag={}{dove}", esc(&c.nome))]);
     }
 
     // ---------------- Canale con l'ospite ----------------
@@ -898,7 +1007,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, registrazione: None, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, memoria_condivisa: false, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -943,23 +1052,23 @@ mod test {
         vm.archiviazione.push(Controller { nome: "VirtIO".into(), bus: TipoBus::VirtioScsi, modello: "VirtIO".into(), porte: 1, cache_host: false, dispositivi: vec![coll(true)] });
         let c = comando(&vm, &amb(), &avvio()).unwrap();
         // SATA: lettore in sola lettura e avviso sul passthrough
-        assert!(ha(&c, ("-drive", "if=none,id=d0_0,file=/dev/null,driver=host_cdrom,media=cdrom,readonly=on")));
-        assert!(contiene(&c, "ide-cd,drive=d0_0"));
+        assert!(ha(&c, ("-drive", "if=none,id=d0_0_0,file=/dev/null,driver=host_cdrom,media=cdrom,readonly=on")));
+        assert!(contiene(&c, "ide-cd,drive=d0_0_0"));
         assert!(c.avvisi.iter().any(|a| a.contains("Passthrough") && a.contains("SATA")));
         // SCSI: i comandi vanno dritti al lettore
-        assert!(ha(&c, ("-drive", "if=none,id=d1_0,file=/dev/null,driver=host_cdrom")));
-        assert!(contiene(&c, "scsi-block,drive=d1_0"));
+        assert!(ha(&c, ("-drive", "if=none,id=d1_0_0,file=/dev/null,driver=host_cdrom")));
+        assert!(contiene(&c, "scsi-block,drive=d1_0_0"));
         // lettore sparito: si parte col lettore vuoto e un avviso
         vm.archiviazione[0].dispositivi[0].supporto = Some("host:/dev/non-esiste".into());
         let c = comando(&vm, &amb(), &avvio()).unwrap();
-        assert!(ha(&c, ("-drive", "if=none,id=d0_0,media=cdrom,readonly=on")));
+        assert!(ha(&c, ("-drive", "if=none,id=d0_0_0,media=cdrom,readonly=on")));
         assert!(c.avvisi.iter().any(|a| a.contains("/dev/non-esiste")));
     }
 
     #[test]
     fn cartelle_condivise_windows_con_virtiofs() {
         let mut vm = Vm::nuova("W", "Windows11_64", 4096, 2, true, None, None);
-        vm.cartelle_condivise.push(crate::vm::CartellaCondivisa { nome: "Dati".into(), percorso: "/tmp".into(), sola_lettura: true, montaggio_automatico: true, punto_di_montaggio: String::new() });
+        vm.cartelle_condivise.push(crate::vm::CartellaCondivisa { nome: "Dati".into(), percorso: "/tmp".into(), sola_lettura: true, montaggio_automatico: true, ..Default::default() });
         // senza virtiofsd: avviso e niente cartelle (9p non ha driver Windows)
         let c = comando(&vm, &amb(), &avvio()).unwrap();
         assert!(!contiene(&c, "virtio-9p") && !contiene(&c, "vhost-user-fs"));
@@ -1023,9 +1132,12 @@ mod test {
         vm.sistema.ordine_avvio = vec![(DispositivoAvvio::Rete, true), (DispositivoAvvio::DiscoFisso, true)];
         let c = comando(&vm, &amb(), &avvio()).unwrap();
         assert!(ha(&c, ("-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22")));
-        assert!(ha(&c, ("-device", "e1000,id=nic0,netdev=net0,mac=08:00:27:aa:bb:cc,bootindex=1")));
+        assert!(ha(&c, ("-device", "e1000,id=nic0,netdev=sch0,mac=08:00:27:aa:bb:cc,bootindex=1")));
         assert!(contiene(&c, "stream,id=net1,server=off,addr.type=unix,addr.path=/r/interna-"));
-        assert!(contiene(&c, "virtio-net-pci,id=nic1,netdev=net1"));
+        assert!(contiene(&c, "virtio-net-pci,id=nic1,netdev=sch1"));
+        // la scheda passa da un hub: la rete si cambia a macchina accesa
+        assert!(ha(&c, ("-netdev", "hubport,id=hub1,hubid=1,netdev=net1")));
+        assert!(ha(&c, ("-netdev", "hubport,id=sch1,hubid=1")));
         vm.rete[1].mac = "080027AABBDD".into();
         vm.rete[1].modalita_promiscua = "Permetti MV".into();
         assert!(contiene(&comando(&vm, &amb(), &avvio()).unwrap(), "-080027aabbdd-1.sock,reconnect-ms"));
@@ -1073,25 +1185,25 @@ mod test {
         vm.archiviazione.push(Controller { nome: "BusLogic".into(), bus: TipoBus::Scsi, modello: "BusLogic".into(), porte: 16, cache_host: false, dispositivi: vec![] });
         let c = comando(&vm, &amb(), &avvio()).unwrap();
         let esc_d = d.replace(',', ",,");
-        assert!(ha(&c, ("-drive", &format!("if=none,id=d0_0,file={esc_d},format=qcow2,cache=writeback"))));
+        assert!(ha(&c, ("-drive", &format!("if=none,id=d0_0_0,file={esc_d},format=qcow2,cache=writeback"))));
         // con io_uring disponibile i dischi lo usano, i lettori ottici no
         let mut av = avvio();
         av.io_uring = true;
         let c2 = comando(&vm, &amb(), &av).unwrap();
-        assert!(ha(&c2, ("-drive", &format!("if=none,id=d0_0,file={esc_d},format=qcow2,cache=writeback,aio=io_uring"))));
+        assert!(ha(&c2, ("-drive", &format!("if=none,id=d0_0_0,file={esc_d},format=qcow2,cache=writeback,aio=io_uring"))));
         assert!(!c2.argomenti.iter().any(|a| a.contains("media=cdrom") && a.contains("aio=")));
-        assert!(contiene(&c, "ide-hd,rotation_rate=1,drive=d0_0,bus=ide.0,unit=0"));
-        assert!(ha(&c, ("-drive", "if=none,id=d0_1,media=cdrom,readonly=on")));
-        assert!(contiene(&c, "ide-cd,drive=d0_1,bus=ide.1,unit=0"));
+        assert!(contiene(&c, "ide-hd,rotation_rate=1,drive=d0_0_0,bus=ide.0,unit=0"));
+        assert!(ha(&c, ("-drive", "if=none,id=d0_1_0,media=cdrom,readonly=on")));
+        assert!(contiene(&c, "ide-cd,drive=d0_1_0,bus=ide.1,unit=0"));
         assert!(ha(&c, ("-device", "ich9-ahci,id=ctl1")));
         assert!(contiene(&c, "bus=ctl1.0"));
         assert!(contiene(&c, "lsi53c895a,id=ctl2"));
-        assert!(contiene(&c, "nvme,drive=d3_0"));
+        assert!(contiene(&c, "nvme,drive=d3_0_0"));
         assert!(contiene(&c, "virtio-scsi-pci,id=ctl4,iothread=io4"));
-        assert!(contiene(&c, "floppy,drive=d5_0"));
-        assert!(contiene(&c, "usb-storage,drive=d6_0"));
+        assert!(contiene(&c, "floppy,drive=d5_0_0"));
+        assert!(contiene(&c, "usb-storage,drive=d6_0_0"));
         assert!(ha(&c, ("-device", "mptsas1068,id=ctl7")));
-        assert!(contiene(&c, "drive=d7_0,bus=ctl7.0,scsi-id=2,wwn=0x5"));
+        assert!(contiene(&c, "drive=d7_2_0,bus=ctl7.0,scsi-id=2,wwn=0x5"));
         assert_eq!(wwn("a", 1, 2), wwn("a", 1, 2));
         assert_ne!(wwn("a", 1, 2), wwn("a", 1, 3));
         assert_eq!(wwn("a", 1, 2).len(), 18);
@@ -1120,7 +1232,7 @@ mod test {
             percorso: std::env::temp_dir().to_string_lossy().into_owned(),
             sola_lettura: true,
             montaggio_automatico: true,
-            punto_di_montaggio: String::new(),
+            ..Default::default()
         });
         vm.appunti_condivisi = "Bidirezionale".into();
         let c = comando(&vm, &amb(), &avvio()).unwrap();
@@ -1160,8 +1272,30 @@ mod test {
         let mut av = avvio();
         av.stato_salvato = Some("/v/it's.stato".into());
         let c = comando(&vm, &amb(), &av).unwrap();
-        assert!(ha(&c, ("-vnc", ":1,share=allow-exclusive")));
-        assert!(ha(&c, ("-device", "virtio-vga,max_outputs=2")));
+        // senza la cartella dei socket (Windows) nessun server VNC
+        assert!(!c.argomenti.iter().any(|a| a == "-vnc"));
+        av.vnc = Some("/run".into());
+        let c = comando(&vm, &amb(), &av).unwrap();
+        assert!(ha(&c, ("-vnc", "unix:/run/registra.sock,id=registra,share=ignore,audiodev=snd0")));
+        assert!(ha(&c, ("-vnc", "unix:/run/remoto.sock,id=remoto,share=ignore,password=on")));
+        // con la password richiesta ma non scritta non si parte
+        vm.schermo.autenticazione_remota = "Password".into();
+        assert_eq!(comando(&vm, &amb(), &av).unwrap_err(), SENZA_PASSWORD);
+        vm.schermo.password_remota = "x".into();
+        av.password_vnc = Some("/run/vnc.pw".into());
+        let c = comando(&vm, &amb(), &av).unwrap();
+        assert!(ha(&c, ("-vnc", "unix:/run/remoto.sock,id=remoto,share=ignore,password-secret=vnc0")));
+        vm.schermo.porta_remota = "80".into();
+        assert!(comando(&vm, &amb(), &av).is_err());
+        vm.schermo.porta_remota = "5901".into();
+        // QEMU non accetta il VNC insieme al 3D
+        vm.schermo.accelerazione_3d = true;
+        let c = comando(&vm, &amb(), &av).unwrap();
+        assert!(!c.argomenti.iter().any(|a| a == "-vnc"), "uno stato salvato col 3D lo tiene");
+        av.stato_salvato = None;
+        let c2 = comando(&vm, &amb(), &av).unwrap();
+        assert!(c2.argomenti.iter().any(|a| a == "-vnc") && !contiene(&c2, "gl=on"));
+        assert!(ha(&c2, ("-device", "virtio-vga,max_outputs=2")));
         assert!(ha(&c, ("-incoming", "exec:cat '/v/it'\\''s.stato'")));
     }
 

@@ -323,6 +323,13 @@ pub fn rinomina_vm(glob: &mut Globale, percorso: &Path, vm: &mut Vm, vecchio_nom
     if percorso.file_stem().map(|n| n == vecchio_nome).unwrap_or(false) {
         let rinominato = nuova_dir.join(format!("{}.{ESTENSIONE_VM}", vm.nome));
         fs::rename(&nuovo, &rinominato)?;
+        // stato salvato e variabili UEFI si chiamano come la macchina
+        for e in ["stato", "stato.json", "nvram"] {
+            let f = nuovo.with_extension(e);
+            if f.exists() {
+                fs::rename(f, rinominato.with_extension(e))?;
+            }
+        }
         nuovo = rinominato;
     }
     if nuova_dir != dir {
@@ -412,6 +419,7 @@ pub fn elimina_vm(glob: &mut Globale, percorso: &Path, vm: &Vm) -> Vec<(PathBuf,
     for f in [
         crate::esecuzione::file_stato(percorso),
         crate::esecuzione::file_stato(percorso).with_extension("stato.tmp"),
+        crate::caldo::file_dello_stato(percorso),
         crate::esecuzione::file_nvram(percorso),
         dir.join("tpm"),
         dir.join("Logs"),

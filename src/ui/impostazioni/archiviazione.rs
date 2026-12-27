@@ -11,6 +11,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 
 use super::campi::*;
+use crate::caldo::Accesso;
 use crate::config::{Globale, Supporto};
 use crate::supporti;
 use crate::ui::icone;
@@ -193,6 +194,9 @@ pub fn registra_supporto(glob: &Rc<RefCell<Globale>>, p: &Path) {
 
 struct Stato {
     m: Modello,
+    accesso: Accesso,
+    /// Dispositivi che la macchina ha già: (controller, porta, dispositivo).
+    presenti: Vec<(usize, u32, u32)>,
     glob: Rc<RefCell<Globale>>,
     finestra: Rc<RefCell<Option<gtk::Window>>>,
     sel: Cell<Selezione>,
@@ -255,12 +259,36 @@ impl Stato {
         }
     }
 
+    /// Non ancora nella macchina: aggiunto adesso, si può ancora cambiare tutto.
+    fn nuovo(&self, ci: usize, d: &Collegamento) -> bool {
+        self.accesso.pieno() || !self.presenti.contains(&(ci, d.porta, d.dispositivo))
+    }
+
+    /// Il controller accetta dispositivi con la macchina accesa.
+    fn a_caldo(&self, ci: usize) -> bool {
+        self.accesso.pieno() || (self.accesso.accesa() && crate::qemu::bus_a_caldo(self.m.borrow().archiviazione[ci].bus))
+    }
+
     fn mostra_attributi(self: &Rc<Self>) {
         svuota(&self.attributi);
         let sel = self.sel.get();
-        self.btn_rimuovi_ctl.set_sensitive(matches!(sel, Selezione::Controller(_)));
-        self.btn_rimuovi_disp.set_sensitive(matches!(sel, Selezione::Dispositivo(..)));
-        self.btn_agg_disp.set_sensitive(self.controller_corrente().is_some());
+        let pieno = self.accesso.pieno();
+        self.btn_rimuovi_ctl.set_sensitive(pieno && matches!(sel, Selezione::Controller(_)));
+        self.btn_rimuovi_disp.set_sensitive(match sel {
+            Selezione::Dispositivo(ci, di) => {
+                let d = self.m.borrow().archiviazione[ci].dispositivi[di].clone();
+                pieno || (self.a_caldo(ci) && (d.collegabile_a_caldo || self.nuovo(ci, &d)))
+            }
+            _ => false,
+        });
+        let corrente = self.controller_corrente();
+        let aggiungibile = corrente.is_some_and(|ci| self.a_caldo(ci));
+        self.btn_agg_disp.set_sensitive(aggiungibile);
+        self.btn_agg_disp.set_tooltip_text(Some(&tr(if self.accesso.accesa() && corrente.is_some() && !aggiungibile {
+            "Con la macchina accesa QEMU collega nuovi dischi solo ai controller USB e virtio-scsi"
+        } else {
+            "Aggiungi collegamento"
+        })));
         match sel {
             Selezione::Nessuna => {
                 self.attributi.append(&nota(
@@ -331,6 +359,7 @@ impl Stato {
             let m = self.m.clone();
             cache.connect_toggled(move |c| m.borrow_mut().archiviazione[ci].cache_host = c.is_active());
         }
+        blocca_righe(&g, |_| !self.accesso.pieno());
         self.attributi.append(&titolo_riquadro("Attributi"));
         self.attributi.append(&g);
     }
@@ -357,7 +386,13 @@ impl Stato {
         pos.set_hexpand(true);
         h.append(&pos);
         h.append(&scelta);
-        riga(&g, 0, &tr(d.tipo.etichetta()), &h);
+        let et = riga(&g, 0, &tr(d.tipo.etichetta()), &h);
+        let nuovo = self.nuovo(ci, &d);
+        let ottico = d.tipo != TipoDispositivo::DiscoFisso;
+        pos.set_sensitive(nuovo);
+        // il disco nel lettore si cambia sempre, un disco fisso no
+        scelta.set_sensitive(nuovo || ottico);
+        et.set_sensitive(nuovo || ottico);
         {
             let s = self.clone();
             pos.connect_selected_notify(move |dd| {
@@ -426,6 +461,7 @@ impl Stato {
         match d.tipo {
             TipoDispositivo::DiscoFisso => {
                 let ssd = casella("Disco a _stato solido", d.ssd);
+                ssd.set_sensitive(nuovo);
                 g.attach(&ssd, 1, r, 1, 1);
                 r += 1;
                 let m = self.m.clone();
@@ -434,7 +470,7 @@ impl Stato {
             TipoDispositivo::LettoreOttico => {
                 // «Passthrough» vale solo per un lettore del computer
                 let passa = casella("_Passthrough", d.passthrough);
-                passa.set_sensitive(d.supporto.as_deref().and_then(crate::vm::unita_host).is_some());
+                passa.set_sensitive(self.accesso.pieno() && d.supporto.as_deref().and_then(crate::vm::unita_host).is_some());
                 passa.set_tooltip_text(Some(&tr(
                     "Consenti al guest di inviare comandi ATAPI direttamente all'unità host, consentendo l'utilizzo di masterizzatori CD/DVD collegati all'host all'interno della MV. Si noti che la scrittura di CD audio all'interno della MV non è ancora supportata.",
                 )));
@@ -450,8 +486,9 @@ impl Stato {
             }
             TipoDispositivo::LettoreFloppy => {}
         }
-        if c.bus == TipoBus::Sata || c.bus == TipoBus::Usb {
+        if matches!(c.bus, TipoBus::Sata | TipoBus::Usb | TipoBus::VirtioScsi) {
             let caldo = casella("Collegabile a _caldo", d.collegabile_a_caldo);
+            caldo.set_sensitive(nuovo);
             g.attach(&caldo, 1, r, 1, 1);
             let m = self.m.clone();
             caldo.connect_toggled(move |c| m.borrow_mut().archiviazione[ci].dispositivi[di].collegabile_a_caldo = c.is_active());
@@ -540,7 +577,7 @@ impl Stato {
     fn aggiorna_menu_controller(&self) {
         let vm = self.m.borrow();
         for (bus, a) in self.azioni_ctl.borrow().iter() {
-            a.set_enabled(!vm.archiviazione.iter().any(|c| c.bus == *bus));
+            a.set_enabled(self.accesso.pieno() && !vm.archiviazione.iter().any(|c| c.bus == *bus));
         }
     }
 
@@ -582,7 +619,8 @@ impl Stato {
                     tipo,
                     supporto,
                     ssd: false,
-                    collegabile_a_caldo: false,
+                    // aggiunto a macchina accesa: si potrà anche togliere
+                    collegabile_a_caldo: s.accesso.accesa(),
                     live_cd: false,
                     passthrough: false,
                 });
@@ -641,7 +679,7 @@ fn pulsante_icona(icona: &str, suggerimento: &str) -> gtk::Button {
     b
 }
 
-pub fn archiviazione(m: &Modello, glob: Rc<RefCell<Globale>>, finestra: Rc<RefCell<Option<gtk::Window>>>) -> Sezione {
+pub fn archiviazione(m: &Modello, glob: Rc<RefCell<Globale>>, finestra: Rc<RefCell<Option<gtk::Window>>>, accesso: Accesso) -> Sezione {
     let corpo = gtk::Paned::new(gtk::Orientation::Horizontal);
     corpo.set_position(420);
     corpo.set_margin_start(6);
@@ -694,8 +732,18 @@ pub fn archiviazione(m: &Modello, glob: Rc<RefCell<Globale>>, finestra: Rc<RefCe
     attributi.set_margin_start(8);
     corpo.set_end_child(Some(&attributi));
 
+    let presenti = m
+        .borrow()
+        .archiviazione
+        .iter()
+        .enumerate()
+        .flat_map(|(i, c)| c.dispositivi.iter().map(move |d| (i, d.porta, d.dispositivo)))
+        .collect();
+    agg_ctl.set_sensitive(accesso.pieno());
     let stato = Rc::new(Stato {
         m: m.clone(),
+        accesso,
+        presenti,
         glob,
         finestra,
         sel: Cell::new(Selezione::Nessuna),

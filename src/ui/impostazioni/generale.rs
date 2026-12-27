@@ -7,6 +7,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 
 use super::campi::*;
+use crate::caldo::Accesso;
 use crate::host;
 
 use crate::ui::icone;
@@ -16,7 +17,7 @@ use crate::vm::{DispositivoAvvio, Firmware};
 const APPUNTI: [&str; 4] = ["Disabilitato", "Da host a guest", "Da guest a host", "Bidirezionale"];
 const CIFRARI: [&str; 3] = ["Lascia inalterato", "AES-XTS256-PLAIN64", "AES-XTS128-PLAIN64"];
 
-pub fn generale(m: &Modello) -> Sezione {
+pub fn generale(m: &Modello, a: Accesso) -> Sezione {
     let mut esperto: Vec<gtk::Widget> = Vec::new();
 
     // --- Identità ---
@@ -33,6 +34,8 @@ pub fn generale(m: &Modello) -> Sezione {
         let m = m.clone();
         scelta_so(&g, 1, &id, Rc::new(move |t| m.borrow_mut().tipo_so = t.id.to_string()));
     }
+    // con lo stato salvato si può ancora cambiare il nome
+    blocca_righe(&g, |r| a.accesa() || (!a.pieno() && r > 0));
     let identita = pagina(&g);
 
     // --- Funzionalità ---
@@ -55,6 +58,7 @@ pub fn generale(m: &Modello) -> Sezione {
         let m = m.clone();
         trasc.connect_selected_notify(move |d| m.borrow_mut().trascinamento = valore_tendina(&APPUNTI, d));
     }
+    blocca_righe(&g, |r| !a.pieno() && r == 0);
     let funzionalita = pagina(&g);
 
     // --- Descrizione ---
@@ -130,6 +134,7 @@ pub fn generale(m: &Modello) -> Sezione {
             *c = e.text().to_string();
         });
     }
+    blocca_righe(&g, |_| !a.pieno());
     let cifratura = pagina(&g);
     esperto.push(cifratura.clone());
 
@@ -222,7 +227,7 @@ const TPM: [&str; 3] = ["Nessuno", "1.2", "2.0"];
 const PUNTAMENTO: [&str; 4] = ["Mouse PS/2", "Tavoletta USB", "Tavoletta USB multitocco", "TouchScreen e TouchPad Multi-Touch USB"];
 const PARAVIRT: [&str; 6] = ["Nessuna", "Predefinita", "Vecchia generazione", "Minimale", "Hyper-V", "KVM"];
 
-pub fn sistema(m: &Modello) -> Sezione {
+pub fn sistema(m: &Modello, a: Accesso) -> Sezione {
     let mut esperto: Vec<gtk::Widget> = Vec::new();
     let ram = host::ram_mb() as f64;
     let ncpu = host::cpu() as f64;
@@ -320,6 +325,8 @@ pub fn sistema(m: &Modello) -> Sezione {
             }
         });
     }
+    // l'ordine di avvio si può cambiare anche con lo stato salvato
+    blocca_righe(&g, |r| a.accesa() || (!a.pieno() && r != 1));
     let scheda_madre = pagina(&g);
 
     // --- Processore ---
@@ -358,6 +365,7 @@ pub fn sistema(m: &Modello) -> Sezione {
         let m = m.clone();
         nid.connect_toggled(move |c| m.borrow_mut().sistema.vt_nidificata = c.is_active());
     }
+    blocca_righe(&g, |r| !a.pieno() && r != 1);
     let processore = pagina(&g);
 
     // --- Accelerazione ---
@@ -393,6 +401,7 @@ pub fn sistema(m: &Modello) -> Sezione {
             }
         });
     }
+    blocca_righe(&g, |_| !a.pieno());
     let accelerazione = pagina(&g);
     esperto.push(accelerazione.clone());
 

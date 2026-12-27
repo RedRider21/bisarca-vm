@@ -384,6 +384,28 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
     }
 
     let stato = file_stato(percorso_vm);
+    // uno stato salvato si riapre con i dispositivi che aveva la macchina
+    let ripresa = if stato.exists() { Some(crate::caldo::dello_stato(percorso_vm).unwrap_or(caldo_vecchio(vm))) } else { None };
+    let mut accesa = ripresa.clone().unwrap_or_else(|| crate::caldo::Accesa {
+        cartelle: crate::caldo::con_posti(vm.cartelle_condivise.clone()),
+        posti: cfg!(unix),
+        ..caldo_vecchio(vm)
+    });
+    let vm = &Vm {
+        cartelle_condivise: accesa.cartelle.clone(),
+        audio: crate::vm::Audio { uscita: accesa.uscita, ingresso: accesa.ingresso, ..vm.audio.clone() },
+        ..vm.clone()
+    };
+    if vm.schermo.desktop_remoto {
+        // detto subito, prima che la macchina parta
+        if let Err(e) = qemu::porta_remota(vm).and_then(|p| crate::remoto::porta_libera(p, Duration::from_secs(1))) {
+            if let Some(mut t) = tpm {
+                let _ = t.kill();
+                let _ = t.wait();
+            }
+            return Err(e);
+        }
+    }
     let dbus = finestra_nostra(vm);
     let vdagent = run.join("vdagent.sock");
     let appunti = if stato.exists() {
@@ -413,7 +435,9 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         appunti,
         password_vnc,
         chiavi: file_chiavi,
-        registrazione: vm.schermo.registrazione.then(|| run.join("registra.sock")),
+        vnc: cfg!(unix).then(|| run.clone()),
+        posti: accesa.posti.then(|| run.join("posti")),
+        memoria_condivisa: accesa.memoria_condivisa,
         // «reconnect-ms» esiste dalla 9.2
         reti: (crate::motore::versione_qemu() >= (9, 2)).then(crate::rete::cartella),
         dbus,
@@ -428,6 +452,10 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         }
     };
 
+    accesa.memoria_condivisa = cmd.argomenti.iter().any(|a| a.starts_with("memory-backend-memfd,id=mem"));
+    if let Err(e) = crate::caldo::scrivi_accesa(&vm.uuid, &accesa) {
+        cmd.avvisi.push(e.to_string());
+    }
     let configurate = crate::config::Globale::carica();
     for (tipo, nome, _) in &cmd.reti {
         let manca = match tipo {
@@ -497,13 +525,16 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         })?;
     let pid = figlio.id();
     let _ = fs::write(run.join("pid"), pid.to_string());
-    if let Some(sock) = &avvio.registrazione {
-        let adesso = gtk::glib::DateTime::now_local().and_then(|d| d.format("%Y-%m-%dT%H-%M-%S")).map(|s| s.to_string()).unwrap_or_default();
-        if let Some(p) = crate::registrazione::Parametri::da_vm(vm, percorso_vm, sock, &adesso) {
-            if !p.video && !p.audio {
-                cmd.avvisi.push("Registrazione «Solo audio», ma l'audio della macchina è disattivato: non viene registrato nulla.".into());
-            } else if let Err(e) = crate::registrazione::avvia(&p, &run, &registro.with_file_name("Registrazione.log")) {
-                cmd.avvisi.push(format!("La registrazione non è partita: {e}"));
+    // col 3D non ci sono server VNC (l'avviso l'ha già dato la riga di comando)
+    if cmd.argomenti.iter().any(|a| a == "-vnc") {
+        if vm.schermo.registrazione {
+            if let Err(e) = crate::registrazione::avvia_per(vm, percorso_vm, &run.join("registra.sock"), &run) {
+                cmd.avvisi.push(e);
+            }
+        }
+        if vm.schermo.desktop_remoto {
+            if let Err(e) = crate::remoto::avvia(vm, &run) {
+                cmd.avvisi.push(e);
             }
         }
     }
@@ -589,7 +620,7 @@ pub fn virtiofsd() -> Option<PathBuf> {
         .clone()
 }
 
-fn avvia_virtiofsd(run: &Path, i: usize, sock: &Path, cartella: &str, sola_lettura: bool) -> Result<Child, String> {
+pub fn avvia_virtiofsd(run: &Path, i: usize, sock: &Path, cartella: &str, sola_lettura: bool) -> Result<Child, String> {
     let programma = virtiofsd().ok_or("virtiofsd non trovato")?;
     let log = run.join(format!("virtiofsd-{i}.log"));
     let uscita = fs::File::create(&log).map_err(|e| e.to_string())?;
@@ -850,7 +881,17 @@ pub fn salva_stato_con(sock: &Path, file: &Path, fatto: &std::sync::atomic::Atom
 /// aspetta la fine del comando. `false` se l'agente non risponde.
 #[cfg(unix)]
 fn smonta_cartelle(qga: &Path) -> bool {
-    let script = "for m in $(awk '$3==\"9p\"{print $2}' /proc/mounts); do umount \"$m\" || umount -l \"$m\"; done; sync";
+    nell_ospite(qga, "for m in $(awk '$3==\"9p\"{print $2}' /proc/mounts); do umount \"$m\" || umount -l \"$m\"; done; sync")
+}
+
+/// Smonta una sola cartella, prima di toglierla a macchina accesa.
+pub fn smonta_cartella(qga: &Path, nome: &str) -> bool {
+    // in /proc/mounts gli spazi sono scritti \\040
+    nell_ospite(qga, &format!("n=$(printf %s {} | sed 's/ /\\\\040/g'); awk '$3==\"9p\"{{print $1, $2}}' /proc/mounts | while read -r t m; do [ \"$t\" = \"$n\" ] && umount \"$(printf '%b' \"$m\")\"; done; sync", sh(nome)))
+}
+
+/// Esegue uno script nell'ospite Linux e ne aspetta la fine.
+fn nell_ospite(qga: &Path, script: &str) -> bool {
     let Some(pid) = agente_con(qga, "guest-exec", json!({"path": "/bin/sh", "arg": ["-c", script]})).and_then(|r| r["pid"].as_i64()) else {
         return false;
     };
@@ -904,6 +945,12 @@ fn salva_stato_una_volta(sock: &Path, file: &Path, fatto: &std::sync::atomic::At
         let _ = fs::remove_file(&tmp);
         return Err(e.to_string());
     }
+    // i dispositivi di adesso, che possono non essere quelli del file
+    let run = sock.parent().unwrap_or(Path::new("."));
+    let dello_stato = file.with_extension("stato.json");
+    if fs::copy(run.join("accesa.json"), &dello_stato).is_err() {
+        let _ = fs::remove_file(&dello_stato);
+    }
     let _ = q.esegui("quit", json!({}));
     Ok(())
 }
@@ -923,8 +970,19 @@ pub fn completa_ripristino(sock: &Path, file: &Path) -> Result<(), String> {
             altro => return Err(format!("ripristino dello stato non riuscito ({})", altro.unwrap_or("nessuna risposta"))),
         }
     }
-    let _ = fs::remove_file(file);
+    togli_stato(file);
     Ok(())
+}
+
+/// Cancella uno stato salvato (il file `.stato`) e quello che lo accompagna.
+pub fn togli_stato(file: &Path) {
+    let _ = fs::remove_file(file);
+    let _ = fs::remove_file(file.with_extension("stato.json"));
+}
+
+/// Una macchina avviata da una versione senza modifiche a caldo.
+fn caldo_vecchio(vm: &Vm) -> crate::caldo::Accesa {
+    crate::caldo::Accesa { cartelle: vm.cartelle_condivise.clone(), uscita: vm.audio.uscita, ingresso: vm.audio.ingresso, ..Default::default() }
 }
 
 #[cfg(not(unix))]
@@ -987,6 +1045,7 @@ mod test_cartelle {
             sola_lettura: ro,
             montaggio_automatico: auto,
             punto_di_montaggio: punto.into(),
+            ..Default::default()
         };
         assert_eq!(super::script_montaggio(&[c("a", false, false, "")]), None, "senza montaggio automatico non si monta niente");
         let s = super::script_montaggio(&[c("Dati", true, false, ""), c("l'altra", true, true, "/mnt/prova")]).unwrap();
@@ -1227,7 +1286,7 @@ mod test {
                 percorso: condivisa.to_string_lossy().into_owned(),
                 sola_lettura: true,
                 montaggio_automatico: true,
-                punto_di_montaggio: String::new(),
+                ..Default::default()
             });
             v.appunti_condivisi = "Bidirezionale".into();
             varianti.push(v);
@@ -1351,7 +1410,9 @@ mod test {
             limite_cpu: false,
             multitocco: false,
             password_vnc: None,
-            registrazione: None,
+            vnc: None,
+            posti: None,
+            memoria_condivisa: false,
             reti: None,
         };
         let cmd = qemu::comando(&vm, &Ambiente::rileva(), &avvio).unwrap();

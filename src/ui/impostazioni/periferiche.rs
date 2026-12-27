@@ -8,6 +8,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 
 use super::campi::*;
+use crate::caldo::Accesso;
 use crate::host;
 use crate::ui::icone;
 use crate::ui::util::tr;
@@ -29,7 +30,7 @@ fn dimensioni_da_voce(v: &str) -> (u32, u32) {
     (w, h)
 }
 
-pub fn schermo(m: &Modello) -> Sezione {
+pub fn schermo(m: &Modello, a: Accesso) -> Sezione {
     let mut esperto: Vec<gtk::Widget> = Vec::new();
     let s = m.borrow().schermo.clone();
 
@@ -85,6 +86,7 @@ pub fn schermo(m: &Modello) -> Sezione {
         acc3d.connect_toggled(move |c| m.borrow_mut().schermo.accelerazione_3d = c.is_active());
     }
     g.attach(&nota("L'accelerazione 3D richiede la scheda VirtIO GPU (virgl, solo Linux)."), 1, 5, 1, 1);
+    blocca_righe(&g, |r| !a.pieno() && r != 2);
     let pag_schermo = pagina(&g);
 
     // --- Schermo remoto (server VNC di QEMU) ---
@@ -113,13 +115,15 @@ pub fn schermo(m: &Modello) -> Sezione {
         porta.clone().upcast(), aut.clone().upcast(), timeout.clone().upcast(), multiple.clone().upcast(),
         l1.upcast(), l2.upcast(), l3.upcast(), l4.upcast(),
     ];
-    let attiva = move |on: bool| dip.iter().for_each(|w| w.set_sensitive(on));
+    // come VirtualBox: già attivo a macchina accesa si può solo spegnere
+    let aperte = !(a.accesa() && s.desktop_remoto);
+    let attiva = move |on: bool| dip.iter().for_each(|w| w.set_sensitive(on && aperte));
     attiva(s.desktop_remoto);
     // la password serve solo con il metodo «Password»
     let password_attiva = {
         let (pw, lp, abil, aut) = (pw.clone(), lp.clone(), abil.clone(), aut.clone());
         move || {
-            let on = abil.is_active() && valore_tendina(&AUTENTICAZIONE, &aut) != "Nessuna";
+            let on = aperte && abil.is_active() && valore_tendina(&AUTENTICAZIONE, &aut) != "Nessuna";
             pw.set_sensitive(on);
             lp.set_sensitive(on);
         }
@@ -182,7 +186,8 @@ pub fn schermo(m: &Modello) -> Sezione {
         modo.clone().upcast(), percorso.clone().upcast(), dim.clone().upcast(), fps.upcast(), qv.upcast(), qa.upcast(),
         r1.upcast(), r2.upcast(), r3.upcast(), r4.upcast(), r5.upcast(), r6.upcast(),
     ];
-    let attiva = move |on: bool| dip.iter().for_each(|w| w.set_sensitive(on));
+    let aperte = !(a.accesa() && s.registrazione);
+    let attiva = move |on: bool| dip.iter().for_each(|w| w.set_sensitive(on && aperte));
     attiva(s.registrazione);
     {
         let m = m.clone();
@@ -234,7 +239,7 @@ pub fn driver_audio() -> Vec<&'static str> {
     }
 }
 
-pub fn audio(m: &Modello) -> Sezione {
+pub fn audio(m: &Modello, accesso: Accesso) -> Sezione {
     let a = m.borrow().audio.clone();
     let g = griglia();
     let abil = casella("Abilita _audio", a.abilitato);
@@ -277,6 +282,10 @@ pub fn audio(m: &Modello) -> Sezione {
         let m = m.clone();
         ing.connect_toggled(move |c| m.borrow_mut().audio.ingresso = c.is_active());
     }
+    if !accesso.pieno() {
+        blocca_righe(&g, |r| r == 0 || r == 2 || (r == 1 && accesso.accesa()));
+        g.attach(&nota("Uscita e ingresso cambiano quando la macchina viene spenta e riaccesa."), 1, 5, 1, 1);
+    }
     Sezione { id: "audio", titolo: "Audio", icona: "sez-audio", corpo: gruppo("Audio", &g).upcast(), esperto: vec![], solo_esperto: false }
 }
 
@@ -294,7 +303,7 @@ fn nomi_per(c: Connessione) -> Vec<String> {
     }
 }
 
-fn scheda_rete(m: &Modello, i: usize, finestra: Rc<RefCell<Option<gtk::Window>>>) -> gtk::Widget {
+fn scheda_rete(m: &Modello, i: usize, finestra: Rc<RefCell<Option<gtk::Window>>>, a: Accesso) -> gtk::Widget {
     let s = m.borrow().rete[i].clone();
     let g = griglia();
     let abil = casella("Abilita scheda di _rete", s.abilitata);
@@ -342,11 +351,13 @@ fn scheda_rete(m: &Modello, i: usize, finestra: Rc<RefCell<Option<gtk::Window>>>
     inoltro.set_halign(gtk::Align::Start);
     g.attach(&inoltro, 1, 7, 1, 1);
 
+    let (l3b, l5b) = (l3.clone(), l5.clone());
     let tutti: Vec<gtk::Widget> = vec![
         conn.clone().upcast(), nome.clone().upcast(), modello.clone().upcast(), prom.clone().upcast(),
         hmac.clone().upcast(), cavo.clone().upcast(), inoltro.clone().upcast(),
         l1.upcast(), l2.clone().upcast(), l3.upcast(), l4.clone().upcast(), l5.upcast(), l6.upcast(),
     ];
+    let fisse: Vec<gtk::Widget> = vec![abil.clone().upcast(), modello.clone().upcast(), l3b.upcast(), hmac.clone().upcast(), l5b.upcast()];
     let aggiorna = {
         let (nome, prom, inoltro, l2, l4) = (nome.clone(), prom.clone(), inoltro.clone(), l2.clone(), l4.clone());
         move |on: bool, c: Connessione| {
@@ -358,6 +369,9 @@ fn scheda_rete(m: &Modello, i: usize, finestra: Rc<RefCell<Option<gtk::Window>>>
             prom.set_sensitive(promiscua);
             l4.set_sensitive(promiscua);
             inoltro.set_sensitive(on && c == Connessione::Nat);
+            if !a.pieno() {
+                fisse.iter().for_each(|w| w.set_sensitive(false));
+            }
         }
     };
     let aggiorna = Rc::new(aggiorna);
@@ -429,11 +443,14 @@ fn finestra_inoltro(m: &Modello, i: usize, padre: Option<&gtk::Window>) {
     crate::ui::inoltro::finestra(padre, &regole, move |r| m.borrow_mut().rete[i].inoltro_porte = r);
 }
 
-pub fn rete(m: &Modello, finestra: Rc<RefCell<Option<gtk::Window>>>) -> Sezione {
+pub fn rete(m: &Modello, finestra: Rc<RefCell<Option<gtk::Window>>>, a: Accesso) -> Sezione {
     let pagine: Vec<(String, gtk::Widget)> =
-        (0..4).map(|i| (format!("Scheda _{}", i + 1), scheda_rete(m, i, finestra.clone()))).collect();
+        (0..4).map(|i| (format!("Scheda _{}", i + 1), scheda_rete(m, i, finestra.clone(), a))).collect();
     let rif: Vec<(&str, gtk::Widget)> = pagine.iter().map(|(t, w)| (t.as_str(), w.clone())).collect();
     let n = schede(&rif);
+    for i in (0..4).filter(|i| !a.pieno() && !m.borrow().rete[*i].abilitata) {
+        blocca_scheda(&n, i as u32);
+    }
     Sezione { id: "rete", titolo: "Rete", icona: "sez-rete", corpo: gruppo("Rete", &n).upcast(), esperto: vec![], solo_esperto: false }
 }
 
@@ -519,10 +536,20 @@ fn porta_seriale(m: &Modello, i: usize) -> gtk::Widget {
     pagina(&g)
 }
 
-pub fn porte_seriali(m: &Modello) -> Sezione {
+pub fn porte_seriali(m: &Modello, a: Accesso) -> Sezione {
     let pagine: Vec<(String, gtk::Widget)> = (0..4).map(|i| (format!("Porta _{}", i + 1), porta_seriale(m, i))).collect();
     let rif: Vec<(&str, gtk::Widget)> = pagine.iter().map(|(t, w)| (t.as_str(), w.clone())).collect();
     let n = schede(&rif);
+    if !a.pieno() {
+        for i in 0..4 {
+            if m.borrow().porte_seriali[i].abilitata || i == 0 {
+                // la linguetta resta leggibile, i campi no
+                n.nth_page(Some(i as u32)).inspect(|p| p.set_sensitive(false));
+            } else {
+                blocca_scheda(&n, i as u32);
+            }
+        }
+    }
     Sezione { id: "seriali", titolo: "Porte seriali", icona: "sez-seriali", corpo: gruppo("Porte seriali", &n).upcast(), esperto: vec![], solo_esperto: true }
 }
 

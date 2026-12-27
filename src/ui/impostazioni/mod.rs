@@ -18,6 +18,7 @@ use std::rc::Rc;
 use gtk::glib;
 use gtk::prelude::*;
 
+use crate::caldo::{self, Accesso};
 use crate::config::{self, Globale};
 use crate::ui::icone;
 use crate::ui::util::tr;
@@ -63,9 +64,13 @@ fn verifica(vm: &Vm) -> (Vec<String>, Vec<String>) {
 }
 
 /// Apre le Impostazioni della VM salvata in `percorso`. `salvato` viene
-/// chiamata dopo un OK andato a buon fine.
-pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezione_iniziale: Option<&str>, salvato: Rc<dyn Fn()>) {
+/// chiamata dopo un OK andato a buon fine. Con la macchina accesa o salvata
+/// (`a`) restano attivi solo i campi che VirtualBox lascia cambiare.
+pub fn apri(padre: &gtk::Window, percorso: PathBuf, mut vm: Vm, a: Accesso, glob: Globale, sezione_iniziale: Option<&str>, salvato: Rc<dyn Fn()>) {
     let vecchio_nome = vm.nome.clone();
+    if a.accesa() {
+        vm.cartelle_condivise.extend(caldo::cartelle(&vm).into_iter().filter(|c| c.di_passaggio));
+    }
     let m: campi::Modello = Rc::new(RefCell::new(vm));
     let glob = Rc::new(RefCell::new(glob));
     let rif_finestra: Rc<RefCell<Option<gtk::Window>>> = Rc::new(RefCell::new(None));
@@ -82,15 +87,15 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
     *rif_finestra.borrow_mut() = Some(finestra.clone());
 
     let sezioni: Vec<Sezione> = vec![
-        generale::generale(&m),
-        generale::sistema(&m),
-        periferiche::schermo(&m),
-        archiviazione::archiviazione(&m, glob.clone(), rif_finestra.clone()),
-        periferiche::audio(&m),
-        periferiche::rete(&m, rif_finestra.clone()),
-        periferiche::porte_seriali(&m),
-        altre::usb(&m),
-        altre::cartelle(&m, rif_finestra.clone()),
+        generale::generale(&m, a),
+        generale::sistema(&m, a),
+        periferiche::schermo(&m, a),
+        archiviazione::archiviazione(&m, glob.clone(), rif_finestra.clone(), a),
+        periferiche::audio(&m, a),
+        periferiche::rete(&m, rif_finestra.clone(), a),
+        periferiche::porte_seriali(&m, a),
+        altre::usb(&m, a),
+        altre::cartelle(&m, rif_finestra.clone(), a),
         altre::interfaccia(&m),
     ];
 
@@ -152,6 +157,14 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
         let salva: Rc<dyn Fn()> = Rc::new(move || {
             let mut vm = m.borrow().clone();
             vm.nome = vm.nome.trim().to_string();
+            let mut prima = None;
+            if !a.pieno() {
+                // solo i cambi permessi, sopra quello che c'è adesso nel file
+                if let Ok(disco) = config::carica_vm(&percorso) {
+                    let voluta = std::mem::replace(&mut vm, caldo::fondi(&disco, &m.borrow(), a));
+                    prima = Some((disco, voluta.cartelle_condivise));
+                }
+            }
             let mut g = glob.borrow_mut();
             // cambiata forse con questa finestra aperta
             g.modalita = Globale::carica().modalita;
@@ -170,6 +183,9 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
                     salvata.set(true);
                     f.close();
                     salvato();
+                    if let Some((prima, cartelle)) = prima.filter(|_| a.accesa()) {
+                        applica_subito(f.transient_for(), prima, vm, cartelle, percorso.clone());
+                    }
                 }
                 Err(e) => {
                     let d = gtk::MessageDialog::new(
@@ -185,7 +201,13 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
             }
         });
         let (f, m, glob) = (finestra.clone(), m_ok, glob_ok);
-        ok.connect_clicked(move |_| cifratura::prima_di_salvare(&f, &m, &glob, &percorso_vm, salva.clone()));
+        ok.connect_clicked(move |_| {
+            if a.pieno() {
+                cifratura::prima_di_salvare(&f, &m, &glob, &percorso_vm, salva.clone())
+            } else {
+                salva()
+            }
+        });
     }
     finestra.present();
 
@@ -193,6 +215,28 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, vm: Vm, glob: Globale, sezio
     if let Some(id) = sezione_iniziale {
         vai_a(&finestra, &nav, &id_sezioni, id);
     }
+}
+
+/// Porta alla macchina accesa le modifiche già salvate e mostra quello che non
+/// si è potuto applicare subito.
+pub fn applica_subito(padre: Option<gtk::Window>, prima: Vm, dopo: Vm, cartelle: Vec<crate::vm::CartellaCondivisa>, percorso: PathBuf) {
+    glib::spawn_future_local(async move {
+        let avvisi = gtk::gio::spawn_blocking(move || caldo::applica(&prima, &dopo, &cartelle, &percorso))
+            .await
+            .unwrap_or_else(|_| vec!["errore interno".into()]);
+        if avvisi.is_empty() {
+            return;
+        }
+        let d = gtk::MessageDialog::new(
+            padre.as_ref(),
+            gtk::DialogFlags::MODAL,
+            gtk::MessageType::Warning,
+            gtk::ButtonsType::Ok,
+            &format!("{}\n\n{}", tr("Le impostazioni sono salvate, ma non tutte valgono da subito."), avvisi.join("\n\n")),
+        );
+        d.connect_response(|d, _| d.close());
+        d.present();
+    });
 }
 
 /// Parti della finestra a sezioni comuni a Impostazioni e Preferenze.
