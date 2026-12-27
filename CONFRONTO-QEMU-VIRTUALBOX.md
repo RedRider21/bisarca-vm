@@ -16,7 +16,9 @@ quando il programma gira su Linux o su Windows.
 | TPM 2.0 (Windows 11) | swtpm | ✅ | ⚠️ swtpm assente su Windows |
 | **Dischi e supporti** | | | |
 | Dischi VDI / VMDK / VHD | `qemu-img` li legge e li scrive (anche i VDI originali) | ✅ | ✅ |
-| Gestore supporti (crea, ridimensiona, converte, compatta) | `qemu-img` | ✅ | ✅ |
+| Strumento Supporti (crea, copia, converte, sposta, ingrandisce) | `qemu-img`; VDI, VHD e VMDK si ingrandiscono copiandoli in un file nuovo | ✅ | ✅ |
+| Tipi di disco (Invariabile, Writethrough, Condivisibile, Collegamento multiplo) | dischi differenziali gestiti da Bisarca, `share-rw` per i condivisi (solo RAW) | ✅ | ✅ |
+| Immagini ottiche da file (VISO) | vera immagine ISO 9660 + Joliet scritta da Bisarca | ✅ | ✅ |
 | Controller IDE / SATA / SCSI / NVMe / VirtIO / floppy | dispositivi QEMU equivalenti | ✅ | ✅ |
 | Cifratura del disco | LUKS dentro i file QCOW2, password all'avvio | ✅ | ⚠️ tappa 3 |
 | Istantanee, anche con la VM accesa | dischi differenziali QCOW2 e memoria su file, coordinati da Bisarca (QMP `transaction`, `migrate`, `block-commit`) | ✅ | ✅ |

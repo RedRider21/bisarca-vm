@@ -93,7 +93,8 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Collegabile a caldo | sì | `drive_add` + `device_add` / `device_del` | ✅ USB e virtio-scsi, provati con un Linux acceso; ⚠️ QEMU non lo permette su SATA, IDE, SCSI, SAS, NVMe |
 | Live CD/DVD | sì | — | salvata; in QEMU il disco nel lettore resta comunque inserito al riavvio dell'ospite |
 | Lettore ottico dell'host | sì | — | 🔜 |
-| Formati disco | VDI, VMDK, VHD, QCOW2, RAW | `qemu-img` | ✅ creazione provata |
+| Formati disco | VDI, VMDK, VHD, QCOW2, RAW | `qemu-img` | ✅ creazione, copia e ingrandimento provati in ogni formato |
+| Tipo del disco (strumento Supporti) | sì | differenziali di Bisarca, `share-rw=on` | ✅ Invariabile provato con due accensioni vere; Condivisibile con due QEMU insieme; Writethrough e Collegamento multiplo con i test |
 
 ## Audio
 

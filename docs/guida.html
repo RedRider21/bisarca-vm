@@ -145,6 +145,7 @@
 <a href="#organizzare"><span lang="it">Gruppi, Ordina, Cerca</span><span lang="en">Groups, Sort, Search</span></a>
 <a href="#file"><span lang="it">Clona, Sposta, Rimuovi, Apri</span><span lang="en">Clone, Move, Remove, Add</span></a>
 <a href="#istantanee"><span lang="it">Istantanee</span><span lang="en">Snapshots</span></a>
+<a href="#supporti"><span lang="it">Supporti</span><span lang="en">Media</span></a>
 <a href="#scorciatoia"><span lang="it">Scorciatoia sul desktop e riga di comando</span><span lang="en">Desktop shortcut and command line</span></a>
 <a href="#tasti"><span lang="it">Scorciatoie da tastiera</span><span lang="en">Keyboard shortcuts</span></a>
 <a href="#dati"><span lang="it">Dove sono i file</span><span lang="en">Where files are</span></a>
@@ -153,7 +154,7 @@
 <article>
 <h1><span lang="it">Guida di Bisarca VM</span><span lang="en">Bisarca VM user guide</span></h1>
 <p class="nota"><span lang="it">Versione 0.7 · aperta da <b>Aiuto → Contenuto</b> o con <kbd>F1</kbd></span><span lang="en">Version 0.7 · opened from <b>Help → Contents</b> or with <kbd>F1</kbd></span></p>
-<p class="nota"><span lang="it">Questa guida descrive anche funzioni in arrivo con la 0.8.0 e non presenti nello zip 0.7.0: finestra della macchina, istantanee, strumento Rete, Gestore file, appunti con le immagini, trascinamento, modifiche a macchina accesa e modalità Base/Esperto per tutto il programma.</span><span lang="en">This guide also covers features coming with 0.8.0 that are not in the 0.7.0 zip: machine window, snapshots, Network tool, File manager, clipboard with images, drag and drop, changes while running and Basic/Expert mode for the whole program.</span></p>
+<p class="nota"><span lang="it">Questa guida descrive anche funzioni in arrivo con la 0.8.0 e non presenti nello zip 0.7.0: finestra della macchina, istantanee, strumenti Rete e Supporti, Gestore file, appunti con le immagini, trascinamento, modifiche a macchina accesa e modalità Base/Esperto per tutto il programma.</span><span lang="en">This guide also covers features coming with 0.8.0 that are not in the 0.7.0 zip: machine window, snapshots, Network and Media tools, File manager, clipboard with images, drag and drop, changes while running and Basic/Expert mode for the whole program.</span></p>
 <h2 id="inizio"><span lang="it">Installazione</span><span lang="en">Installation</span></h2>
 <div lang="it"><p>Bisarca VM è portatile e completa: lo zip contiene il programma (<code>bisarca</code>) e, nella cartella <code>motore/</code>, tutto ciò che serve alle macchine virtuali — QEMU 11.2, swtpm (TPM 2.0 per Windows 11), virtiofsd (cartelle condivise di Windows) e il firmware UEFI con Secure Boot. Non serve installare altro.</p>
 <ol><li>Scarica lo zip dalla <a href="https://github.com/RedRider21/bisarca-vm/releases/latest">pagina delle versioni</a> e scompattalo dove vuoi.</li>
@@ -339,6 +340,29 @@
 <li><b>Properties</b> changes the name and description; in <b>Information</b>, whatever is different today is underlined.</li>
 <li><b>Clone</b> makes a new machine from that snapshot.</li></ul>
 <p>When you close the machine window, under <b>Power off the machine</b> you can choose to restore the current snapshot. A snapshot is not a backup: it uses the machine's own disks, so do not delete the files in the <code>Snapshots</code> folder.</p></div>
+<h2 id="supporti"><span lang="it">Supporti: dischi, ISO e floppy</span><span lang="en">Media: disks, ISOs and floppies</span></h2>
+<div lang="it"><p>Lo strumento <b>Supporti</b> (<kbd>Ctrl+D</kbd>, in modalità Esperto) elenca tutti i dischi conosciuti, divisi in <b>Dischi fissi</b>, <b>Dischi ottici</b> e <b>Dischi floppy</b>. Sotto un disco, con la freccia, trovi i differenziali che ne dipendono. Un triangolo giallo indica un file che non c'è più.</p>
+<ul><li><b>Aggiungi</b> mette in elenco un file esistente; <b>Crea</b> ne fa uno nuovo: un disco fisso, un floppy (anche già formattato) o un'immagine ISO con i file del computer che scegli. <b>Modifica</b> riapre una ISO fatta qui per cambiarne il contenuto.</li>
+<li><b>Copia</b> duplica il disco, anche in un altro formato o più grande. <b>Sposta</b> cambia cartella e aggiorna le macchine che lo usano.</li>
+<li><b>Rilascia</b> scollega il disco dalle macchine. <b>Rimuovi</b> lo toglie dall'elenco: solo se scegli <b>Elimina</b> si cancella anche il file, per sempre. <b>Cancella</b> toglie dall'elenco le immagini ottiche e floppy che non ci sono più.</li>
+<li><b>Proprietà</b> mostra a cosa è collegato il disco e permette di cambiarne tipo, posizione, descrizione e dimensione. Un disco si può solo ingrandire; poi va allargata la partizione dentro la macchina.</li></ul>
+<p>Il <b>tipo</b> di un disco fisso decide che cosa succede a ciò che la macchina ci scrive:</p>
+<ul><li><b>Normale</b>: tutto resta, e le istantanee lo comprendono.</li>
+<li><b>Invariabile</b>: a ogni accensione riparte com'era.</li>
+<li><b>Writethrough</b>: tutto resta, ma le istantanee non lo toccano.</li>
+<li><b>Condivisibile</b>: come Writethrough, e più macchine accese lo usano insieme. Deve essere in formato RAW, e dentro serve un file system fatto per questo: con quelli comuni i dati si rovinano.</li>
+<li><b>Collegamento multiplo</b>: ogni macchina parte dallo stesso disco e tiene per sé le proprie modifiche.</li></ul></div>
+<div lang="en"><p>The <b>Media</b> tool (<kbd>Ctrl+D</kbd>, in Expert mode) lists every known disk, split into <b>Hard disks</b>, <b>Optical disks</b> and <b>Floppy disks</b>. Use the arrow under a disk to see the differencing disks that depend on it. A yellow triangle marks a file that is no longer there.</p>
+<ul><li><b>Add</b> lists an existing file; <b>Create</b> makes a new one: a hard disk, a floppy (ready-formatted if you like) or an ISO image with files you choose from the computer. <b>Edit</b> reopens an ISO made here to change its contents.</li>
+<li><b>Copy</b> duplicates the disk, also to another format or a larger size. <b>Move</b> changes its folder and updates the machines that use it.</li>
+<li><b>Release</b> detaches the disk from machines. <b>Remove</b> takes it off the list: the file is deleted, permanently, only if you choose <b>Delete</b>. <b>Clear</b> drops optical and floppy images that no longer exist.</li>
+<li><b>Properties</b> shows what the disk is attached to and lets you change its type, location, description and size. A disk can only grow; the partition then has to be extended inside the machine.</li></ul>
+<p>The <b>type</b> of a hard disk decides what happens to whatever the machine writes on it:</p>
+<ul><li><b>Normal</b>: everything is kept, and snapshots include it.</li>
+<li><b>Immutable</b>: it goes back to how it was at every power-on.</li>
+<li><b>Writethrough</b>: everything is kept, but snapshots leave it alone.</li>
+<li><b>Shareable</b>: like Writethrough, and several running machines use it together. It must be in RAW format and needs a file system made for this: common ones will corrupt the data.</li>
+<li><b>Multi-attach</b>: every machine starts from the same disk and keeps its own changes.</li></ul></div>
 <h2 id="scorciatoia"><span lang="it">Scorciatoia sul desktop e riga di comando</span><span lang="en">Desktop shortcut and command line</span></h2>
 <div lang="it"><p><b>Crea scorciatoia sul desktop</b> mette sul desktop un'icona per ogni macchina selezionata. Il doppio clic avvia solo la macchina; quando la spegni Bisarca si chiude. Dalla riga di comando:</p>
 <pre>bisarca --startvm "Nome della macchina"

@@ -71,7 +71,7 @@ comprese le schede nascoste.
 - `src/ui/dettagli.rs` scheda Dettagli: titoli = collegamenti alle Impostazioni (azione
   `win.impostazioni-sezione`); editor rapidi verificati su VirtualBox 7.2 (riquadro «campo + OK» o menu),
   salvati da `Finestra::modifica_selezionata` come le Impostazioni (a macchina accesa solo quello che si può, rinomina
-  cartella e file). «Scegli/Crea un'immagine disco…» attende il Gestore supporti (tappa 2). Freccia delle
+  cartella e file). «Scegli/Crea un'immagine disco…» apre il selettore dei supporti. Freccia delle
   sezioni come VirtualBox (visibile al passaggio del mouse, «⌵» aperta / «‹» chiusa), sezioni chiuse in
   `Bisarca.json` (`dettagli_chiusi`). Il riquadro è un popover con barra del titolo disegnata: GTK 4 non
   permette di posizionare una finestra vera sopra il valore.
@@ -610,6 +610,15 @@ riprende la macchina e spiega il limite.
 - **Guida:** sì. Pulsanti «Aiuto» di ogni finestra e tasto F1 aprono la pagina del manuale relativa
   (HTML offline, italiano e inglese, nel browser). Le pagine si scrivono man mano che le finestre sono
   complete, a partire da quando l'avvio delle VM funziona (cioè da ora).
+
+## Strumento Supporti (punto 16, 27/12/2026)
+- `src/media.rs`: elenco, copia, sposta, rilascia, rimuovi, tipi, ingrandimento, floppy FAT12. `src/iso_crea.rs`: ISO 9660 + Joliet.
+  `src/ui/strumento_supporti.rs` (strumento, procedure, selettore) e `src/ui/generatore_iso.rs`.
+- Il tipo sta nel registro (`Supporto.tipo`) e vale al momento dell'accensione: `istantanee::proteggi_dischi` crea il differenziale di
+  Invariabile e Collegamento multiplo; quello di un Invariabile si rifà vuoto ogni volta (dall'ultima istantanea, se c'è).
+- Writethrough e Condivisibile restano fuori dalle istantanee; con uno di loro non si crea un'istantanea a macchina accesa o salvata.
+- `qemu-img` non ingrandisce VDI, VHD e VMDK: si copia in un file nuovo più grande e si sostituisce solo a copia riuscita.
+- Un VHD a dimensione fissa ha la firma solo in fondo: QEMU lo scambiava per RAW (`supporti::vhd_fisso`).
 
 ## Importazione / esportazione (tappa 3, confermata con l'utente il 15/12/2026)
 - Importa .ova/.ovf (VirtualBox, VMware...) con la stessa procedura guidata di VirtualBox.

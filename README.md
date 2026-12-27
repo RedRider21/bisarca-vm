@@ -65,7 +65,7 @@ segnalazioni, proposte e versioni si gestiscono lì.
 Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
 
 > **Già pronte nel codice, arrivano con la 0.8.0** (lo zip 0.7.0 non le contiene): finestra della macchina come
-> VirtualBox, istantanee, strumento Rete, Gestore file, appunti condivisi con le immagini, trascinamento di file,
+> VirtualBox, istantanee, strumenti Rete e Supporti, Gestore file, appunti condivisi con le immagini, trascinamento di file,
 > impostazioni a macchina accesa, modalità Base/Esperto per tutto il programma, selezione di più macchine.
 > Nella tabella le funzioni più grandi hanno la nota «dopo la 0.7.0».
 
@@ -115,7 +115,8 @@ Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
 | Gestore file (dopo la 0.7.0), nella scheda del gestore e in Macchina → Gestore file: file del computer e della macchina affiancati; copia nei due sensi con avanzamento e annullamento, anche col mouse; nuova cartella, rinomina, elimina, taglia, copia, incolla, proprietà, file nascosti, percorsi visitati, registro. Si lavora coi permessi dell'utente scelto. Provato con un ospite Linux; serve `qemu-guest-agent`. Windows da provare | ✅ Linux |
 | Appunti condivisi (dopo la 0.7.0): testo e immagini, nei due sensi o in uno solo, direzione scelta anche a macchina accesa (Dispositivi → Appunti condivisi); nella macchina serve `spice-vdagent` (in Windows spice-guest-tools). Provati con spice-vdagent 0.22.1 in un ospite Linux; Windows da provare | ✅ Linux |
 | Istantanee come VirtualBox 7.2 (dopo la 0.7.0), con la macchina spenta, salvata o accesa: un albero di stati con impostazioni, dischi, memoria, variabili UEFI e TPM. Scheda Istantanee con Crea, Elimina, Ripristina, Proprietà e Clona, menu e scorciatoie dell'originale; `Host+T` nella finestra della macchina e «Ripristina l'istantanea corrente» quando la si spegne. Funzionano con ogni formato di disco, con i dischi cifrati e con i cloni collegati; si eliminano anche a macchina accesa. Come in VirtualBox non si elimina un'istantanea da cui ne dipendono più di una. Provate con un ospite Linux (BIOS, UEFI con TPM, dischi cifrati), Windows da provare | ✅ Linux |
-| Strumento Supporti, schede Registri e Risorse | tappa 2 |
+| Strumento Supporti come VirtualBox 7.2 (dopo la 0.7.0): dischi fissi (con i differenziali ad albero), ottici e floppy; Aggiungi, Crea, Copia (anche in un altro formato), Sposta, Rimuovi, Rilascia, Cerca, Proprietà con tipo, posizione, descrizione e ingrandimento. Crea dischi, floppy e immagini ISO da file del computer. Dal lettore nei Dettagli si apre il selettore dei dischi. Un disco si può solo ingrandire, come in VirtualBox | ✅ Linux |
+| Schede Registri e Risorse | tappa 2 |
 | Importazione/esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |
 
 ## Scritto ex novo per Bisarca
@@ -132,6 +133,7 @@ scritte noi: tutto in Rust, tranne due comandi in C dentro QEMU, per il limite d
 | **Bridge e solo host** | Anche con il Wi-Fi. Solo il piccolo `bisarca-rete`, che apre la scheda di rete, ha permessi speciali. |
 | **Impostazioni a macchina accesa** | Rete, inoltro delle porte, dischi USB e virtio-scsi, cartelle condivise, schermo remoto e registrazione cambiano senza riavviare. QEMU offre i comandi di base; di Bisarca sono il coordinamento, i posti pronti per le cartelle e il ripristino dello stato salvato con i dispositivi giusti. |
 | **Istantanee ad albero** | QEMU tiene solo istantanee in fila, dentro dischi QCOW2. Bisarca costruisce l'albero di VirtualBox con dischi differenziali, qualunque sia il formato, e comanda QEMU perché memoria e dischi siano dello stesso istante mentre la macchina continua a lavorare; quando se ne elimina una, i dischi si riuniscono anche a macchina accesa. |
+| **Dischi ottici, floppy e tipi di disco** | Immagini ISO create dai file del computer (al posto dei VISO, che QEMU non legge), floppy FAT12 già formattati, i tipi Invariabile, Writethrough, Condivisibile e Collegamento multiplo di VirtualBox, e l'ingrandimento dei dischi VDI, VHD e VMDK, che `qemu-img` non fa. |
 | **Schermo remoto a comando** | Il server VNC è di QEMU, che però lo apre solo all'avvio: un programma di Bisarca lo accende, lo spegne e ne cambia porta e password quando vuoi. |
 | **Trascinamento di file** | Fra computer e macchina, nei due sensi, con un aiutante per gli ospiti Linux. Passa dall'agente di QEMU. |
 | **Gestore file** | I file del computer e quelli della macchina affiancati, con copia, spostamento e proprietà. |

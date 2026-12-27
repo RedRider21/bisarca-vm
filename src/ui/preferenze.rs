@@ -898,6 +898,7 @@ mod test {
         let guida = include_str!("../../docs/guida.html");
         let sorgenti = [include_str!("clona.rs"), include_str!("nuova_vm.rs"), include_str!("impostazioni/mod.rs"), include_str!("preferenze.rs")];
         assert!(guida.contains("<h2 id=\"istantanee\"")); // ui/istantanee.rs
+        assert!(guida.contains("<h2 id=\"supporti\"")); // ui/strumento_supporti.rs, ui/generatore_iso.rs
         for s in sorgenti {
             let dopo = s.split("apri_guida(&f, \"").nth(1).expect("finestra senza Aiuto");
             let argomento = dopo.split('"').next().unwrap();

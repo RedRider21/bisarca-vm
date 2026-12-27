@@ -30,6 +30,18 @@ pub type Avanzamento<'a> = &'a (dyn Fn(f64) + Sync);
 /// finestra sono due programmi.
 struct Blocco(#[allow(dead_code)] Option<fs::File>);
 
+/// Si toglie il blocco in modo esplicito: chiudere il file non basta se in quel
+/// momento un altro thread sta avviando un programma, che ne eredita una copia.
+#[cfg(unix)]
+impl Drop for Blocco {
+    fn drop(&mut self) {
+        use std::os::fd::AsRawFd;
+        if let Some(d) = &self.0 {
+            unsafe { libc::flock(d.as_raw_fd(), libc::LOCK_UN) };
+        }
+    }
+}
+
 fn blocca(percorso: &Path) -> Result<Blocco, String> {
     #[cfg(unix)]
     {
@@ -1002,6 +1014,14 @@ mod test {
         accesa.stato = StatoVm::InEsecuzione;
         config::salva_vm(&accesa, &p).unwrap();
         assert!(crea(&p, "Due", "", &k, &nudo).unwrap_err().contains("Writethrough"));
+        // con la macchina se ne va il suo Invariabile, non il disco di tutti
+        let mut g = Globale::default();
+        for (x, t) in v.iter().zip([media::INVARIABILE, media::MULTIPLO]) {
+            media::aggiungi(&mut g, x, None);
+            g.supporti.last_mut().unwrap().tipo = t.into();
+        }
+        assert!(config::elimina_vm(&mut g, &p, &vm()).is_empty());
+        assert!(!v[0].exists() && v[1].exists());
         fs::remove_dir_all(&d).unwrap();
     }
 
