@@ -40,6 +40,8 @@ mod imp {
     pub struct Schermo {
         pub(super) immagine: RefCell<Option<Immagine>>,
         pub(super) texture: RefCell<Option<gdk::Texture>>,
+        /// I pixel della texture, per riconoscere gli aggiornamenti che non cambiano niente.
+        pub(super) mostrata: RefCell<Option<glib::Bytes>>,
         /// L'immagine è cambiata dopo l'ultima texture.
         pub(super) vecchia: Cell<bool>,
         pub(super) scala: Cell<bool>,
@@ -103,6 +105,7 @@ mod imp {
             if self.vecchia.take() {
                 *self.texture.borrow_mut() = self.immagine.borrow().as_ref().map(|i| {
                     let dati = glib::Bytes::from_owned(i.in_bgra());
+                    *self.mostrata.borrow_mut() = Some(dati.clone());
                     gdk::MemoryTexture::new(i.l as i32, i.a as i32, gdk::MemoryFormat::B8g8r8a8Premultiplied, &dati, i.l * 4).upcast()
                 });
                 self.fotogrammi.set(self.fotogrammi.get().wrapping_add(1));
@@ -277,15 +280,24 @@ impl Schermo {
                 self.immagine(im);
             }
             Evento::Cambiata(r) => {
-                if let (Some(r), Some(im)) = (r, i.immagine.borrow_mut().as_mut()) {
-                    schermo_dbus::aggiorna(im, r);
+                if i.immagine.borrow_mut().as_mut().is_some_and(|im| schermo_dbus::aggiorna(im, r)) {
+                    i.vecchia.set(true);
+                    self.queue_draw();
                 }
-                i.vecchia.set(true);
-                self.queue_draw();
+            }
+            // la VMSVGA in modo testo ne manda 35 al secondo anche a schermo fermo
+            Evento::CambiataMappa(x, y, l, a) => {
+                let ferma = !i.vecchia.get()
+                    && matches!((&*i.immagine.borrow(), &*i.mostrata.borrow()), (Some(im), Some(m)) if im.uguale(m, (x, y, l, a)));
+                if !ferma {
+                    i.vecchia.set(true);
+                    self.queue_draw();
+                }
             }
             Evento::Spento => {
                 *i.immagine.borrow_mut() = None;
                 *i.texture.borrow_mut() = None;
+                *i.mostrata.borrow_mut() = None;
                 self.queue_resize();
                 self.queue_draw();
                 let f = i.cambio.borrow().clone();

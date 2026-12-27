@@ -111,6 +111,23 @@ impl Immagine {
         }
         v
     }
+
+    /// Il rettangolo è identico a `bgra`, fatta da `in_bgra`? Si ferma alla
+    /// prima differenza: con immagini in movimento non costa quasi niente.
+    pub fn uguale(&self, bgra: &[u8], (x, y, l, a): (usize, usize, usize, usize)) -> bool {
+        let dati = self.memoria.dati();
+        // solo i formati a 32 bit, quelli di quasi tutte le macchine
+        if byte_per_pixel(self.formato) != 4 || bgra.len() != self.l * self.a * 4 {
+            return false;
+        }
+        let (x, fine) = (x.min(self.l), x.saturating_add(l).min(self.l));
+        (y.min(self.a)..y.saturating_add(a).min(self.a)).all(|r| {
+            let nostra = &bgra[(r * self.l + x) * 4..(r * self.l + fine) * 4];
+            let Some(sua) = dati.get(r * self.passo + x * 4..r * self.passo + fine * 4) else { return false };
+            // il quarto byte non conta: in_bgra lo mette a 255
+            nostra.chunks_exact(4).zip(sua.chunks_exact(4)).all(|(n, s)| n[..3] == s[..3])
+        })
+    }
 }
 
 fn byte_per_pixel(formato: u32) -> usize {
@@ -120,9 +137,11 @@ fn byte_per_pixel(formato: u32) -> usize {
 pub enum Evento {
     /// Nuova immagine (nuova risoluzione o nuova memoria).
     Immagine(Immagine),
-    /// Rettangolo cambiato: con i dati (x, y, l, a, passo, byte), o None se la
-    /// memoria condivisa è già aggiornata.
-    Cambiata(Option<(usize, usize, usize, usize, usize, Vec<u8>)>),
+    /// Rettangolo cambiato, coi dati: x, y, l, a, passo, byte.
+    Cambiata((usize, usize, usize, usize, usize, Vec<u8>)),
+    /// Rettangolo (x, y, l, a) già aggiornato nella memoria condivisa. QEMU lo
+    /// manda anche se è identico a prima: vedi `Immagine::uguale`.
+    CambiataMappa(usize, usize, usize, usize),
     /// Immagine 3D sulla scheda video, e il suo cambiamento.
     Dmabuf(crate::egl::Dmabuf),
     CambiataDmabuf,
@@ -309,6 +328,7 @@ impl Collegamento {
 fn leggi(metodo: &str, p: &Variant, inv: &gio::DBusMethodInvocation) -> Option<Evento> {
     let u = |i: usize| p.child_value(i).get::<u32>().unwrap_or(0) as usize;
     let i = |i: usize| p.child_value(i).get::<i32>().unwrap_or(0);
+    let n = |k: usize| usize::try_from(i(k)).unwrap_or(0);
     let byte = |i: usize| p.child_value(i).fixed_array::<u8>().map(|b| b.to_vec()).unwrap_or_default();
     let sensata = |l: usize, a: usize, passo: usize, formato: usize| (1..=16384).contains(&l) && (1..=16384).contains(&a) && passo >= l * byte_per_pixel(formato as u32) && passo <= 1 << 18;
     match metodo {
@@ -320,11 +340,8 @@ fn leggi(metodo: &str, p: &Variant, inv: &gio::DBusMethodInvocation) -> Option<E
             let memoria = Memoria::condivisa(fd, u(1), u(4) * u(3))?;
             Some(Evento::Immagine(Immagine { l: u(2), a: u(3), passo: u(4), formato: u(5) as u32, memoria }))
         }
-        "Update" => {
-            let n = |k: usize| usize::try_from(i(k)).unwrap_or(0);
-            Some(Evento::Cambiata(Some((n(0), n(1), n(2), n(3), u(4), byte(6)))))
-        }
-        "UpdateMap" => Some(Evento::Cambiata(None)),
+        "Update" => Some(Evento::Cambiata((n(0), n(1), n(2), n(3), u(4), byte(6)))),
+        "UpdateMap" => Some(Evento::CambiataMappa(n(0), n(1), n(2), n(3))),
         "ScanoutDMABUF" => {
             let fd = inv.message().unix_fd_list()?.get(p.child_value(0).get::<glib::variant::Handle>()?.0).ok()?;
             let (l, a) = (u(1) as u32, u(2) as u32);
@@ -363,21 +380,26 @@ fn leggi(metodo: &str, p: &Variant, inv: &gio::DBusMethodInvocation) -> Option<E
     }
 }
 
-/// Copia un rettangolo ricevuto dentro l'immagine tenuta da noi.
-pub fn aggiorna(im: &mut Immagine, r: (usize, usize, usize, usize, usize, Vec<u8>)) {
+/// Copia un rettangolo ricevuto dentro l'immagine tenuta da noi; dice se è cambiata.
+pub fn aggiorna(im: &mut Immagine, r: (usize, usize, usize, usize, usize, Vec<u8>)) -> bool {
     let (x, y, l, a, passo, dati) = r;
     let (bpp, passo_im) = (byte_per_pixel(im.formato), im.passo);
     if x + l > im.l || y + a > im.a {
-        return;
+        return false;
     }
+    let mut cambiata = false;
     if let Memoria::Copia(v) = &mut im.memoria {
         for k in 0..a {
             let (d, s) = ((y + k) * passo_im + x * bpp, k * passo);
             if let (Some(d), Some(s)) = (v.get_mut(d..d + l * bpp), dati.get(s..s + l * bpp)) {
-                d.copy_from_slice(s);
+                if d != s {
+                    d.copy_from_slice(s);
+                    cambiata = true;
+                }
             }
         }
     }
+    cambiata
 }
 
 #[cfg(test)]
@@ -396,9 +418,28 @@ mod test {
     #[test]
     fn rettangoli() {
         let mut im = Immagine { l: 3, a: 2, passo: 12, formato: 0x20020888, memoria: Memoria::Copia(vec![0; 24]) };
-        aggiorna(&mut im, (1, 1, 2, 1, 8, vec![7; 8]));
+        assert!(aggiorna(&mut im, (1, 1, 2, 1, 8, vec![7; 8])));
+        assert!(!aggiorna(&mut im, (1, 1, 2, 1, 8, vec![7; 8])));
         assert_eq!(im.memoria.dati()[12..], [0, 0, 0, 0, 7, 7, 7, 7, 7, 7, 7, 7]);
-        aggiorna(&mut im, (2, 1, 2, 1, 8, vec![1; 8])); // fuori: ignorato
+        assert!(!aggiorna(&mut im, (2, 1, 2, 1, 8, vec![1; 8]))); // fuori: ignorato
         assert_eq!(im.memoria.dati()[20], 7);
+    }
+
+    #[test]
+    fn rettangolo_identico() {
+        // righe da 12 byte più 4 di spazio, che non contano
+        let mut im = Immagine { l: 3, a: 2, passo: 16, formato: 0x20020888, memoria: Memoria::Copia(vec![5; 32]) };
+        let vista = im.in_bgra();
+        let tutto = (0, 0, 3, 2);
+        assert!(im.uguale(&vista, tutto) && im.uguale(&vista, (1, 1, 99, 99)));
+        let mut tocca = |i: usize| if let Memoria::Copia(v) = &mut im.memoria { v[i] = 6 };
+        tocca(12); // spazio a fine riga
+        tocca(3); // quarto byte
+        tocca(16 + 8); // terzo punto della seconda riga
+        assert!(!im.uguale(&vista, tutto) && !im.uguale(&vista, (2, 1, 1, 1)));
+        assert!(im.uguale(&vista, (0, 0, 3, 1)) && im.uguale(&vista, (0, 1, 2, 1)));
+        assert!(!im.uguale(&vista[4..], (0, 0, 1, 1)));
+        im.formato = 0x10020565;
+        assert!(!im.uguale(&vista, (0, 0, 1, 1)));
     }
 }

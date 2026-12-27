@@ -485,6 +485,9 @@ riprende la macchina e spiega il limite.
 - Processo separato `bisarca --finestra <file.bvm>` (uno per macchina): se si chiude il gestore resta viva
   e scrive lei lo stato finale. `BISARCA_FINESTRA=qemu` torna alla finestra di QEMU.
 - QEMU parte con `-display dbus,p2p=yes`; canale passato via QMP (`getfd` + `add_client`), `src/schermo_dbus.rs`.
+- `UpdateMap` arriva anche se il rettangolo è identico (VMSVGA in modo testo: 35 al secondo): `Immagine::uguale` lo confronta con i pixel
+  già mostrati e si ferma alla prima differenza. Solo formati a 32 bit; gli altri e le immagini 3D si ridisegnano sempre.
+  `BISARCA_FOTOGRAMMI=1` scrive i fotogrammi al secondo in `Finestra.log`.
   Con gio, sulle connessioni p2p usare `DBusProxy`: `subscribe_to_signal` va in panico (mittente nullo).
 - `src/ui/schermo.rs` (disegno, tastiera, mouse), `src/ui/macchina.rs` (finestra), `src/puntatore_x11.rs`
   (mouse relativo), `src/egl.rs` (3D: dmabuf riletto con EGL; `y0_top` = immagine da capovolgere).
