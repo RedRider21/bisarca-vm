@@ -291,7 +291,7 @@ mod test {
     #[test]
     fn ogni_voce_ha_la_sua_icona() {
         use crate::ui::menu::{barra, contestuale_macchina, gruppo, Selezione, Vista};
-        let vista = Vista { esperto: true, macchine: true };
+        let vista = Vista { esperto: true, macchine: true, istantanee: true };
         let sel = Selezione::Macchina { gruppo: "/a".into(), destinazioni: vec!["/b".into()] };
         for s in ["home", "macchine", "estensioni", "supporti", "rete", "cloud", "risorse"] {
             let b = barra(s, &sel, vista);

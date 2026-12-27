@@ -350,10 +350,16 @@ fn tabella(stato: &Stato, tipo: Tipo, aggiorna_avvisi: Rc<dyn Fn()>) -> Tabella 
     Tabella { corpo }
 }
 
+/// Dove agisce una voce del gestore: lo strumento Rete e la scheda Istantanee
+/// hanno scorciatoie loro, che altrove non fanno niente ("" = dappertutto).
+fn posto(azione: &str) -> &str {
+    ["win.rete-", "win.ist-"].into_iter().find(|p| azione.starts_with(p)).unwrap_or("")
+}
+
 /// Scorciatoie uguali assegnate a più voci (solo fra quelle che agiscono
 /// davvero nello stesso posto): restituisce la descrizione del primo conflitto.
 fn conflitti(p: &Preferenze) -> Option<String> {
-    let mut visti: Vec<(String, &str)> = Vec::new();
+    let mut visti: Vec<(String, &str, &str)> = Vec::new();
     for (chiave, nome, pred, azione) in GESTORE {
         if azione.is_empty() {
             continue;
@@ -362,10 +368,11 @@ fn conflitti(p: &Preferenze) -> Option<String> {
         if t.is_empty() {
             continue;
         }
-        if let Some((_, altro)) = visti.iter().find(|(v, _)| *v == t) {
+        let posto = posto(azione);
+        if let Some((_, altro, _)) = visti.iter().find(|(v, _, q)| *v == t && (*q == posto || q.is_empty() || posto.is_empty())) {
             return Some(format!("{}: «{}» {} «{}»", tr("Gestore di Bisarca VM"), tr(altro), tr("e"), tr(nome)));
         }
-        visti.push((t, nome));
+        visti.push((t, nome, posto));
     }
     let mut visti: Vec<(String, &str)> = Vec::new();
     for (chiave, nome, pred) in MACCHINA {
@@ -864,9 +871,9 @@ mod test {
     #[test]
     fn azioni_del_gestore_con_i_tasti_dei_menu_di_virtualbox() {
         // nei menu del gestore di VirtualBox 7.2 nessuna voce usa Maiusc: le
-        // scorciatoie con Maiusc sono degli strumenti Supporti, Rete e Cloud
+        // scorciatoie con Maiusc sono degli strumenti Supporti, Rete e Cloud e della scheda Istantanee
         for (chiave, _, tasti, azione) in GESTORE {
-            if !azione.is_empty() && !azione.starts_with("win.rete-") {
+            if !azione.is_empty() && posto(azione).is_empty() {
                 assert!(!tasti.contains("<Shift>"), "{chiave} → {azione}: {tasti}");
             }
         }
