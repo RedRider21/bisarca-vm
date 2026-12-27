@@ -54,6 +54,7 @@ quando il programma gira su Linux o su Windows.
 | Importa/esporta OVA-OVF | lettore OVF nostro + `qemu-img` | ✅ | ✅ |
 | **Importa le VM VirtualBox (.vbox)** | lettura dell'XML + dischi VDI | ✅ | ✅ |
 | VBoxManage (riga di comando) | comando nostro equivalente (tappa 4) | ✅ | ✅ |
+| Strumento Estensioni | elenco dei componenti usati da Bisarca, con versione e rimedio per quelli che mancano: non servono pacchetti di estensione | ✅ | ✅ |
 | **Non riproducibili** | | | |
 | Modalità seamless, teletrasporto, Cloud Oracle (OCI) | nessun equivalente | ❌ | ❌ |
 

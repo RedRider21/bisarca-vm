@@ -75,6 +75,18 @@ fn ha_modifica(nome: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Quali comandi aggiunti da Bisarca mancano al QEMU in uso.
+pub fn modifiche_mancanti() -> Vec<&'static str> {
+    ["limite-cpu", "audio", "rete"].into_iter().filter(|m| !ha_modifica(m)).collect()
+}
+
+/// Versione del firmware UEFI incluso, da `VERSIONI.txt`: «2026.11+ds-1» → 2026.11.
+pub fn versione_ovmf() -> Option<String> {
+    let t = std::fs::read_to_string(cartella()?.join("VERSIONI.txt")).ok()?;
+    let v = t.lines().find_map(|r| r.strip_prefix("edk2/OVMF "))?;
+    Some(v.split(['+', ' ']).next()?.to_string())
+}
+
 /// Il QEMU in uso sa spegnere uscita e ingresso audio (comando «bisarca-audio»).
 pub fn audio_vivo() -> bool {
     ha_modifica("audio")

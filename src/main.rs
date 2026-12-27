@@ -9,6 +9,7 @@ mod aggiornamenti;
 mod avvisi;
 mod caldo;
 mod cifratura;
+mod componenti;
 mod config;
 mod clonazione;
 mod cripta;

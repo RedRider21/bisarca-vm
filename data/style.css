@@ -807,3 +807,14 @@ window.bisarca paned.horizontal > separator:dir(ltr) {
 .tabella-risorse .cella {
   padding: 1px 4px;
 }
+
+/* ---------- estensioni ---------- */
+.dettagli-componente {
+  padding: 10px 14px;
+}
+.componente-manca label {
+  color: #8a6100;
+}
+row:selected .componente-manca label {
+  color: inherit;
+}

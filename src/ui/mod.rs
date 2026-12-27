@@ -31,6 +31,7 @@ pub mod gestore_file;
 pub mod appunti;
 #[cfg(unix)]
 pub mod uscita_file;
+pub mod strumento_estensioni;
 pub mod strumento_rete;
 pub mod strumento_supporti;
 pub mod util;

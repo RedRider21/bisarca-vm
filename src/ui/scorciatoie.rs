@@ -54,7 +54,7 @@ pub const GESTORE: &[(&str, &str, &str, &str)] = &[
     ("Rimuovi applicazione...#1", "Rimuovi applicazione...", "", ""),
     ("Rimuovi profilo...#1", "Rimuovi profilo...", "", ""),
     ("Disinstalla...#1", "Disinstalla...", "<Control><Shift>u", ""),
-    ("Installa...#1", "Installa...", "<Control><Shift>i", ""),
+    ("Installa...#1", "Installa...", "<Control><Shift>i", "win.est-installa"),
     ("Aggiungi profilo...#2", "Aggiungi profilo...", "<Control><Shift>a", ""),
     ("Importa profili...#1", "Importa profili...", "<Control><Shift>i", ""),
     ("Mostra la guida...#1", "Mostra la guida...", "<Control><Shift>h", ""),

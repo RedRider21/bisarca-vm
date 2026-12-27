@@ -96,6 +96,7 @@ pub struct Gestore {
     rete: std::cell::OnceCell<Rc<StrumentoRete>>,
     supporti: std::cell::OnceCell<Rc<StrumentoSupporti>>,
     risorse: std::cell::OnceCell<Rc<super::risorse::Strumento>>,
+    estensioni: std::cell::OnceCell<Rc<super::strumento_estensioni::Estensioni>>,
     sorveglia: std::cell::OnceCell<gio::FileMonitor>,
     aggiornando: Cell<bool>,
     /// Righe dell'elenco (gruppi e macchine), nello stesso ordine del ListBox.
@@ -1103,14 +1104,7 @@ impl Gestore {
             return;
         }
         let w = self.w();
-        let pagina = if matches!(id, "home" | "macchine" | "rete" | "supporti" | "risorse") { id } else { "altro" };
-        if pagina == "altro" {
-            if let Some(p) = w.pagine.child_by_name("altro") {
-                w.pagine.remove(&p);
-            }
-            w.pagine.add_named(&pagina_segnaposto(id), Some("altro"));
-        }
-        w.pagine.set_visible_child_name(pagina);
+        w.pagine.set_visible_child_name(id);
         *self.strumento.borrow_mut() = id.to_string();
         match self.rete.get() {
             Some(r) if id == "rete" => r.ricarica(None),
@@ -1120,6 +1114,9 @@ impl Gestore {
         }
         if let Some(s) = self.supporti.get() {
             s.apri(id == "supporti");
+        }
+        if let Some(e) = self.estensioni.get() {
+            e.apri(id == "estensioni");
         }
         if let Some(pos) = STRUMENTI.iter().position(|(s, _, _)| *s == id) {
             let riga = w.strumenti.row_at_index(pos as i32);
@@ -1612,37 +1609,6 @@ fn installa_strumento_rete(g: &Rc<Gestore>) {
     let _ = g.rete.set(s);
 }
 
-fn pagina_segnaposto(id: &str) -> gtk::Box {
-    let pagina = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let (_, nome, icona) = STRUMENTI.iter().find(|(s, _, _)| *s == id).copied().unwrap_or(("", "", "tool-home"));
-    let barra = barra_pulsanti();
-    let pulsanti: &[(&str, &str)] = match id {
-        "estensioni" => &[("apri", "Installa"), ("elimina", "Disinstalla")],
-        "cloud" => &[("apri", "Aggiungi"), ("importa", "Importa"), ("elimina", "Rimuovi"), ("proprieta", "Proprietà")],
-        _ => &[],
-    };
-    for (ic, testo) in pulsanti {
-        let b = pulsante_grande(ic, testo, None);
-        b.set_sensitive(false);
-        barra.append(&b);
-    }
-    pagina.append(&barra);
-    let v = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    v.set_margin_top(40);
-    v.set_halign(gtk::Align::Center);
-    v.append(&icone::immagine(icona, 64));
-    let l = etichetta_markup(&format!(
-        "<span size='large'><b>{}</b></span>\n{}",
-        glib::markup_escape_text(&tr(nome)),
-        tr("Questo strumento arriverà nelle prossime versioni di Bisarca VM.")
-    ));
-    l.set_justify(gtk::Justification::Center);
-    l.add_css_class("segnaposto");
-    v.append(&l);
-    pagina.append(&v);
-    pagina
-}
-
 thread_local! {
     /// Il gestore, per la riga di comando (`--startvm`).
     static GESTORE: RefCell<std::rc::Weak<Gestore>> = RefCell::new(std::rc::Weak::new());
@@ -1705,6 +1671,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         rete: std::cell::OnceCell::new(),
         supporti: std::cell::OnceCell::new(),
         risorse: std::cell::OnceCell::new(),
+        estensioni: std::cell::OnceCell::new(),
         sorveglia: std::cell::OnceCell::new(),
         aggiornando: Cell::new(false),
         righe: RefCell::new(Vec::new()),
@@ -2130,6 +2097,13 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     installa_istantanee(&g);
     installa_registri(&g);
     installa_risorse(&g);
+    {
+        let e = super::strumento_estensioni::Estensioni::nuovo();
+        e.azioni.iter().for_each(|a| g.w().finestra.add_action(a));
+        g.w().pagine.add_named(&e.radice, Some("estensioni"));
+        g.w().pagine.add_named(&super::strumento_estensioni::pagina_cloud(), Some("cloud"));
+        let _ = g.estensioni.set(e);
+    }
     g.ricarica();
     g.ricollega_sessioni();
     {

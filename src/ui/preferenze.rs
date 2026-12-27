@@ -364,7 +364,7 @@ fn tabella(stato: &Stato, tipo: Tipo, aggiorna_avvisi: Rc<dyn Fn()>) -> Tabella 
 /// Dove agisce una voce del gestore: lo strumento Rete e la scheda Istantanee
 /// hanno scorciatoie loro, che altrove non fanno niente ("" = dappertutto).
 fn posto(azione: &str) -> &str {
-    ["win.rete-", "win.ist-", "win.log-", "win.att-", "win.sup-"].into_iter().find(|p| azione.starts_with(p)).unwrap_or("")
+    ["win.rete-", "win.ist-", "win.log-", "win.att-", "win.sup-", "win.est-"].into_iter().find(|p| azione.starts_with(p)).unwrap_or("")
 }
 
 /// Scorciatoie uguali assegnate a più voci (solo fra quelle che agiscono
@@ -911,6 +911,7 @@ mod test {
         assert!(guida.contains("<h2 id=\"istantanee\"")); // ui/istantanee.rs
         assert!(guida.contains("<h2 id=\"registri\"")); // ui/registri.rs
         assert!(guida.contains("<h2 id=\"risorse\"")); // ui/risorse.rs
+        assert!(guida.contains("<h2 id=\"estensioni\"")); // ui/strumento_estensioni.rs
         assert!(guida.contains("<h2 id=\"supporti\"")); // ui/strumento_supporti.rs, ui/generatore_iso.rs
         for s in sorgenti {
             let dopo = s.split("apri_guida(&f, \"").nth(1).expect("finestra senza Aiuto");

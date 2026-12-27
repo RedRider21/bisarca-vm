@@ -384,13 +384,18 @@ pub fn contestuale_supporto(genere: crate::vm::TipoDispositivo) -> gio::Menu {
     m
 }
 
+/// Menu dello strumento Estensioni, anche col tasto destro.
+pub fn estensione() -> gio::Menu {
+    let m = gio::Menu::new();
+    sezione(&m, &[("Installa...", "win.est-installa")]);
+    sezione(&m, &[("Copia elenco", "win.est-copia"), ("Aggiorna", "win.est-aggiorna")]);
+    m
+}
+
 fn menu_strumento(strumento: &str) -> (String, gio::Menu) {
     let m = gio::Menu::new();
     let titolo = match strumento {
-        "estensioni" => {
-            sezione(&m, &[("Installa...", "win.non-disponibile::Installa estensione"), ("Disinstalla...", "win.non-disponibile::Disinstalla estensione")]);
-            "Estensione"
-        }
+        "estensioni" => return ("Estensione".into(), estensione()),
         "supporti" => {
             let v = &VOCI_SUPPORTO;
             sezione(&m, &v[..2]);
@@ -402,11 +407,6 @@ fn menu_strumento(strumento: &str) -> (String, gio::Menu) {
             sezione(&m, &[("Crea...", "win.rete-crea")]);
             sezione(&m, &[("Rimuovi...", "win.rete-rimuovi"), ("Proprietà", "win.rete-proprieta")]);
             "Rete"
-        }
-        "cloud" => {
-            sezione(&m, &[("Aggiungi profilo...", "win.non-disponibile::Aggiungi profilo"), ("Importa profili...", "win.non-disponibile::Importa profili")]);
-            sezione(&m, &[("Rimuovi profilo...", "win.non-disponibile::Rimuovi profilo"), ("Proprietà profilo", "win.non-disponibile::Proprietà profilo")]);
-            "Cloud"
         }
         _ => {
             icone_menu::aggiungi_sottomenu(&m, "Colonne", &tr("Colonne"), &colonne_risorse());
@@ -431,8 +431,11 @@ pub fn barra(strumento: &str, sel: &Selezione, vista: Vista) -> gio::Menu {
         },
         altro => {
             barra.append_submenu(Some(&tr("_Macchina")), &macchina_ridotto());
-            let (titolo, m) = menu_strumento(altro);
-            barra.append_submenu(Some(&tr(&titolo)), &m);
+            // Cloud è solo una pagina che spiega: non ha comandi
+            if altro != "cloud" {
+                let (titolo, m) = menu_strumento(altro);
+                barra.append_submenu(Some(&tr(&titolo)), &m);
+            }
         }
     }
     if strumento == "macchine" && vista.istantanee {

@@ -644,6 +644,12 @@ riprende la macchina e spiega il limite.
 - VirtualBox chiama «Chiusure MV» le VM exit: qui «Uscite VM».
 - La linguetta accesa delle schede dipende dallo stato dell'azione `win.scheda`: `mostra_scheda` lo aggiorna.
 
+## Strumenti Estensioni e Cloud (punto 19, 27/12/2026)
+- `src/componenti.rs` rileva i componenti (fuori dal thread grafico, perché avvia dei programmi); `src/ui/strumento_estensioni.rs` li mostra con
+  le colonne di VirtualBox (Attivo, Nome, Versione) e, sotto, a che cosa servono, da dove vengono e come avere quelli che mancano.
+- «Installa» agisce solo sui due permessi che Bisarca sa concedere (USB e rete); per i programmi c'è il comando del sistema da copiare.
+- Cloud: solo una spiegazione, senza pulsanti né menu. In QEMU non c'è un equivalente di Oracle Cloud.
+
 ## Importazione / esportazione (tappa 3, confermata con l'utente il 15/12/2026)
 - Importa .ova/.ovf (VirtualBox, VMware...) con la stessa procedura guidata di VirtualBox.
 - Importazione diretta delle VM VirtualBox esistenti: lettura .vbox + dischi VDI (usati così o convertiti in qcow2).

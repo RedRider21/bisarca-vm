@@ -490,8 +490,7 @@ pub fn versione_richiesta(schede: &[crate::vm::SchedaRete]) -> Option<u32> {
         })
         .max()
 }
-#[cfg(target_os = "linux")]
-const INSTALLATO: &str = "/usr/local/lib/bisarca/bisarca-rete";
+pub const INSTALLATO: &str = "/usr/local/lib/bisarca/bisarca-rete";
 
 #[cfg(target_os = "linux")]
 fn programma() -> String {
