@@ -38,6 +38,8 @@ pub struct Vista {
     pub macchine: bool,
     /// È aperta la scheda Istantanee: c'è anche il suo menu.
     pub istantanee: bool,
+    /// Lo stesso per la scheda Registri.
+    pub registri: bool,
 }
 
 impl Vista {
@@ -294,6 +296,23 @@ fn istantanea(vista: Vista) -> gio::Menu {
     m
 }
 
+/// Menu «Log» del visualizzatore dei registri, come VirtualBox 7.2.
+pub fn registro() -> gio::Menu {
+    let m = gio::Menu::new();
+    sezione(&m, &[("Salva...", "win.log-salva")]);
+    sezione(&m, &[("Trova", "win.log-trova"), ("Filtro", "win.log-filtro"), ("Segnalibri", "win.log-segnalibri"), ("Preferenze", "win.log-preferenze")]);
+    sezione(&m, &[("Aggiorna", "win.log-aggiorna"), ("Ricarica", "win.log-ricarica")]);
+    m
+}
+
+/// Tasto destro sul testo di un registro.
+pub fn contestuale_registro() -> gio::Menu {
+    let m = gio::Menu::new();
+    sezione(&m, &[("Copia", "win.log-copia")]);
+    sezione(&m, &[("Seleziona tutto", "win.log-seleziona"), ("Segnalibro", "win.log-segnalibro")]);
+    m
+}
+
 /// Tasto destro su un'istantanea o sullo stato attuale.
 pub fn contestuale_istantanea(istantanea: bool, esperto: bool) -> gio::Menu {
     let m = gio::Menu::new();
@@ -384,6 +403,9 @@ pub fn barra(strumento: &str, sel: &Selezione, vista: Vista) -> gio::Menu {
     if strumento == "macchine" && vista.istantanee {
         barra.append_submenu(Some(&tr("I_stantanea")), &istantanea(vista));
     }
+    if strumento == "macchine" && vista.registri {
+        barra.append_submenu(Some(&tr("_Log")), &registro());
+    }
     barra.append_submenu(Some(&tr("_Aiuto")), &aiuto());
     barra
 }
@@ -411,7 +433,7 @@ mod test {
     fn voci_nascoste_in_base() {
         let sel = Selezione::Macchina { gruppo: "/".into(), destinazioni: vec![] };
         let elenco = |esperto| {
-            let vista = Vista { esperto, macchine: true, istantanee: true };
+            let vista = Vista { esperto, macchine: true, istantanee: true, registri: true };
             let mut v = Vec::new();
             azioni(barra("macchine", &sel, vista).upcast_ref(), &mut v);
             azioni(contestuale_macchina(&sel, vista).upcast_ref(), &mut v);

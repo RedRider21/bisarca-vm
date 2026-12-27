@@ -22,6 +22,7 @@ pub mod password;
 pub mod preferenze;
 #[cfg(unix)]
 pub mod schermo;
+pub mod registri;
 pub mod scorciatoie;
 #[cfg(unix)]
 pub mod gestore_file;

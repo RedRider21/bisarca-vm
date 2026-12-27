@@ -57,6 +57,7 @@ struct Finestra {
     /// Integrazione del mouse già annunciata.
     integrazione: Cell<Option<bool>>,
     gestore_file: RefCell<Option<(gtk::Window, Rc<super::gestore_file::GestoreFile>)>>,
+    registri: RefCell<glib::WeakRef<gtk::Window>>,
     menu: gtk::PopoverMenuBar,
     stato: gtk::Box,
     freccia: gtk::Image,
@@ -209,6 +210,7 @@ impl Finestra {
             promemoria,
             integrazione: Cell::new(None),
             gestore_file: RefCell::new(None),
+            registri: Default::default(),
             menu,
             stato,
             freccia: icone::immagine("stato-tastiera", 16),
@@ -483,10 +485,8 @@ impl Finestra {
         });
         self.finestra.add_action(&di);
         semplice("istantanea", true, Box::new(|g| g.crea_istantanea()));
-        // arrivano con il punto 17 dell'elenco
-        for nome in ["log", "trasparente"] {
-            semplice(nome, false, Box::new(|_| ()));
-        }
+        semplice("trasparente", false, Box::new(|_| ()));
+        semplice("log", true, Box::new(|g| g.mostra_registri()));
         semplice("sessione", true, Box::new(|g| g.informazioni()));
         semplice("reset", true, Box::new(|g| {
             let testo = tr("Vuoi davvero reimpostare la macchina virtuale?\n\nLe applicazioni aperte e i dati non salvati della macchina andranno persi.");
@@ -1744,6 +1744,19 @@ impl Finestra {
             tieni.take();
         });
         fc.show();
+    }
+
+    /// «Mostra log...»: il visualizzatore sui registri di questa macchina.
+    fn mostra_registri(self: &Rc<Self>) {
+        if let Some(w) = self.registri.borrow().upgrade().filter(|w| w.is_visible()) {
+            return w.present();
+        }
+        if let Some(app) = self.finestra.application() {
+            super::preferenze::applica_scorciatoie_registri(&app, &config::Globale::carica().preferenze);
+        }
+        let Some(cartella) = esecuzione::file_registro(&self.percorso).parent().map(Path::to_path_buf) else { return };
+        let w = super::registri::finestra(self.finestra.upcast_ref(), vec![(cartella, self.vm.borrow().nome.clone())], None, None);
+        self.registri.replace(w.downgrade());
     }
 
     fn apri_gestore_file(self: &Rc<Self>) {

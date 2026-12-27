@@ -98,6 +98,25 @@ pub struct Globale {
     /// Strumento Rete.
     pub reti_nat: Vec<ReteNat>,
     pub reti_solo_host: Vec<ReteSoloHost>,
+    /// Pannello Preferenze del visualizzatore dei registri.
+    pub registri: AspettoRegistri,
+}
+
+/// Come si vedono i registri.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AspettoRegistri {
+    pub numeri: bool,
+    pub a_capo: bool,
+    pub dimensione: u32,
+    /// Famiglia del carattere («» = quello a spaziatura fissa del sistema).
+    pub carattere: String,
+}
+
+impl Default for AspettoRegistri {
+    fn default() -> Self {
+        AspettoRegistri { numeri: true, a_capo: false, dimensione: 10, carattere: String::new() }
+    }
 }
 
 /// Quanto mostra l'interfaccia. Finché l'utente non sceglie vale Base, come in
@@ -185,6 +204,7 @@ impl Default for Globale {
             lingua: "it".into(),
             dettagli_chiusi: Vec::new(),
             istantanee_proprieta: false,
+            registri: Default::default(),
             gruppi: Vec::new(),
             preferenze: Preferenze::default(),
             modalita: Modalita::NonScelta,

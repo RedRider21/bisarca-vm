@@ -88,6 +88,13 @@ pub fn di_azione(azione: &str) -> Option<&'static str> {
         "ist-ripristina" => "istantanea-ripristina",
         "ist-proprieta" => "istantanea-proprieta",
         "ist-clona" => "clona",
+        "log-salva" => "registro-salva",
+        "log-trova" => "registro-trova",
+        "log-filtro" => "registro-filtro",
+        "log-segnalibri" => "registro-segnalibri",
+        "log-preferenze" => "registro-preferenze",
+        "log-aggiorna" => "registro-aggiorna",
+        "log-ricarica" => "registro-ricarica",
         "schermo-intero" => "schermo-intero",
         "trasparente" => "schermo-trasparente",
         "scala" | "fattore" => "schermo-scalato",
@@ -293,7 +300,7 @@ mod test {
     #[test]
     fn ogni_voce_ha_la_sua_icona() {
         use crate::ui::menu::{barra, contestuale_macchina, gruppo, Selezione, Vista};
-        let vista = Vista { esperto: true, macchine: true, istantanee: true };
+        let vista = Vista { esperto: true, macchine: true, istantanee: true, registri: true };
         let sel = Selezione::Macchina { gruppo: "/a".into(), destinazioni: vec!["/b".into()] };
         for s in ["home", "macchine", "estensioni", "supporti", "rete", "cloud", "risorse"] {
             let b = barra(s, &sel, vista);

@@ -286,7 +286,7 @@ pub fn apri_finestra(percorso_vm: &Path) {
     let registro = file_registro(percorso_vm).with_file_name("Finestra.log");
     let mut c = Command::new(exe);
     c.arg("--finestra").arg(percorso_vm).stdin(Stdio::null());
-    if let Some((a, b)) = fs::File::create(registro).ok().and_then(|f| Some((f.try_clone().ok()?, f))) {
+    if let Some((a, b)) = fs::OpenOptions::new().append(true).create(true).open(registro).ok().and_then(|f| Some((f.try_clone().ok()?, f))) {
         c.stdout(a).stderr(b);
     }
     if let Ok(mut f) = c.spawn() {
@@ -418,6 +418,18 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
     } else {
         Canale::Nessuno
     };
+    // i registri dell'avvio precedente diventano .1, .2 e .3
+    let registro = file_registro(percorso_vm);
+    if let Some(d) = registro.parent() {
+        let _ = fs::create_dir_all(d);
+    }
+    for nome in crate::registri::NOMI {
+        crate::registri::ruota(&registro.with_file_name(nome));
+    }
+    // «monitor-qmp» come oggetto e «input-path» insieme: solo il motore recente, e non su Windows
+    let registro_eventi = (cfg!(unix) && crate::motore::versione_qemu() >= (11, 2))
+        .then(|| (registro.with_file_name(crate::registri::EVENTI), run.join("eventi.cmd")))
+        .filter(|(_, c)| fs::write(c, "{\"execute\":\"qmp_capabilities\"}\n").is_ok());
     let avvio = Avvio {
         schermata,
         qmp: qmp.clone(),
@@ -426,6 +438,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         stato_salvato: stato.exists().then_some(stato),
         installazione: prep.as_ref().map(|p| p.installazione.clone()),
         qmp_eventi: prep.as_ref().map(|_| run.join("eventi.sock")),
+        registro_eventi,
         qga: Some(run.join("qga.sock")),
         virtiofsd: virtiofsd().is_some(),
         io_uring: crate::motore::io_uring(),
@@ -495,23 +508,20 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         }
     }
 
-    // Registro: riga di comando + uscita di QEMU (si tiene la copia precedente).
-    let registro = file_registro(percorso_vm);
-    if let Some(d) = registro.parent() {
-        let _ = fs::create_dir_all(d);
-    }
-    if registro.exists() {
-        let _ = fs::rename(&registro, registro.with_extension("log.1"));
-    }
+    // Registro: computer, macchina, riga di comando e uscita di QEMU.
     let mut log = fs::File::create(&registro).map_err(|e| format!("{}: {e}", registro.display()))?;
     let _ = writeln!(log, "Bisarca VM {} — {}", env!("CARGO_PKG_VERSION"), vm.nome);
-    let _ = writeln!(log, "Avvisi: {:?}", cmd.avvisi);
-    let _ = writeln!(log, "{} {}", qemu_sistema(), cmd.argomenti.iter().map(|a| format!("'{a}'")).collect::<Vec<_>>().join(" "));
+    let _ = write!(log, "{}", crate::registri::intestazione(vm));
+    for a in &cmd.avvisi {
+        let _ = writeln!(log, "Avviso: {a}");
+    }
+    let _ = writeln!(log, "\nRiga di comando:\n{}\n", crate::registri::riga_di_comando(&qemu_sistema().to_string(), &cmd.argomenti));
     let _ = writeln!(log, "----");
     let err = log.try_clone().map_err(|e| e.to_string())?;
 
     let figlio = Command::new(qemu_sistema())
         .args(&cmd.argomenti)
+        .args(["-msg", "timestamp=on"])
         .stdin(Stdio::null())
         .stdout(log)
         .stderr(err)
@@ -650,7 +660,7 @@ pub fn avvia_virtiofsd(run: &Path, i: usize, sock: &Path, cartella: &str, sola_l
 pub fn coda_registro(percorso_vm: &Path, righe: usize) -> String {
     let t = fs::read_to_string(file_registro(percorso_vm)).unwrap_or_default();
     let dopo = t.split_once("\n----\n").map(|(_, d)| d).unwrap_or(&t);
-    let v: Vec<&str> = dopo.lines().filter(|l| !l.trim().is_empty()).collect();
+    let v: Vec<&str> = dopo.lines().map(crate::registri::senza_ora).filter(|l| !l.trim().is_empty()).collect();
     v[v.len().saturating_sub(righe)..].join("\n")
 }
 
@@ -1416,6 +1426,7 @@ mod test {
             stato_salvato: None,
             installazione: Some(inst),
             qmp_eventi: Some(run.join("eventi.sock")),
+            registro_eventi: None,
             qga: None,
             virtiofsd: false,
             io_uring: false,

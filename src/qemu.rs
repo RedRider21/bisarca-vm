@@ -100,6 +100,8 @@ pub struct Avvio {
     pub installazione: Option<Installazione>,
     /// Secondo socket QMP solo per leggere gli eventi (riavvii dell'ospite).
     pub qmp_eventi: Option<PathBuf>,
+    /// Registro degli eventi scritto da QEMU stesso: file e comandi iniziali.
+    pub registro_eventi: Option<(PathBuf, PathBuf)>,
     /// Socket del QEMU Guest Agent.
     pub qga: Option<PathBuf>,
     /// virtiofsd (Rust) è disponibile: serve alle cartelle condivise degli
@@ -988,6 +990,10 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
 
     // ---------------- Controllo e stato salvato ----------------
     arg(&["-qmp", &format!("unix:{},server=on,wait=off", esc(&avvio.qmp.to_string_lossy()))]);
+    if let Some((file, comandi)) = &avvio.registro_eventi {
+        arg(&["-chardev", &format!("file,id=registro,path={},input-path={}", esc(&file.to_string_lossy()), esc(&comandi.to_string_lossy()))]);
+        arg(&["-object", "monitor-qmp,id=eventi,chardev=registro"]);
+    }
     if let Some(e) = &avvio.qmp_eventi {
         arg(&["-qmp", &format!("unix:{},server=on,wait=off", esc(&e.to_string_lossy()))]);
     }
@@ -1017,7 +1023,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, audio_vivo: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, memoria_condivisa: false, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, registro_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, audio_vivo: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, memoria_condivisa: false, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -1328,6 +1334,7 @@ mod test {
             iso_ritoccata: None,
         });
         a.qmp_eventi = Some("/run/e.sock".into());
+        a.registro_eventi = Some(("/v,1/Eventi.log".into(), "/run/c".into()));
         let c = comando(&vm, &Ambiente { kvm: true, windows: false, ovmf: None, usb: Vec::new() }, &a).unwrap();
         assert!(ha(&c, ("-kernel", "/v/Unattended/vmlinuz")));
         assert!(ha(&c, ("-append", "autoinstall ds=nocloud ---")));
@@ -1335,6 +1342,7 @@ mod test {
         assert!(ha(&c, ("-drive", "if=none,id=dinst0,file=/v/Unattended/cidata,,1.iso,format=raw,media=cdrom,readonly=on")));
         assert!(ha(&c, ("-device", "ide-cd,drive=dinst0,bus=bisarcainst.0")));
         assert!(ha(&c, ("-qmp", "unix:/run/e.sock,server=on,wait=off")));
+        assert!(ha(&c, ("-chardev", "file,id=registro,path=/v,,1/Eventi.log,input-path=/run/c")));
 
         // Secure Boot: nel lettore va lo strato ritoccato al posto della ISO
         let iso = std::env::temp_dir().join(format!("bisarca-qemu-rit-{}.iso", std::process::id()));

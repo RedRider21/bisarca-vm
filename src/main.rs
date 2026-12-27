@@ -23,6 +23,7 @@ mod istantanee;
 mod non_presidiata;
 mod qemu;
 mod registrazione;
+mod registri;
 mod remoto;
 mod rete;
 mod reti;

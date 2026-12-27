@@ -145,13 +145,13 @@ pub const GESTORE: &[(&str, &str, &str, &str)] = &[
     ("Sposta...#2", "Sposta...", "", "win.sposta"),
     ("Termina istanza cloud...#1", "Termina istanza cloud...", "", ""),
     ("Tracciamento bug di VirtualBox...#1", "Tracciamento bug di Bisarca VM...", "", "app.bug"),
-    ("Aggiorna#3", "Aggiorna", "<Control><Shift>r", ""),
-    ("Filtro#1", "Filtro", "<Control><Shift>t", ""),
-    ("Preferenze#4", "Preferenze", "<Control><Shift>p", ""),
-    ("Ricarica#1", "Ricarica", "", ""),
-    ("Salva...#1", "Salva...", "<Control><Shift>s", ""),
-    ("Segnalibri#1", "Segnalibri", "<Control><Shift>d", ""),
-    ("Trova#1", "Trova", "<Control><Shift>f", ""),
+    ("Aggiorna#3", "Aggiorna", "<Control><Shift>r", "win.log-aggiorna"),
+    ("Filtro#1", "Filtro", "<Control><Shift>t", "win.log-filtro"),
+    ("Preferenze#4", "Preferenze", "<Control><Shift>p", "win.log-preferenze"),
+    ("Ricarica#1", "Ricarica", "", "win.log-ricarica"),
+    ("Salva...#1", "Salva...", "<Control><Shift>s", "win.log-salva"),
+    ("Segnalibri#1", "Segnalibri", "<Control><Shift>d", "win.log-segnalibri"),
+    ("Trova#1", "Trova", "<Control><Shift>f", "win.log-trova"),
 ];
 
 /// Finestra della macchina: (chiave, nome, tasto). Un tasto senza modificatori

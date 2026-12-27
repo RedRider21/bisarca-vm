@@ -23,6 +23,9 @@ SIMBOLI = {
     "copia": '<rect x="15" y="15" width="11" height="11" rx="1.5" fill="#5bc8e8" stroke="#fff"/><rect x="20" y="20" width="11" height="11" rx="1.5" fill="#5bc8e8" stroke="#fff"/>',
     "lente": '<path d="M27 27l4 4" stroke="#fff" stroke-width="6"/><path d="M27 27l4 4" stroke="#1a5fb4" stroke-width="4"/><circle cx="23" cy="23" r="6" fill="#dff0ff" stroke="#1a5fb4" stroke-width="2.5"/>',
     "giro": '<circle cx="24" cy="24" r="8" fill="#fff"/><path d="M29.5 21a6.3 6.3 0 1 0 .8 4.5" fill="none" stroke="#3584e4" stroke-width="3"/><path d="M31.5 15.5v7h-7z" fill="#3584e4"/>',
+    "disco": '<path d="M15 15h14l3 3v14H15z" fill="#3584e4" stroke="#fff"/><path d="M18 15h9v6h-9z" fill="#fff"/><path d="M18 25h11v7H18z" fill="#dff0ff"/>',
+    "imbuto": '<path d="M13 14h20l-7.500 8.500V31l-5 2V22.500z" fill="#5bc8e8" stroke="#fff"/>',
+    "nastro": '<path d="M17 14h13v19l-6.500-5-6.500 5z" fill="#3584e4" stroke="#fff"/>',
     "matita": '<path d="M16 32l1.5-6L27 16.500l5 5L22.500 31z" fill="#f5a623" stroke="#fff"/>',
 }
 COMPOSTE = {
@@ -36,6 +39,10 @@ COMPOSTE = {
     "cloud-rimuovi": ("tool-cloud", "via"), "cloud-proprieta": ("tool-cloud", "ingranaggio"),
     "cloud-esporta": ("tool-cloud", "su"),
     "schermo-cattura": ("sez-schermo", "copia"), "schermo-virtuale": ("sez-schermo", "ingranaggio"),
+    "registro-salva": ("tab-registri", "disco"), "registro-trova": ("tab-registri", "lente"),
+    "registro-filtro": ("tab-registri", "imbuto"), "registro-segnalibri": ("tab-registri", "nastro"),
+    "registro-preferenze": ("tab-registri", "ingranaggio"), "registro-aggiorna": ("tab-registri", "giro"),
+    "registro-ricarica": ("tab-registri", "giro"),
     "istantanea-crea": ("istantanea", "piu"),
 }
 for n, b in (("ottico", "cd"), ("floppy", "floppy")):
@@ -46,7 +53,17 @@ GRUPPI = '<rect x="{0}" y="{1}" width="15" height="15" rx="2" fill="{2}" stroke=
 def gruppi():
     return (GRUPPI.format(11, 3, "#5b9bf0", "#1a4f9c") + GRUPPI.format(7, 8, "#f5a623", "#a86400") + GRUPPI.format(3, 13, "#73d216", "#3f7d00"))
 MONITOR = '<rect x="2" y="4" width="28" height="19" rx="2" fill="#dbe9f8" stroke="#3a4a5c" stroke-width="2"/><path d="M11 28h10M16 23v5" stroke="#3a4a5c" stroke-width="2.500"/>'
+IMBUTO = '<path d="M3 4h24L18 15v11l-6 3V15z" fill="#5bc8e8" stroke="#1a5fb4" stroke-width="1.500"/>'
+NASTRO = '<path d="M6 3h16v25l-8-6-8 6z" fill="#5b9bf0" stroke="#1a4f9c" stroke-width="1.500"/>'
+TONDO = '<circle cx="16" cy="16" r="15" fill="#5bc8e8"/><path d="M8 {0}l8 {1} 8 {2}" fill="none" stroke="#fff" stroke-width="4"/>'
 NUOVE = {
+    "filtro-aggiungi": IMBUTO + SIMBOLI["piu"], "filtro-togli": IMBUTO + SIMBOLI["via"],
+    "segnalibro-vai": NASTRO + SIMBOLI["freccia"], "segnalibro-via": NASTRO + SIMBOLI["via"],
+    "segnalibri-via": '<g transform="translate(7 -2)">' + NASTRO + "</g>" + NASTRO + SIMBOLI["via"],
+    "vai-fine": TONDO.format(13, 7, -7), "vai-inizio": TONDO.format(20, -7, 7),
+    "finestra-sgancia": '<path d="M12 6H4v22h22v-8" fill="#dbe9f8" stroke="#3a4a5c" stroke-width="2"/><path d="M12 20L24 8M16 5h11v11" fill="none" stroke="#1a5fb4" stroke-width="3.500"/>',
+    "finestra-incorpora": '<path d="M12 6H4v22h22v-8" fill="#dbe9f8" stroke="#3a4a5c" stroke-width="2"/><path d="M28 4L15 17M13 8v11h11" fill="none" stroke="#1a5fb4" stroke-width="3.500"/>',
+    "carattere": '<path d="M3 28L13 4h4l10 24h-5l-2.500-6h-9L8 28zM12 18h6l-3-8z" fill="#3584e4" stroke="#1a4f9c"/>',
     "pausa": '<path d="M7 4h7v24H7zM18 4h7v24h-7z" fill="#5b9bf0" stroke="#1a4f9c" stroke-width="1.500"/>',
     "spegni": '<path d="M19 2L6 18h8l-3 12 15-17h-9z" fill="#5b9bf0" stroke="#1a4f9c" stroke-width="1.500" stroke-linejoin="round"/>',
     "sposta": '<rect x="3" y="16" width="13" height="13" rx="2" fill="#bcd7f5" stroke="#1a4f9c" stroke-width="1.500"/><rect x="18" y="3" width="11" height="11" rx="2" fill="#5b9bf0" stroke="#1a4f9c" stroke-width="1.500"/><path d="M9 22L21 10M13.500 9.500h8v8" fill="none" stroke="#0b3b78" stroke-width="3"/>',

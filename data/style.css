@@ -716,3 +716,68 @@ button.miniatura-istantanea {
 entry.non-trovato {
   background-color: #f8c9c4;
 }
+
+/* ---------- registri ---------- */
+.linguette {
+  padding: 4px 4px 0 4px;
+}
+.linguette .nome-macchina {
+  padding: 0 8px;
+}
+.linguette button {
+  min-height: 0;
+  padding: 3px 10px;
+  border-radius: 3px 3px 0 0;
+  border: 1px solid #c8c7c6;
+  border-bottom-width: 0;
+  background: #e8e7e6;
+  box-shadow: none;
+  margin-top: 2px;
+}
+.linguette button:checked {
+  background: #ffffff;
+  margin-top: 0;
+}
+.registri textview.view text {
+  background-color: #faf9f8;
+}
+.registri textview.view .left {
+  background-color: #c3c2c1;
+}
+.pannello-registri {
+  background-color: #ffffff;
+  border: 1px solid #c8c7c6;
+  padding: 10px;
+}
+.pannello-registri .riquadro-modo {
+  border: 1px solid #c8c7c6;
+  padding: 3px 8px;
+}
+.registri .sgancia {
+  margin: 6px;
+}
+.registri button.tondo {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  margin: 14px 24px;
+  min-width: 0;
+  min-height: 0;
+  opacity: 0.6;
+}
+.registri button.tondo:hover {
+  opacity: 1;
+}
+.fondo-registri {
+  padding: 6px;
+}
+.registri .numeri-riga {
+  color: #1a1a1a;
+  text-shadow: none;
+}
+/* la fascia che trascina il divisore non deve coprire ciò che sta accanto */
+window.bisarca paned.horizontal > separator:dir(ltr) {
+  margin: 0;
+  padding: 0;
+}

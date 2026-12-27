@@ -61,6 +61,17 @@ pub fn tasti_macchina(p: &Preferenze, chiave: &str, predefiniti: &str) -> String
     p.scorciatoie_macchina.iter().find(|(k, _)| k == chiave).map(|(_, t)| t.clone()).unwrap_or_else(|| predefiniti.to_string())
 }
 
+/// Le scorciatoie del visualizzatore dei registri aperto dalla finestra della macchina.
+pub fn applica_scorciatoie_registri(app: &gtk::Application, p: &Preferenze) {
+    for (chiave, _, _, azione) in GESTORE.iter().filter(|v| v.3.starts_with("win.log-")) {
+        // stessa voce nella tabella della macchina: solo «Aggiorna» ha un altro numero
+        let qui = if *chiave == "Aggiorna#3" { "Aggiorna#2" } else { chiave };
+        let pred = MACCHINA.iter().find(|(k, _, _)| *k == qui).map_or("", |v| v.2);
+        let t = tasti_macchina(p, qui, pred);
+        app.set_accels_for_action(azione, &[t.as_str()].into_iter().filter(|t| t.contains('<')).collect::<Vec<_>>());
+    }
+}
+
 /// Assegna alle azioni le scorciatoie scelte (o quelle di VirtualBox).
 pub fn applica_scorciatoie(app: &gtk::Application, p: &Preferenze) {
     for (chiave, _, predefiniti, azione) in GESTORE {
@@ -353,7 +364,7 @@ fn tabella(stato: &Stato, tipo: Tipo, aggiorna_avvisi: Rc<dyn Fn()>) -> Tabella 
 /// Dove agisce una voce del gestore: lo strumento Rete e la scheda Istantanee
 /// hanno scorciatoie loro, che altrove non fanno niente ("" = dappertutto).
 fn posto(azione: &str) -> &str {
-    ["win.rete-", "win.ist-", "win.sup-"].into_iter().find(|p| azione.starts_with(p)).unwrap_or("")
+    ["win.rete-", "win.ist-", "win.log-", "win.sup-"].into_iter().find(|p| azione.starts_with(p)).unwrap_or("")
 }
 
 /// Scorciatoie uguali assegnate a più voci (solo fra quelle che agiscono
