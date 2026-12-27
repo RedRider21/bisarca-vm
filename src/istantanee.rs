@@ -374,7 +374,6 @@ enum Passo {
 
 #[derive(Debug)]
 pub struct Eliminazione {
-    pub uuid: String,
     passi: Vec<Passo>,
     /// Dischi di cui serve la password (non quelli che fonde QEMU).
     pub da_aprire: Vec<String>,
@@ -395,7 +394,7 @@ pub fn prepara_eliminazione(vm: &Vm, uuid: &str) -> Result<Eliminazione, String>
     let mie: Vec<Vec<String>> = vm.tutte().iter().flat_map(|v| cifratura::dischi(v)).map(|d| supporti::strati(&d)).collect();
     let altre = altre_macchine(&vm.uuid);
     let vive: Vec<String> = if accesa(vm) { strati_di(vm) } else { Vec::new() };
-    let mut e = Eliminazione { uuid: uuid.into(), passi: Vec::new(), da_aprire: Vec::new(), spazio: None };
+    let mut e = Eliminazione { passi: Vec::new(), da_aprire: Vec::new(), spazio: None };
     for disco in i.macchina.as_deref().map(cifratura::dischi).unwrap_or_default() {
         if let Some((m, _)) = altre.iter().find(|(_, s)| s.contains(&disco)) {
             return Err(format!("L'istantanea «{}» non si può eliminare: il suo disco «{disco}» serve alla macchina «{m}» (clone collegato).", i.nome));

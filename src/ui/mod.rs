@@ -13,6 +13,7 @@ pub mod impostazioni;
 #[cfg(unix)]
 pub mod macchina;
 pub mod inoltro;
+pub mod istantanee;
 pub mod menu;
 pub mod modalita;
 pub mod nuova_vm;

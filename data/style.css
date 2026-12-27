@@ -635,3 +635,61 @@ window.finestra-macchina .promemoria button {
   min-width: 20px;
   padding: 0;
 }
+
+/* ---------- scheda Istantanee ---------- */
+.albero-istantanee {
+  border: 1px solid #b8b8b8;
+  background-color: #faf9f8;
+}
+.albero-istantanee list {
+  background-color: #faf9f8;
+}
+.testa-istantanee {
+  background-image: linear-gradient(#fdfdfc, #f1f0ef);
+  border-bottom: 1px solid #c8c7c6;
+}
+.testa-istantanee > label {
+  padding: 1px 3px;
+}
+.testa-istantanee > label:last-child {
+  border-left: 1px solid #c8c7c6;
+}
+.albero-istantanee row {
+  padding: 0;
+  min-height: 18px;
+}
+.albero-istantanee row:nth-child(even) {
+  background-color: #ebeae9;
+}
+.albero-istantanee row label.data {
+  padding: 0 4px;
+}
+.albero-istantanee row label.corrente {
+  font-weight: bold;
+}
+.albero-istantanee row:selected {
+  background-color: #3484e4;
+}
+.albero-istantanee row:selected label,
+.albero-istantanee row:selected image {
+  color: #ffffff;
+}
+.informazioni-istantanea {
+  background-color: #faf9f8;
+  padding: 12px;
+}
+.riquadro-informazioni {
+  background-color: #faf9f8;
+  border: 1px solid #a8a8a8;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.35);
+  padding: 4px 6px 10px 6px;
+}
+.riquadro-informazioni .titolo-sezione {
+  font-weight: bold;
+}
+button.miniatura-istantanea {
+  padding: 2px;
+  border: 1px solid #a8a8a8;
+  border-radius: 0;
+  background: #ffffff;
+}

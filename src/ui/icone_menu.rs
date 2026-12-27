@@ -81,7 +81,11 @@ pub fn di_azione(azione: &str) -> Option<&'static str> {
         "non-disponibile::Proprietà profilo" => "cloud-proprieta",
         "non-disponibile::Utilizzo delle risorse" => "tool-risorse",
         // finestra della macchina
-        "istantanea" => "istantanea-crea",
+        "istantanea" | "ist-crea" => "istantanea-crea",
+        "ist-elimina" => "istantanea-elimina",
+        "ist-ripristina" => "istantanea-ripristina",
+        "ist-proprieta" => "istantanea-proprieta",
+        "ist-clona" => "clona",
         "schermo-intero" => "schermo-intero",
         "trasparente" => "schermo-trasparente",
         "scala" | "fattore" => "schermo-scalato",
@@ -164,6 +168,38 @@ pub fn aggiungi_sottomenu(m: &gio::Menu, chiave: &str, testo: &str, s: &gio::Men
 
 fn figli(w: &gtk::Widget) -> Vec<gtk::Widget> {
     std::iter::successors(w.first_child(), |c| c.next_sibling()).collect()
+}
+
+/// Apre un menu col tasto destro nel punto (`rx`, `ry`) di `radice`, la finestra.
+pub fn contestuale(radice: &gtk::Widget, rx: f64, ry: f64, modello: &gio::Menu) -> gtk::PopoverMenu {
+    // sottomenu a cascata come nella barra dei menu (quelli «scorrevoli»
+    // di GTK misurano male l'altezza e tagliano le ultime voci)
+    let pop = gtk::PopoverMenu::from_model_full(modello, gtk::PopoverMenuFlags::NESTED);
+    pop.set_parent(radice);
+    vesti(&pop);
+    pop.set_has_arrow(false);
+    pop.set_halign(gtk::Align::Start);
+    pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(rx as i32, ry as i32, 1, 1)));
+    // GTK 4.6 misura il menu prima di applicargli lo stile (352 pixel) e,
+    // una volta aperto, non ingrandisce la finestrella quando le voci ne
+    // occupano 380: l'ultima finirebbe sotto lo scorrimento. Appena aperto
+    // si misura di nuovo e si ridimensiona.
+    {
+        let p = pop.clone();
+        pop.connect_map(move |_| {
+            let p = p.clone();
+            glib::idle_add_local_once(move || {
+                let Some(c) = p.child() else { return };
+                let (_, alto, _, _) = c.measure(gtk::Orientation::Vertical, -1);
+                if c.height() > 0 && c.height() < alto {
+                    p.set_size_request(-1, p.height() + alto - c.height());
+                    p.present();
+                }
+            });
+        });
+    }
+    super::util::apri_al_volo(&pop);
+    pop
 }
 
 /// Mette le icone in tutti i menu contenuti in `radice` (una barra, un menu).

@@ -55,6 +55,11 @@ struct Widget {
     contenuto_dettagli: gtk::Box,
     schede: gtk::Stack,
     gestore_file: Rc<super::gestore_file::GestoreFile>,
+    istantanee: Rc<super::istantanee::Scheda>,
+    /// Pulsanti delle macchine (Nuova, Apri) e delle istantanee: gli uni o gli altri.
+    btn_macchine: Vec<gtk::Widget>,
+    btn_istantanee: Vec<gtk::Widget>,
+    btn_ist_clona: gtk::Button,
     pulsanti_scheda: Vec<(gtk::ToggleButton, gtk::Label)>,
     btn_avvia: gtk::Button,
     btn_avvia_menu: gtk::MenuButton,
@@ -103,7 +108,7 @@ pub struct Gestore {
     /// che ferma il suo «montatore».
     /// Per macchina: script di montaggio in uso e segnale per fermarlo.
     montatori: RefCell<HashMap<String, (String, std::sync::Arc<std::sync::atomic::AtomicBool>)>>,
-    /// Ultima modifica vista del file delle macchine accese.
+    /// Ultima modifica vista del file di ogni macchina.
     file_visti: RefCell<HashMap<PathBuf, Option<std::time::SystemTime>>>,
     /// VM in esecuzione, per uuid.
     sessioni: RefCell<HashMap<String, Sessione>>,
@@ -811,6 +816,40 @@ impl Gestore {
         if self.aggiornando.get() {
             return;
         }
+        self.mostra_selezione();
+        self.aggiorna_istantanee();
+    }
+
+    /// Si sta guardando la scheda Istantanee?
+    fn scheda_istantanee(&self) -> bool {
+        *self.strumento.borrow() == "macchine" && self.w().schede.visible_child_name().as_deref() == Some("istantanee")
+    }
+
+    /// Scheda, pulsanti e azioni delle istantanee seguono la macchina scelta.
+    fn aggiorna_istantanee(&self) {
+        let w = self.w();
+        let qui = self.scheda_istantanee();
+        if qui {
+            w.istantanee.imposta(self.selezionata_vm().filter(|(_, v)| v.stato != StatoVm::Inaccessibile));
+        }
+        w.btn_macchine.iter().for_each(|b| b.set_visible(!qui));
+        w.btn_istantanee.iter().for_each(|b| b.set_visible(qui));
+        w.btn_ist_clona.set_visible(qui && self.vista().azione("ist-clona"));
+        // fuori dalla scheda le sue scorciatoie non devono agire
+        let puo = if qui { w.istantanee.puo() } else { Default::default() };
+        self.abilita(&["ist-crea"], puo.crea);
+        self.abilita(&["ist-elimina"], puo.elimina);
+        self.abilita(&["ist-ripristina"], puo.ripristina);
+        self.abilita(&["ist-clona"], puo.clona);
+        self.abilita(&["ist-proprieta"], qui);
+        if puo.elimina {
+            // come VirtualBox: valgono per la macchina com'è adesso
+            self.abilita(&["impostazioni", "scarta", "avvia", "avvia-normale"], false);
+            w.btn_avvia_menu.set_sensitive(false);
+        }
+    }
+
+    fn mostra_selezione(&self) {
         let w = self.w();
         svuota(&w.contenuto_dettagli);
         self.aggiorna_gestore_file();
@@ -962,7 +1001,7 @@ impl Gestore {
     }
 
     fn vista(&self) -> menu::Vista {
-        menu::Vista { esperto: self.glob.borrow().modalita == Modalita::Esperto, macchine: !self.vm.borrow().is_empty() }
+        menu::Vista { esperto: self.glob.borrow().modalita == Modalita::Esperto, macchine: !self.vm.borrow().is_empty(), istantanee: self.w.get().is_some() && self.scheda_istantanee() }
     }
 
     /// Mostra solo gli strumenti, le schede e le voci della modalità attuale.
@@ -1017,7 +1056,7 @@ impl Gestore {
         if let Some(a) = w.finestra.lookup_action("strumento") {
             a.change_state(&id.to_variant());
         }
-        self.aggiorna_menu();
+        self.selezione_cambiata();
     }
 
     fn mostra_scheda(&self, id: &str) {
@@ -1026,6 +1065,7 @@ impl Gestore {
             return;
         }
         let w = self.w();
+        let altra = w.schede.visible_child_name().as_deref() != Some(id);
         w.schede.set_visible_child_name(id);
         for ((sid, _, _), (btn, lab)) in SCHEDE.iter().zip(&w.pulsanti_scheda) {
             let attiva = *sid == id;
@@ -1033,6 +1073,9 @@ impl Gestore {
                 btn.set_active(attiva);
             }
             lab.set_visible(attiva);
+        }
+        if altra {
+            self.selezione_cambiata();
         }
     }
 
@@ -1365,6 +1408,43 @@ impl super::strumento_rete::Custode for CustodeRete {
     }
 }
 
+fn installa_istantanee(g: &Rc<Gestore>) {
+    let con = |f: fn(&Rc<Gestore>)| {
+        let d = Rc::downgrade(g);
+        move || {
+            if let Some(g) = d.upgrade() {
+                f(&g);
+            }
+        }
+    };
+    let s = &g.w().istantanee;
+    s.quando_cambia(Rc::new(con(|g| g.selezione_cambiata())), Rc::new(con(|g| g.ricarica())));
+    let win = &g.w().finestra;
+    let comandi: [(&str, fn(&Rc<Gestore>)); 4] = [
+        ("ist-crea", |g| g.w().istantanee.crea()),
+        ("ist-elimina", |g| g.w().istantanee.elimina()),
+        ("ist-ripristina", |g| g.w().istantanee.ripristina()),
+        ("ist-clona", |g| g.clona(g.w().istantanee.scelta())),
+    ];
+    for (nome, f) in comandi {
+        let a = gio::SimpleAction::new(nome, None);
+        let f = con(f);
+        a.connect_activate(move |_, _| f());
+        a.set_enabled(false);
+        win.add_action(&a);
+    }
+    let a = gio::SimpleAction::new_stateful("ist-proprieta", None, &Globale::carica().istantanee_proprieta.to_variant());
+    let s = s.clone();
+    a.connect_change_state(move |a, v| {
+        if let Some(v) = v {
+            a.set_state(v);
+            s.mostra_proprieta(v.get().unwrap_or(false));
+        }
+    });
+    a.set_enabled(false);
+    win.add_action(&a);
+}
+
 fn installa_strumento_rete(g: &Rc<Gestore>) {
     let win = g.w().finestra.clone();
     let s = StrumentoRete::nuovo(Rc::new(CustodeRete(win.clone())));
@@ -1579,8 +1659,21 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
 
     let macchine = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let barra = barra_pulsanti();
-    barra.append(&pulsante_grande("nuova", "Nuova", Some("win.nuova")));
-    barra.append(&pulsante_grande("apri", "Apri", Some("win.apri")));
+    let btn_macchine: Vec<gtk::Widget> = vec![pulsante_grande("nuova", "Nuova", Some("win.nuova")).upcast(), pulsante_grande("apri", "Apri", Some("win.apri")).upcast()];
+    let ist_proprieta = gtk::ToggleButton::new();
+    ist_proprieta.add_css_class("pulsante-grande");
+    ist_proprieta.set_child(Some(&contenuto_pulsante("istantanea-proprieta", "Proprietà")));
+    ist_proprieta.set_tooltip_text(Some(&tr("Proprietà")));
+    ist_proprieta.set_action_name(Some("win.ist-proprieta"));
+    let btn_istantanee: Vec<gtk::Widget> = vec![
+        pulsante_grande("istantanea-crea", "Crea", Some("win.ist-crea")).upcast(),
+        pulsante_grande("istantanea-elimina", "Elimina", Some("win.ist-elimina")).upcast(),
+        pulsante_grande("istantanea-ripristina", "Ripristina", Some("win.ist-ripristina")).upcast(),
+        ist_proprieta.upcast(),
+    ];
+    let btn_ist_clona = pulsante_grande("clona", "Clona", Some("win.ist-clona"));
+    btn_macchine.iter().chain(&btn_istantanee).for_each(|b| barra.append(b));
+    barra.append(&btn_ist_clona);
     barra.append(&separatore());
     let btn_impostazioni = pulsante_grande("impostazioni", "Impostazioni", Some("win.impostazioni"));
     barra.append(&btn_impostazioni);
@@ -1629,33 +1722,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
             let Some(radice) = el.root() else { return };
             let radice: gtk::Widget = radice.upcast();
             let (rx, ry) = el.translate_coordinates(&radice, x, y).unwrap_or((x, y));
-            // sottomenu a cascata come nella barra dei menu (quelli «scorrevoli»
-            // di GTK misurano male l'altezza e tagliano le ultime voci)
-            let pop = gtk::PopoverMenu::from_model_full(&gestore.menu_contestuale(), gtk::PopoverMenuFlags::NESTED);
-            pop.set_parent(&radice);
-            icone_menu::vesti(&pop);
-            pop.set_has_arrow(false);
-            pop.set_halign(gtk::Align::Start);
-            pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(rx as i32, ry as i32, 1, 1)));
-            // GTK 4.6 misura il menu prima di applicargli lo stile (352 pixel) e,
-            // una volta aperto, non ingrandisce la finestrella quando le voci ne
-            // occupano 380: l'ultima finirebbe sotto lo scorrimento. Appena aperto
-            // si misura di nuovo e si ridimensiona.
-            {
-                let p = pop.clone();
-                pop.connect_map(move |_| {
-                    let p = p.clone();
-                    glib::idle_add_local_once(move || {
-                        let Some(c) = p.child() else { return };
-                        let (_, alto, _, _) = c.measure(gtk::Orientation::Vertical, -1);
-                        if c.height() > 0 && c.height() < alto {
-                            p.set_size_request(-1, p.height() + alto - c.height());
-                            p.present();
-                        }
-                    });
-                });
-            }
-            super::util::apri_al_volo(&pop);
+            icone_menu::contestuale(&radice, rx, ry, &gestore.menu_contestuale());
         });
         elenco.add_controller(clic);
     }
@@ -1712,6 +1779,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     let contenuto_dettagli = gtk::Box::new(gtk::Orientation::Vertical, 0);
     contenuto_dettagli.set_vexpand(true);
     let gestore_file = super::gestore_file::GestoreFile::nuovo();
+    let istantanee = super::istantanee::Scheda::nuova();
     let mut pulsanti_scheda: Vec<(gtk::ToggleButton, gtk::Label)> = Vec::new();
     for (i, (id, nome, icona)) in SCHEDE.iter().enumerate() {
         let b = gtk::ToggleButton::new();
@@ -1731,7 +1799,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         pulsanti_scheda.push((b, l));
         let pagina = match *id {
             "dettagli" => contenuto_dettagli.clone().upcast(),
-            "istantanee" => pagina_scheda_segnaposto("Le istantanee arriveranno nella tappa 2."),
+            "istantanee" => istantanee.radice.clone().upcast(),
             "registri" => pagina_scheda_segnaposto("I registri di QEMU saranno mostrati qui."),
             "risorse" => pagina_scheda_segnaposto("L'utilizzo delle risorse sarà mostrato qui durante l'esecuzione."),
             _ => gestore_file.radice.clone().upcast(),
@@ -1760,6 +1828,10 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         contenuto_dettagli,
         schede,
         gestore_file,
+        istantanee,
+        btn_macchine,
+        btn_istantanee,
+        btn_ist_clona,
         pulsanti_scheda,
         btn_avvia,
         btn_avvia_menu,
@@ -1920,6 +1992,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         icone_menu::vesti(&p);
     }
     installa_strumento_rete(&g);
+    installa_istantanee(&g);
     g.ricarica();
     g.ricollega_sessioni();
     {
@@ -2095,7 +2168,7 @@ fn installa_azioni(g: &Rc<Gestore>) {
     }
     {
         let g = g.clone();
-        semplice("clona", Box::new(move || g.clona()));
+        semplice("clona", Box::new(move || g.clona(None)));
     }
     {
         let g = g.clone();
@@ -2361,10 +2434,10 @@ impl Gestore {
     }
 
     /// Macchina → Clona (Ctrl+O).
-    fn clona(self: &Rc<Self>) {
+    fn clona(self: &Rc<Self>, istantanea: Option<String>) {
         let Some((percorso, vm)) = self.selezionata_vm() else { return };
         let g = self.clone();
-        super::clona::apri(&self.finestra(), percorso, vm, None, Rc::new(move |uuid| g.ricarica_e_seleziona(&uuid)));
+        super::clona::apri(&self.finestra(), percorso, vm, istantanea, Rc::new(move |uuid| g.ricarica_e_seleziona(&uuid)));
     }
 
     /// La scheda «Gestore file» segue la macchina scelta e il suo stato.
@@ -2386,6 +2459,8 @@ impl Gestore {
     fn imposta_stato(&self, percorso: &Path, stato: StatoVm) {
         if let Ok(mut vm) = config::carica_vm(percorso) {
             if vm.stato != stato {
+                // da accesa scrive sui dischi: non è più com'era nell'istantanea
+                vm.dischi_modificati |= vm.istantanee.is_some() && stato == StatoVm::InEsecuzione;
                 vm.stato = stato;
                 let _ = config::salva_vm(&vm, percorso);
                 self.ricarica();
@@ -2510,7 +2585,23 @@ impl Gestore {
             let g = self.clone();
             return super::password::chiedi(&self.finestra(), &vm.nome, cifrati, move |c| g.avvia_vm_con(&percorso, schermata, false, Some(c)));
         }
-        match esecuzione::avvia(&vm, &percorso, schermata, &chiavi.unwrap_or_default()) {
+        let mut chiavi = chiavi.unwrap_or_default();
+        let vm = match crate::istantanee::proteggi_dischi(&percorso, &chiavi) {
+            Ok(false) => vm,
+            Ok(true) => {
+                let Ok(nuova) = config::carica_vm(&percorso) else { return };
+                // il differenziale ha la password del disco da cui nasce
+                for d in crate::cifratura::cifrati(&nuova) {
+                    let pw = crate::supporti::strati(&d).iter().find_map(|s| chiavi.get(s).cloned());
+                    if let Some(pw) = pw {
+                        chiavi.insert(d, pw);
+                    }
+                }
+                nuova
+            }
+            Err(e) => return self.messaggio(gtk::MessageType::Error, &format!("{} «{}».\n\n{e}", tr("Impossibile avviare la macchina virtuale"), vm.nome)),
+        };
+        match esecuzione::avvia(&vm, &percorso, schermata, &chiavi) {
             Err(e) => self.messaggio(gtk::MessageType::Error, &format!("{} «{}».\n\n{e}", tr("Impossibile avviare la macchina virtuale"), vm.nome)),
             Ok((sessione, avvisi)) => {
                 let qmp = sessione.qmp.clone();
@@ -2684,14 +2775,15 @@ impl Gestore {
 
     /// Impostazioni cambiate dalla finestra della macchina.
     fn segui_i_file(&self) {
-        let accese: Vec<PathBuf> = self.sessioni.borrow().values().map(|s| s.percorso_vm.clone()).collect();
+        // anche le spente: la finestra di una macchina può ripristinare un'istantanea dopo averla spenta
+        let seguite: Vec<PathBuf> = self.vm.borrow().iter().filter(|(_, v)| v.stato != StatoVm::Inaccessibile).map(|(p, _)| p.clone()).collect();
         let mut visti = self.file_visti.borrow_mut();
-        visti.retain(|p, _| accese.contains(p));
+        visti.retain(|p, _| seguite.contains(p));
         let mut diversa = false;
-        for p in accese {
+        for p in seguite {
             if caldo::file_cambiato(&p, visti.entry(p.clone()).or_default()) {
                 if let Ok(v) = config::carica_vm(&p) {
-                    diversa |= self.vm.borrow().iter().any(|(q, x)| *q == p && !caldo::stesse_impostazioni(x, &v));
+                    diversa |= self.vm.borrow().iter().any(|(q, x)| *q == p && (x.stato != v.stato || !caldo::stesse_impostazioni(x, &v)));
                 }
             }
         }

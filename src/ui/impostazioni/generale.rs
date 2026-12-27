@@ -42,6 +42,10 @@ pub fn generale(m: &Modello, a: Accesso) -> Sezione {
     let g = griglia();
     let cartella = campo_testo(&m.borrow().cartella_istantanee);
     riga(&g, 0, "_Cartella istantanee", &cartella);
+    if m.borrow().istantanee.is_some() {
+        cartella.set_sensitive(false);
+        cartella.set_tooltip_text(Some(&tr("La cartella non si può cambiare finché la macchina ha istantanee")));
+    }
     {
         let m = m.clone();
         cartella.connect_changed(move |e| m.borrow_mut().cartella_istantanee = e.text().to_string());

@@ -36,6 +36,8 @@ fn sottomenu(m: &gio::Menu, testo: &str, voci: &[(&str, &str)]) {
 pub struct Vista {
     pub esperto: bool,
     pub macchine: bool,
+    /// È aperta la scheda Istantanee: c'è anche il suo menu.
+    pub istantanee: bool,
 }
 
 impl Vista {
@@ -52,7 +54,7 @@ impl Vista {
     }
 
     pub fn azione(&self, nome: &str) -> bool {
-        !matches!(nome, "clona" | "sposta") || self.esperto
+        !matches!(nome, "clona" | "sposta" | "ist-clona") || self.esperto
     }
 
     /// Le voci dei menu che si vedono in questa modalità.
@@ -277,6 +279,35 @@ pub fn contestuale_macchina(sel: &Selezione, vista: Vista) -> gio::Menu {
     m
 }
 
+const VOCI_ISTANTANEA: [(&str, &str); 5] =
+    [("Crea...", "win.ist-crea"), ("Elimina...", "win.ist-elimina"), ("Ripristina...", "win.ist-ripristina"), ("Proprietà", "win.ist-proprieta"), ("Clona...", "win.ist-clona")];
+
+/// Menu «Istantanea» della barra, come VirtualBox 7.2.
+fn istantanea(vista: Vista) -> gio::Menu {
+    let m = gio::Menu::new();
+    sezione(&m, &VOCI_ISTANTANEA[..1]);
+    sezione(&m, &VOCI_ISTANTANEA[1..4]);
+    let c = vista.voci(&VOCI_ISTANTANEA[4..]);
+    if !c.is_empty() {
+        sezione(&m, &c);
+    }
+    m
+}
+
+/// Tasto destro su un'istantanea o sullo stato attuale.
+pub fn contestuale_istantanea(istantanea: bool, esperto: bool) -> gio::Menu {
+    let m = gio::Menu::new();
+    let v = &VOCI_ISTANTANEA;
+    let clona = if esperto { &v[4..] } else { &[] };
+    if istantanea {
+        sezione(&m, &v[1..3]);
+        sezione(&m, &[&v[3..4], clona].concat());
+    } else {
+        sezione(&m, &[&v[..1], clona].concat());
+    }
+    m
+}
+
 fn menu_strumento(strumento: &str) -> (String, gio::Menu) {
     let m = gio::Menu::new();
     let titolo = match strumento {
@@ -336,6 +367,9 @@ pub fn barra(strumento: &str, sel: &Selezione, vista: Vista) -> gio::Menu {
             barra.append_submenu(Some(&tr(&titolo)), &m);
         }
     }
+    if strumento == "macchine" && vista.istantanee {
+        barra.append_submenu(Some(&tr("I_stantanea")), &istantanea(vista));
+    }
     barra.append_submenu(Some(&tr("_Aiuto")), &aiuto());
     barra
 }
@@ -363,7 +397,7 @@ mod test {
     fn voci_nascoste_in_base() {
         let sel = Selezione::Macchina { gruppo: "/".into(), destinazioni: vec![] };
         let elenco = |esperto| {
-            let vista = Vista { esperto, macchine: true };
+            let vista = Vista { esperto, macchine: true, istantanee: true };
             let mut v = Vec::new();
             azioni(barra("macchine", &sel, vista).upcast_ref(), &mut v);
             azioni(contestuale_macchina(&sel, vista).upcast_ref(), &mut v);
@@ -373,7 +407,7 @@ mod test {
         let mut tolte: Vec<_> = esperto.iter().filter(|a| !base.contains(a)).cloned().collect();
         tolte.sort();
         tolte.dedup();
-        assert_eq!(tolte, ["win.clona", "win.scheda::file", "win.sposta", "win.strumento::rete", "win.strumento::supporti"]);
+        assert_eq!(tolte, ["win.clona", "win.ist-clona", "win.scheda::file", "win.sposta", "win.strumento::rete", "win.strumento::supporti"]);
         assert!(base.iter().all(|a| esperto.contains(a)));
     }
 }

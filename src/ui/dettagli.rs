@@ -178,7 +178,7 @@ fn righe_archiviazione(vm: &Vm, glob: &Globale) -> Vec<Riga> {
             let posizione = format!("  {}:", c.nome_posizione(d.porta, d.dispositivo));
             let valore = match (&d.tipo, &d.supporto) {
                 (TipoDispositivo::DiscoFisso, Some(p)) => {
-                    let nome = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone());
+                    let nome = crate::supporti::nome_mostrato(p);
                     match glob.supporto(p) {
                         Some(s) => format!("{nome} ({}, {})", s.tipo, dimensione(s.dimensione_virtuale)),
                         None => nome,
@@ -217,27 +217,18 @@ fn righe_rete(vm: &Vm) -> Vec<Riga> {
     righe
 }
 
-/// Riga superiore dei Dettagli: Generale e Sistema a sinistra, Anteprima a destra.
-fn parte_alta(vm: &Vm) -> gtk::Box {
+fn righe_generale(vm: &Vm) -> Vec<Riga> {
     let tipo = vm.tipo();
-    // --- riga superiore: Generale + Sistema a sinistra, Anteprima a destra ---
-    let alto = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    let sinistra = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    sinistra.set_hexpand(true);
-    sinistra.add_css_class("sezione-sinistra");
-
-    let mut righe_generale = vec![rm("Nome", vm.nome.clone(), "nome"), rm("Sistema operativo", tipo.descrizione, "tipo")];
+    let mut righe = vec![rm("Nome", vm.nome.clone(), "nome"), rm("Sistema operativo", tipo.descrizione, "tipo")];
     // come VirtualBox: la riga «Gruppi» c'è solo per una macchina in un gruppo
     let gruppo = crate::gruppi::normalizza(&vm.gruppo);
     if gruppo != "/" {
-        righe_generale.push(r("Gruppi", crate::gruppi::etichetta(&gruppo).to_string()));
+        righe.push(r("Gruppi", crate::gruppi::etichetta(&gruppo).to_string()));
     }
-    sinistra.append(&sezione(
-        "sez-generale",
-        "Generale",
-        &righe_generale,
-    ));
+    righe
+}
 
+fn righe_sistema(vm: &Vm) -> Vec<Riga> {
     let ordine: Vec<String> = vm
         .sistema
         .ordine_avvio
@@ -252,24 +243,36 @@ fn parte_alta(vm: &Vm) -> gtk::Box {
     if let Some(pv) = vm.paravirtualizzazione_effettiva() {
         acc.push(format!("{} {pv}", tr("Paravirtualizzazione")));
     }
-    let mut righe_sistema = vec![
+    let mut righe = vec![
         rm("Memoria di base", format!("{} MB", vm.sistema.memoria_mb), "memoria"),
         r("Processori", vm.sistema.cpu.to_string()),
         rm("Ordine di avvio", ordine.join(", "), "avvio"),
     ];
     if vm.sistema.firmware == Firmware::Efi {
-        righe_sistema.push(r("EFI", tr("Abilitato")));
+        righe.push(r("EFI", tr("Abilitato")));
     }
     if vm.sistema.tpm != "Nessuno" {
-        righe_sistema.push(r("TPM", vm.sistema.tpm.clone()));
+        righe.push(r("TPM", vm.sistema.tpm.clone()));
     }
     if vm.sistema.secure_boot {
-        righe_sistema.push(r("Secure Boot", tr("Abilitato")));
+        righe.push(r("Secure Boot", tr("Abilitato")));
     }
     if !acc.is_empty() {
-        righe_sistema.push(r("Accelerazione", acc.join(", ")));
+        righe.push(r("Accelerazione", acc.join(", ")));
     }
-    sinistra.append(&sezione("sez-sistema", "Sistema", &righe_sistema));
+    righe
+}
+
+/// Riga superiore dei Dettagli: Generale e Sistema a sinistra, Anteprima a destra.
+fn parte_alta(vm: &Vm) -> gtk::Box {
+    // --- riga superiore: Generale + Sistema a sinistra, Anteprima a destra ---
+    let alto = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    let sinistra = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    sinistra.set_hexpand(true);
+    sinistra.add_css_class("sezione-sinistra");
+
+    sinistra.append(&sezione("sez-generale", "Generale", &righe_generale(vm)));
+    sinistra.append(&sezione("sez-sistema", "Sistema", &righe_sistema(vm)));
     alto.append(&sinistra);
 
     // Anteprima
@@ -316,36 +319,30 @@ pub fn gruppo(vms: &[&Vm]) -> gtk::Widget {
     scorri.upcast()
 }
 
-/// Costruisce il contenuto completo della scheda Dettagli per `vm`.
-pub fn costruisci(vm: &Vm, glob: &Globale) -> gtk::Widget {
-    ATTUALE.with(|a| *a.borrow_mut() = Some(vm.clone()));
-    CHIUSE.with(|c| *c.borrow_mut() = glob.dettagli_chiusi.clone());
-    let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    col.add_css_class("dettagli");
+type Sezione = (&'static str, &'static str, Vec<Riga>);
 
-    col.append(&parte_alta(vm));
-
-    // --- sezioni a tutta larghezza ---
+/// Le sezioni a tutta larghezza, nell'ordine di VirtualBox.
+fn sezioni_basse(vm: &Vm, glob: &Globale) -> Vec<Sezione> {
+    let mut v: Vec<Sezione> = Vec::new();
     let sch = &vm.schermo;
-    col.append(&sezione(
-        "sez-schermo",
+    v.push(("sez-schermo",
         "Schermo",
-        &[
+        vec![
             r("Memoria video", format!("{} MB", sch.memoria_video_mb)),
             rm("Scheda grafica", sch.scheda.etichetta(), "grafica"),
             r("Server di desktop remoto", abilitato(sch.desktop_remoto)),
             r("Registrazione", tr(if sch.registrazione { "Abilitata" } else { "Disabilitata" })),
         ],
     ));
-    col.append(&sezione("sez-archiviazione", "Archiviazione", &righe_archiviazione(vm, glob)));
+    v.push(("sez-archiviazione", "Archiviazione", righe_archiviazione(vm, glob)));
 
     let audio = if vm.audio.abilitato {
         vec![rm("Driver host", tr(&vm.audio.driver), "audio-driver"), rm("Controller", vm.audio.controller.etichetta(), "audio-controller")]
     } else {
         vec![solo("Disabilitato")]
     };
-    col.append(&sezione("sez-audio", "Audio", &audio));
-    col.append(&sezione("sez-rete", "Rete", &righe_rete(vm)));
+    v.push(("sez-audio", "Audio", audio));
+    v.push(("sez-rete", "Rete", righe_rete(vm)));
 
     let usb = if vm.usb.abilitato {
         let attivi = vm.usb.filtri.iter().filter(|f| f.attivo).count();
@@ -356,17 +353,74 @@ pub fn costruisci(vm: &Vm, glob: &Globale) -> gtk::Widget {
     } else {
         vec![solo("Disabilitato")]
     };
-    col.append(&sezione("sez-usb", "USB", &usb));
+    v.push(("sez-usb", "USB", usb));
 
     let cartelle = if vm.cartelle_condivise.is_empty() {
         vec![solo("Nessuna")]
     } else {
         vec![r("Cartelle condivise", vm.cartelle_condivise.len().to_string())]
     };
-    col.append(&sezione("sez-cartelle", "Cartelle condivise", &cartelle));
+    v.push(("sez-cartelle", "Cartelle condivise", cartelle));
 
     let descr = if vm.descrizione.trim().is_empty() { tr("Nessuna") } else { vm.descrizione.clone() };
-    col.append(&sezione("sez-descrizione", "Descrizione", &[(String::new(), descr, String::new())]));
+    v.push(("sez-descrizione", "Descrizione", vec![(String::new(), descr, String::new())]));
+    v
+}
+
+/// Scheda «Informazioni» di un'istantanea: le sezioni dei Dettagli in riquadri,
+/// sottolineato ciò che nella macchina di adesso è diverso.
+pub fn informazioni(allora: &Vm, adesso: &Vm, percorso: &std::path::Path, glob: &Globale) -> Vec<gtk::Widget> {
+    let tutte = |vm: &Vm| {
+        let mut g = righe_generale(vm);
+        g.push(r("Posizione del file delle impostazioni", percorso.to_string_lossy()));
+        let mut v: Vec<Sezione> = vec![("sez-generale", "Generale", g), ("sez-sistema", "Sistema", righe_sistema(vm))];
+        v.extend(sezioni_basse(vm, glob));
+        v
+    };
+    let ora = tutte(adesso);
+    tutte(allora)
+        .into_iter()
+        .map(|(icona, titolo, righe)| {
+            let oggi = ora.iter().find(|(i, _, _)| *i == icona).map(|(_, _, r)| r.as_slice()).unwrap_or_default();
+            let g = gtk::Grid::new();
+            g.add_css_class("riquadro-informazioni");
+            g.set_column_spacing(8);
+            g.attach(&icone::immagine(icona, 16), 0, 0, 1, 1);
+            let t = etichetta(&format!("{}:", tr(titolo)));
+            t.add_css_class("titolo-sezione");
+            g.attach(&t, 1, 0, 2, 1);
+            for (i, (voce, valore, _)) in righe.iter().enumerate() {
+                let uguale = oggi.iter().any(|(v, x, _)| v == voce && x == valore);
+                let testo = gtk::glib::markup_escape_text(valore);
+                let l = etichetta_markup(&if uguale { testo.to_string() } else { format!("<u>{testo}</u>") });
+                l.set_selectable(false);
+                if voce.is_empty() {
+                    g.attach(&l, 1, i as i32 + 1, 2, 1);
+                } else {
+                    let e = etichetta(voce);
+                    e.set_valign(gtk::Align::Start);
+                    g.attach(&e, 1, i as i32 + 1, 1, 1);
+                    l.set_margin_start(16);
+                    g.attach(&l, 2, i as i32 + 1, 1, 1);
+                }
+            }
+            g.upcast()
+        })
+        .collect()
+}
+
+/// Costruisce il contenuto completo della scheda Dettagli per `vm`.
+pub fn costruisci(vm: &Vm, glob: &Globale) -> gtk::Widget {
+    ATTUALE.with(|a| *a.borrow_mut() = Some(vm.clone()));
+    CHIUSE.with(|c| *c.borrow_mut() = glob.dettagli_chiusi.clone());
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    col.add_css_class("dettagli");
+
+    col.append(&parte_alta(vm));
+
+    for (icona, titolo, righe) in sezioni_basse(vm, glob) {
+        col.append(&sezione(icona, titolo, &righe));
+    }
 
     let scorri = gtk::ScrolledWindow::new();
     scorri.set_hscrollbar_policy(gtk::PolicyType::Never);

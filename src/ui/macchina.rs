@@ -77,6 +77,8 @@ struct Finestra {
     file_visto: Cell<Option<std::time::SystemTime>>,
     /// … e di quello che QEMU ha adesso (cartelle di passaggio).
     accesa_vista: Cell<Option<std::time::SystemTime>>,
+    /// Istantanea a cui tornare appena la macchina è spenta, con le password.
+    da_ripristinare: RefCell<Option<(String, crate::cifratura::Chiavi)>>,
 }
 
 /// Uno schermo della macchina e la finestra che lo mostra.
@@ -222,6 +224,7 @@ impl Finestra {
             finita: Cell::new(false),
             file_visto: Cell::new(None),
             accesa_vista: Cell::new(None),
+            da_ripristinare: RefCell::default(),
             vm: RefCell::new(vm),
         });
         f.azioni();
@@ -356,17 +359,59 @@ impl Finestra {
         self.costruisci_stato();
     }
 
-    fn finisci(&self) {
+    fn crea_istantanea(self: &Rc<Self>) {
+        let Ok(vm) = config::carica_vm(&self.percorso) else { return };
+        self.prendi_tastiera(false);
+        let g = self.clone();
+        super::istantanee::chiedi_nome(self.finestra.upcast_ref(), &vm.clone(), move |padre, nome, descr| {
+            let g2 = g.clone();
+            super::istantanee::crea(padre, g.percorso.clone(), vm, nome, descr, move |_| g2.segui_il_file());
+        });
+    }
+
+    /// Spenta la macchina: aspetta che il suo stato sia scritto, poi la riporta
+    /// all'istantanea e solo allora chiude.
+    fn ripristina_e_finisci(self: Rc<Self>, uuid: String, chiavi: crate::cifratura::Chiavi) {
+        self.scrivi_stato_finale();
+        let percorso = self.percorso.clone();
+        glib::spawn_future_local(async move {
+            let r = gio::spawn_blocking(move || {
+                let inizio = std::time::Instant::now();
+                while config::carica_vm(&percorso).is_ok_and(|v| matches!(v.stato, StatoVm::InEsecuzione | StatoVm::InPausa)) && inizio.elapsed() < std::time::Duration::from_secs(10) {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                crate::istantanee::ripristina(&percorso, &uuid, &chiavi)
+            })
+            .await
+            .unwrap_or_else(|_| Err("errore interno".into()));
+            let Err(e) = r else { return self.chiudi_tutto() };
+            let d = gtk::MessageDialog::new(Some(&self.finestra), gtk::DialogFlags::MODAL, gtk::MessageType::Error, gtk::ButtonsType::Ok, &format!("{}\n\n{e}", tr("Impossibile ripristinare l'istantanea.")));
+            d.connect_response(move |d, _| {
+                d.close();
+                self.chiudi_tutto();
+            });
+            d.present();
+        });
+    }
+
+    fn finisci(self: &Rc<Self>) {
         if !self.finita.replace(true) {
+            if let Some((u, chiavi)) = self.da_ripristinare.take() {
+                return self.clone().ripristina_e_finisci(u, chiavi);
+            }
             self.scrivi_stato_finale();
-            if let Some((w, _)) = self.gestore_file.take() {
-                w.destroy();
-            }
-            for v in self.viste.borrow().iter().rev() {
-                v.finestra.destroy();
-            }
-            self.app.quit();
+            self.chiudi_tutto();
         }
+    }
+
+    fn chiudi_tutto(&self) {
+        if let Some((w, _)) = self.gestore_file.take() {
+            w.destroy();
+        }
+        for v in self.viste.borrow().iter().rev() {
+            v.finestra.destroy();
+        }
+        self.app.quit();
     }
 
     /// Lo stato finale lo scrive il gestore; se è chiuso tocca a noi, o alla
@@ -437,8 +482,9 @@ impl Finestra {
             }
         });
         self.finestra.add_action(&di);
-        // arrivano con i punti 15 e 17 dell'elenco
-        for nome in ["istantanea", "log", "trasparente"] {
+        semplice("istantanea", true, Box::new(|g| g.crea_istantanea()));
+        // arrivano con il punto 17 dell'elenco
+        for nome in ["log", "trasparente"] {
             semplice(nome, false, Box::new(|_| ()));
         }
         semplice("sessione", true, Box::new(|g| g.informazioni()));
@@ -1208,7 +1254,11 @@ impl Finestra {
             g.disponi_schermi();
             // la macchina ha cambiato risoluzione da sola: la finestra la segue
             if v.chiesta.get() != (l, a) {
+                let (g2, v2) = (g.clone(), v.clone());
                 glib::idle_add_local_once(move || g.adatta_vista(&v));
+                // riprendendo uno stato la dimensione cambia mentre la finestra si
+                // sta ancora aprendo, e la seconda misura andrebbe persa
+                glib::timeout_add_local_once(std::time::Duration::from_millis(350), move || g2.adatta_vista(&v2));
             }
         });
         // finestra ridimensionata a mano: si chiede alla macchina di adeguarsi
@@ -1555,6 +1605,20 @@ impl Finestra {
         let salva = scelta("stato-salvata", "_Salvare lo stato della macchina", None);
         let arresta = scelta("scarta", "_Inviare il segnale di arresto", Some(&salva));
         let spegni = scelta("stato-spenta", "S_pegnere la macchina", Some(&salva));
+        // come VirtualBox: compare solo se c'è un'istantanea a cui tornare
+        let corrente = config::carica_vm(&self.percorso).ok().and_then(|vm| {
+            let i = vm.istantanee.as_ref()?.trova(vm.istantanea_corrente.as_deref()?)?.clone();
+            Some((vm, i))
+        });
+        let ripristina = corrente.map(|(vm, i)| {
+            let c = gtk::CheckButton::with_mnemonic(&format!("{} '{}'", tr("_Ripristina l'istantanea corrente"), i.nome.replace('_', "__")));
+            c.set_margin_start(28);
+            c.set_sensitive(false);
+            v.append(&c);
+            let c2 = c.clone();
+            spegni.connect_toggled(move |s| c2.set_sensitive(s.is_active()));
+            (c, vm, i)
+        });
         // VirtualBox ricorda l'ultima scelta: qui si parte dalla più prudente
         salva.set_active(true);
         let fondo = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -1592,7 +1656,18 @@ impl Finestra {
                 } else if arresta.is_active() {
                     g.comando("system_powerdown");
                 } else if spegni.is_active() {
-                    g.spegni();
+                    match ripristina.as_ref().filter(|(c, _, _)| c.is_active()) {
+                        Some((_, vm, i)) => {
+                            // la password si chiede prima: dopo la finestra si chiude
+                            let da_aprire = i.macchina.as_deref().map(crate::istantanee::da_aprire).unwrap_or_default();
+                            let (g2, u) = (g.clone(), i.uuid.clone());
+                            super::password::chiedi(g.finestra.upcast_ref(), &vm.nome, da_aprire, move |chiavi| {
+                                *g2.da_ripristinare.borrow_mut() = Some((u, chiavi));
+                                g2.spegni();
+                            });
+                        }
+                        None => g.spegni(),
+                    }
                 }
             });
         }

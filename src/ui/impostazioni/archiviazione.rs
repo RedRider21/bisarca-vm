@@ -231,7 +231,8 @@ impl Stato {
                 let h = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                 h.set_margin_start(22);
                 h.append(&icone::immagine(icona_dispositivo(d.tipo), 16));
-                let testo = d.supporto.as_deref().map(crate::host::nome_supporto).unwrap_or_else(|| tr("Vuoto"));
+                let nome = if d.tipo == TipoDispositivo::DiscoFisso { supporti::nome_mostrato } else { crate::host::nome_supporto };
+                let testo = d.supporto.as_deref().map(nome).unwrap_or_else(|| tr("Vuoto"));
                 h.append(&gtk::Label::new(Some(&testo)));
                 self.albero.append(&h);
                 righe.push(Selezione::Dispositivo(ci, di));

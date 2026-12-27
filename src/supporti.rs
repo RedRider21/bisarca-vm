@@ -189,6 +189,13 @@ pub fn strati(disco: &str) -> Vec<String> {
     v
 }
 
+/// Il nome da mostrare: di un differenziale, come VirtualBox, quello del
+/// disco da cui è nato.
+pub fn nome_mostrato(disco: &str) -> String {
+    let vero = strati(disco).pop().unwrap_or_else(|| disco.into());
+    Path::new(&vero).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(vero)
+}
+
 /// Esegue `f` con il file scrivibile: le basi dei cloni collegati sono in sola lettura.
 pub fn scrivibile<T>(p: &Path, f: impl FnOnce() -> T) -> T {
     #[cfg(unix)]
