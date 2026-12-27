@@ -59,12 +59,15 @@ Schermate prese con macchine di prova.
 
 Il repository principale è [RedRider21/bisarca-vm](https://github.com/RedRider21/bisarca-vm):
 segnalazioni, proposte e versioni si gestiscono lì.
-[thecloners21/bisarca-vm](https://github.com/thecloners21/bisarca-vm) è una copia che si
-aggiorna da sola a ogni modifica.
 
 ## Stato
 
-Versione **0.7.0**, in sviluppo (tappa 1 di 4).
+Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
+
+> **Già pronte nel codice, arrivano con la 0.8.0** (lo zip 0.7.0 non le contiene): finestra della macchina come
+> VirtualBox, istantanee, strumento Rete, Gestore file, appunti condivisi con le immagini, trascinamento di file,
+> impostazioni a macchina accesa, modalità Base/Esperto per tutto il programma, selezione di più macchine.
+> Nella tabella le funzioni più grandi hanno la nota «dopo la 0.7.0».
 
 | Funzione | Stato |
 |---|---|
@@ -105,7 +108,7 @@ Versione **0.7.0**, in sviluppo (tappa 1 di 4).
 | Avvisi e conferme con «Non mostrare ancora questo messaggio» (cattura del mouse, schermo intero, scalata, reset, spegnimento, avvio di più macchine, avvisi all'accensione…) e File → Ripristina tutti gli avvisi | ✅ |
 | Guida in italiano e inglese inclusa nel pacchetto (F1); il pulsante Aiuto di ogni finestra la apre sull'argomento giusto | ✅ |
 | Controlla aggiornamenti: dal menu File o in automatico con la frequenza scelta nelle Preferenze; legge le versioni pubblicate su GitHub e dà il collegamento per scaricare, senza installare nulla da solo | ✅ |
-| Finestra Preferenze (File → Preferenze, Ctrl+G) come VirtualBox 7.2: Generale (cartella predefinita delle macchine, libreria di autenticazione), Input (tutte le scorciatoie del gestore e della finestra della macchina, modificabili con doppio clic, tasto Host, avviso se due voci hanno la stessa scorciatoia), Aggiornamento, Lingua, Schermo (dimensione massima dello schermo del guest, fattore di scala, ridimensionamento dei caratteri), Proxy; modalità Base/Esperto e ricerca | ✅ già attivi: cartella delle macchine, scorciatoie del gestore, ridimensionamento dei caratteri, aggiornamenti e proxy; le altre scelte vengono salvate e saranno usate dalla finestra della VM (tappa 2) e dalle traduzioni |
+| Finestra Preferenze (File → Preferenze, Ctrl+G) come VirtualBox 7.2: Generale (cartella predefinita delle macchine, libreria di autenticazione), Input (tutte le scorciatoie del gestore e della finestra della macchina, modificabili con doppio clic, tasto Host, avviso se due voci hanno la stessa scorciatoia), Aggiornamento, Lingua, Schermo (dimensione massima dello schermo del guest, fattore di scala, ridimensionamento dei caratteri), Proxy; modalità Base/Esperto e ricerca | ✅ Per ora vengono solo salvate: lingua (tappa 4), libreria di autenticazione, fattore di scala generale e «Alza la finestra sotto il puntatore» |
 | Finestra della macchina come VirtualBox 7.2 (dopo la 0.7.0): menu File, Macchina, Visualizza, Inserimento, Dispositivi, Aiuto; barra di stato; tasto Host (Ctrl destro) e sue scorciatoie; schermo intero con minibarra, modalità scalata, scala 100-200%, ridimensionamento dello schermo del guest, più schermi, mouse catturato, 3D, cattura schermata, cambio del disco ottico, cavo di rete; alla chiusura si sceglie fra salvare lo stato, spegnimento ACPI e spegnere; «Mostra» la riapre. Ancora da collegare: i registri | ✅ Linux |
 | Impostazioni con la macchina accesa o con lo stato salvato (dopo la 0.7.0): restano attivi gli stessi campi di VirtualBox 7.2 e le modifiche valgono da subito: rete, cavo e inoltro delle porte, dischi USB e virtio-scsi «a caldo», disco nel lettore, limite della CPU, cartelle condivise (anche «di passaggio», fino allo spegnimento), schermo remoto, registrazione, uscita e ingresso audio, filtri USB, interfaccia. Quello che QEMU non può cambiare subito viene detto: dischi SATA/SCSI/NVMe, la prima cartella condivisa in Windows | ✅ Linux |
 | Trascinamento di file e cartelle fra computer e macchina, nei due sensi o in uno solo (dopo la 0.7.0): cadono sulla finestra che sta sotto il mouse, o sulla Scrivania se quella non li accetta. Provato con un ospite Linux (X11, 64 bit); serve l'agente QEMU (`qemu-guest-agent`) nella macchina; ospiti Windows: solo verso la macchina, sulla Scrivania, ancora da provare | ✅ Linux |
