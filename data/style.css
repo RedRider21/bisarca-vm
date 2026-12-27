@@ -698,3 +698,21 @@ button.miniatura-istantanea {
   border-bottom: 1px solid currentColor;
   margin-bottom: -1px;
 }
+
+/* Strumento Supporti */
+.testa-supporti button {
+  border-radius: 0;
+  border-width: 0 1px 1px 0;
+  border-color: #c8c7c6;
+  background-image: linear-gradient(#fdfdfc, #f1f0ef);
+  box-shadow: none;
+  padding: 1px 4px;
+  min-height: 0;
+  font-weight: normal;
+}
+.ricerca-supporti {
+  padding: 6px 10px;
+}
+entry.non-trovato {
+  background-color: #f8c9c4;
+}

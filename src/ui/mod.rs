@@ -7,6 +7,7 @@ pub mod avvisi;
 pub mod clona;
 pub mod dettagli;
 pub mod finestra;
+pub mod generatore_iso;
 pub mod icone;
 pub mod icone_menu;
 pub mod impostazioni;
@@ -29,6 +30,7 @@ pub mod appunti;
 #[cfg(unix)]
 pub mod uscita_file;
 pub mod strumento_rete;
+pub mod strumento_supporti;
 pub mod util;
 
 use gtk::gdk;

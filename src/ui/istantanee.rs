@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gtk::prelude::*;
@@ -118,7 +119,7 @@ pub struct Scheda {
     ricarica: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
-fn pulsante(icona: &str, testo: &str) -> (gtk::Button, gtk::Label) {
+pub(super) fn pulsante(icona: &str, testo: &str) -> (gtk::Button, gtk::Label) {
     let b = gtk::Button::new();
     let h = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     h.append(&icone::immagine(icona, 16));
@@ -659,7 +660,7 @@ impl Scheda {
             let avanti = move || {
                 password::chiedi(&padre2.clone(), &nome_vm, da_aprire, move |chiavi| {
                     let u = i.uuid.clone();
-                    lavora(&padre2.clone(), &format!("{} «{}»...", tr("Eliminazione dell'istantanea"), i.nome), move |av| nucleo::elimina(&percorso, &u, &chiavi, av), move |r| {
+                    lavora(&padre2.clone(), &format!("{} «{}»...", tr("Eliminazione dell'istantanea"), i.nome), None, move |av| nucleo::elimina(&percorso, &u, &chiavi, av), move |r| {
                         s2.rileggi();
                         if let Err(e) = r {
                             errore(&padre2, &format!("{} «{}».\n\n{e}", tr("Impossibile eliminare l'istantanea"), i.nome));
@@ -729,7 +730,7 @@ fn esegui_ripristino(padre: &gtk::Window, percorso: PathBuf, vm: &Vm, i: &Istant
     let (padre2, i) = (padre.clone(), i.clone());
     password::chiedi(padre, &vm.nome, da_aprire, move |chiavi| {
         let u = i.uuid.clone();
-        lavora(&padre2.clone(), &format!("{} «{}»...", tr("Ripristino dell'istantanea"), i.nome), move |_| nucleo::ripristina(&percorso, &u, &chiavi), move |r| {
+        lavora(&padre2.clone(), &format!("{} «{}»...", tr("Ripristino dell'istantanea"), i.nome), None, move |_| nucleo::ripristina(&percorso, &u, &chiavi), move |r| {
             poi(r.is_ok());
             if let Err(e) = r {
                 errore(&padre2, &format!("{} «{}».\n\n{e}", tr("Impossibile ripristinare l'istantanea"), i.nome));
@@ -745,7 +746,7 @@ pub fn crea(padre: &gtk::Window, percorso: PathBuf, vm: Vm, nome: String, descr:
     let padre2 = padre.clone();
     password::chiedi(padre, &vm.nome, da_aprire, move |chiavi: Chiavi| {
         let n = nome.clone();
-        lavora(&padre2.clone(), &format!("{} «{n}»...", tr("Creazione dell'istantanea")), move |av| nucleo::crea(&percorso, &nome, &descr, &chiavi, av), move |r| {
+        lavora(&padre2.clone(), &format!("{} «{n}»...", tr("Creazione dell'istantanea")), None, move |av| nucleo::crea(&percorso, &nome, &descr, &chiavi, av), move |r| {
             poi(r.is_ok());
             if let Err(e) = r {
                 errore(&padre2, &format!("{} «{n}».\n\n{e}", tr("Impossibile creare l'istantanea")));
@@ -761,7 +762,7 @@ pub fn errore(padre: &gtk::Window, testo: &str) {
 }
 
 /// Domanda con Annulla e `si`; `poi` riceve la casella e si chiama solo col sì.
-fn domanda(padre: &gtk::Window, markup: &str, si: &str, casella: Option<&str>, poi: impl FnOnce(bool) + 'static) {
+pub(super) fn domanda(padre: &gtk::Window, markup: &str, si: &str, casella: Option<&str>, poi: impl FnOnce(bool) + 'static) {
     let d = gtk::MessageDialog::new(Some(padre), gtk::DialogFlags::MODAL, gtk::MessageType::Question, gtk::ButtonsType::None, "");
     d.set_markup(markup);
     let c = casella.map(|t| {
@@ -789,7 +790,7 @@ fn domanda(padre: &gtk::Window, markup: &str, si: &str, casella: Option<&str>, p
     }
 }
 
-fn chiudi_con_esc(w: &gtk::Window) {
+pub(super) fn chiudi_con_esc(w: &gtk::Window) {
     let tasti = gtk::EventControllerKey::new();
     let d = w.downgrade();
     tasti.connect_key_pressed(move |_, k, _, _| {
@@ -889,8 +890,8 @@ thread_local! {
 }
 
 /// Esegue `lavoro` in un altro thread. La barra compare solo se dura più di
-/// un attimo, come in VirtualBox.
-fn lavora<T: Send + 'static>(padre: &gtk::Window, testo: &str, lavoro: impl FnOnce(Avanzamento) -> Result<T, String> + Send + 'static, poi: impl FnOnce(Result<T, String>) + 'static) {
+/// un attimo, come in VirtualBox. Con `annulla` c'è il pulsante per fermarlo.
+pub(super) fn lavora<T: Send + 'static>(padre: &gtk::Window, testo: &str, annulla: Option<Arc<AtomicBool>>, lavoro: impl FnOnce(Avanzamento) -> Result<T, String> + Send + 'static, poi: impl FnOnce(Result<T, String>) + 'static) {
     if OCCUPATO.with(|o| o.replace(true)) {
         return;
     }
@@ -908,6 +909,15 @@ fn lavora<T: Send + 'static>(padre: &gtk::Window, testo: &str, lavoro: impl FnOn
     barra.set_size_request(400, -1);
     b.append(&l);
     b.append(&barra);
+    if let Some(a) = annulla {
+        let (ferma, _) = pulsante("annulla", "A_nnulla");
+        ferma.set_halign(gtk::Align::End);
+        ferma.connect_clicked(move |f| {
+            f.set_sensitive(false);
+            a.store(true, Ordering::Relaxed);
+        });
+        b.append(&ferma);
+    }
     attesa.set_child(Some(&b));
     let fatto = Arc::new(Mutex::new(0.0f64));
     let finito = Rc::new(Cell::new(false));

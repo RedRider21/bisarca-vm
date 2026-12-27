@@ -709,7 +709,7 @@ fn apri_editor(ancora: &gtk::Widget, chiave: &str) {
             }
             proprie.push(("Rimuovi disco dal lettore virtuale".into(), "togli".into(), d.supporto.is_some()));
             let voci: Vec<(&str, &str, bool)> = proprie.iter().map(|(a, b, c)| (a.as_str(), b.as_str(), *c)).collect();
-            let anc = ancora.clone();
+            let nome_vm = vm.nome.clone();
             menu(ancora, &voci, move |scelta| match scelta.as_str() {
                 k if k.starts_with(crate::vm::PREFISSO_UNITA_HOST) => {
                     let k = k.to_string();
@@ -720,7 +720,14 @@ fn apri_editor(ancora: &gtk::Widget, chiave: &str) {
                     });
                 }
                 "crea" => {
-                    let _ = anc.activate_action("win.non-disponibile", Some(&tr("Selettore dei supporti").to_variant()));
+                    let Some(f) = finestra.as_ref() else { return };
+                    super::strumento_supporti::selettore(f, &nome_vm, d.tipo, move |p| {
+                        modifica(move |vm, _| {
+                            if let Some(x) = vm.archiviazione.get_mut(ci).and_then(|c| c.dispositivi.get_mut(di)) {
+                                x.supporto = p.as_ref().map(|p| p.to_string_lossy().into_owned());
+                            }
+                        });
+                    });
                 }
                 "file" => {
                     super::impostazioni::archiviazione::scegli_file(finestra.as_ref(), "Scegli un file di disco virtuale", d.tipo, move |p| {

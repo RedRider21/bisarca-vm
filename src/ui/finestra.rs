@@ -13,6 +13,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 
 use super::strumento_rete::Strumento as StrumentoRete;
+use super::strumento_supporti::Strumento as StrumentoSupporti;
 use super::util::{etichetta, etichetta_markup, svuota, tr};
 use super::{dettagli, icone, icone_menu, menu};
 use crate::caldo::{self, Accesso};
@@ -87,6 +88,7 @@ pub struct Gestore {
     strumento: RefCell<String>,
     w: std::cell::OnceCell<Widget>,
     rete: std::cell::OnceCell<Rc<StrumentoRete>>,
+    supporti: std::cell::OnceCell<Rc<StrumentoSupporti>>,
     sorveglia: std::cell::OnceCell<gio::FileMonitor>,
     aggiornando: Cell<bool>,
     /// Righe dell'elenco (gruppi e macchine), nello stesso ordine del ListBox.
@@ -1032,7 +1034,7 @@ impl Gestore {
             return;
         }
         let w = self.w();
-        let pagina = if matches!(id, "home" | "macchine" | "rete") { id } else { "altro" };
+        let pagina = if matches!(id, "home" | "macchine" | "rete" | "supporti") { id } else { "altro" };
         if pagina == "altro" {
             if let Some(p) = w.pagine.child_by_name("altro") {
                 w.pagine.remove(&p);
@@ -1046,6 +1048,9 @@ impl Gestore {
             // fuori dallo strumento le sue scorciatoie non devono agire
             Some(_) => azioni_rete(&w.finestra, false, false, false),
             None => {}
+        }
+        if let Some(s) = self.supporti.get() {
+            s.apri(id == "supporti");
         }
         if let Some(pos) = STRUMENTI.iter().position(|(s, _, _)| *s == id) {
             let riga = w.strumenti.row_at_index(pos as i32);
@@ -1162,14 +1167,14 @@ impl Gestore {
 // Costruzione dei widget
 // ---------------------------------------------------------------------------
 
-fn contenuto_pulsante(icona: &str, testo: &str) -> gtk::Box {
+pub(super) fn contenuto_pulsante(icona: &str, testo: &str) -> gtk::Box {
     let v = gtk::Box::new(gtk::Orientation::Vertical, 1);
     v.append(&icone::immagine(icona, 32));
     v.append(&gtk::Label::new(Some(&tr(testo))));
     v
 }
 
-fn pulsante_grande(icona: &str, testo: &str, azione: Option<&str>) -> gtk::Button {
+pub(super) fn pulsante_grande(icona: &str, testo: &str, azione: Option<&str>) -> gtk::Button {
     let b = gtk::Button::new();
     b.add_css_class("pulsante-grande");
     b.set_child(Some(&contenuto_pulsante(icona, testo)));
@@ -1184,7 +1189,7 @@ fn separatore() -> gtk::Separator {
     gtk::Separator::new(gtk::Orientation::Vertical)
 }
 
-fn barra_pulsanti() -> gtk::Box {
+pub(super) fn barra_pulsanti() -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     b.add_css_class("barra-pulsanti");
     b
@@ -1495,7 +1500,6 @@ fn pagina_segnaposto(id: &str) -> gtk::Box {
     let barra = barra_pulsanti();
     let pulsanti: &[(&str, &str)] = match id {
         "estensioni" => &[("apri", "Installa"), ("elimina", "Disinstalla")],
-        "supporti" => &[("apri", "Aggiungi"), ("nuova", "Crea"), ("clona", "Copia"), ("elimina", "Rimuovi"), ("proprieta", "Proprietà")],
         "cloud" => &[("apri", "Aggiungi"), ("importa", "Importa"), ("elimina", "Rimuovi"), ("proprieta", "Proprietà")],
         _ => &[],
     };
@@ -1590,6 +1594,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         strumento: RefCell::new("home".into()),
         w: std::cell::OnceCell::new(),
         rete: std::cell::OnceCell::new(),
+        supporti: std::cell::OnceCell::new(),
         sorveglia: std::cell::OnceCell::new(),
         aggiornando: Cell::new(false),
         righe: RefCell::new(Vec::new()),
@@ -1992,6 +1997,16 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         icone_menu::vesti(&p);
     }
     installa_strumento_rete(&g);
+    {
+        let d = Rc::downgrade(&g);
+        let s = StrumentoSupporti::nuovo(&g.w().finestra, Rc::new(move || {
+            if let Some(g) = d.upgrade() {
+                g.ricarica();
+            }
+        }));
+        g.w().pagine.add_named(&s.radice, Some("supporti"));
+        let _ = g.supporti.set(s);
+    }
     installa_istantanee(&g);
     g.ricarica();
     g.ricollega_sessioni();

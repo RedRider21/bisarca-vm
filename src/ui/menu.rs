@@ -308,6 +308,29 @@ pub fn contestuale_istantanea(istantanea: bool, esperto: bool) -> gio::Menu {
     m
 }
 
+const VOCI_SUPPORTO: [(&str, &str); 11] = [
+    ("Aggiungi...", "win.sup-aggiungi"),
+    ("Crea...", "win.sup-crea"),
+    ("Modifica", "win.sup-modifica"),
+    ("Copia...", "win.sup-copia"),
+    ("Sposta...", "win.sup-sposta"),
+    ("Rimuovi...", "win.sup-rimuovi"),
+    ("Rilascia...", "win.sup-rilascia"),
+    ("Cancella", "win.sup-cancella"),
+    ("Cerca", "win.sup-cerca"),
+    ("Proprietà", "win.sup-proprieta"),
+    ("Aggiorna...", "win.sup-aggiorna"),
+];
+
+/// Tasto destro su un supporto.
+pub fn contestuale_supporto(genere: crate::vm::TipoDispositivo) -> gio::Menu {
+    let m = gio::Menu::new();
+    let ottico = genere == crate::vm::TipoDispositivo::LettoreOttico;
+    sezione(&m, &VOCI_SUPPORTO[if ottico { 2 } else { 3 }..7]);
+    sezione(&m, &VOCI_SUPPORTO[8..10]);
+    m
+}
+
 fn menu_strumento(strumento: &str) -> (String, gio::Menu) {
     let m = gio::Menu::new();
     let titolo = match strumento {
@@ -316,19 +339,10 @@ fn menu_strumento(strumento: &str) -> (String, gio::Menu) {
             "Estensione"
         }
         "supporti" => {
-            sezione(&m, &[("Aggiungi...", "win.non-disponibile::Aggiungi supporto"), ("Crea...", "win.non-disponibile::Crea supporto")]);
-            sezione(
-                &m,
-                &[
-                    ("Copia...", "win.non-disponibile::Copia supporto"),
-                    ("Sposta...", "win.non-disponibile::Sposta supporto"),
-                    ("Rimuovi...", "win.non-disponibile::Rimuovi supporto"),
-                    ("Rilascia...", "win.non-disponibile::Rilascia supporto"),
-                    ("Cerca", "win.non-disponibile::Cerca supporto"),
-                    ("Proprietà", "win.non-disponibile::Proprietà supporto"),
-                ],
-            );
-            sezione(&m, &[("Aggiorna...", "win.non-disponibile::Aggiorna supporti")]);
+            let v = &VOCI_SUPPORTO;
+            sezione(&m, &v[..2]);
+            sezione(&m, &v[2..10]);
+            sezione(&m, &v[10..]);
             "Supporto"
         }
         "rete" => {
