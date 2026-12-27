@@ -400,21 +400,28 @@ fn finestra_cartella(padre: Option<&gtk::Window>, accesa: bool, iniziale: Option
         g.attach(&permanente, 1, 5, 1, 1);
     }
     {
-        let (percorso, nome, d) = (percorso.clone(), nome.clone(), d.clone());
+        // il nome segue il percorso finché non lo si scrive a mano
+        let nome = nome.clone();
+        let proposto = RefCell::new(nome.text().to_string());
+        percorso.connect_changed(move |p| {
+            if nome.text().is_empty() || (!modifica && nome.text() == *proposto.borrow()) {
+                let n = std::path::Path::new(p.text().trim()).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                proposto.replace(n.clone());
+                nome.set_text(&n);
+            }
+        });
+    }
+    {
+        let (percorso, d) = (percorso.clone(), d.clone());
         sfoglia.connect_clicked(move |_| {
             let fc = gtk::FileChooserNative::new(Some(&tr("Cartella da condividere")), Some(&d), gtk::FileChooserAction::SelectFolder, Some(&tr("_Scegli")), Some(&tr("_Annulla")));
-            let (percorso, nome) = (percorso.clone(), nome.clone());
+            let percorso = percorso.clone();
             let tieni = Rc::new(RefCell::new(None::<gtk::FileChooserNative>));
             let t2 = tieni.clone();
             fc.connect_response(move |fc, r| {
                 if r == gtk::ResponseType::Accept {
                     if let Some(p) = fc.file().and_then(|f| f.path()) {
                         percorso.set_text(&p.to_string_lossy());
-                        if nome.text().is_empty() {
-                            if let Some(n) = p.file_name() {
-                                nome.set_text(&n.to_string_lossy());
-                            }
-                        }
                     }
                 }
                 t2.borrow_mut().take();

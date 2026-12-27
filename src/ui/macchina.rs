@@ -75,6 +75,8 @@ struct Finestra {
     finita: Cell<bool>,
     /// Ultima modifica vista del file della macchina.
     file_visto: Cell<Option<std::time::SystemTime>>,
+    /// … e di quello che QEMU ha adesso (cartelle di passaggio).
+    accesa_vista: Cell<Option<std::time::SystemTime>>,
 }
 
 /// Uno schermo della macchina e la finestra che lo mostra.
@@ -219,6 +221,7 @@ impl Finestra {
             acquisizione: p.acquisizione_tastiera,
             finita: Cell::new(false),
             file_visto: Cell::new(None),
+            accesa_vista: Cell::new(None),
             vm: RefCell::new(vm),
         });
         f.azioni();
@@ -853,6 +856,12 @@ impl Finestra {
     /// Impostazioni cambiate dal gestore o dalla finestra delle Impostazioni:
     /// menu, barre, appunti e scala le seguono subito.
     fn segui_il_file(self: &Rc<Self>) {
+        let mut vista = self.accesa_vista.get();
+        let cartelle = crate::caldo::file_cambiato(&crate::caldo::file_accesa(&self.vm.borrow().uuid), &mut vista);
+        self.accesa_vista.set(vista);
+        if cartelle {
+            self.costruisci_stato();
+        }
         let mut visto = self.file_visto.get();
         let cambiato = crate::caldo::file_cambiato(&self.percorso, &mut visto);
         self.file_visto.set(visto);
@@ -942,7 +951,7 @@ impl Finestra {
             .filter(|(_, n)| n.abilitata)
             .map(|(i, n)| format!("{} {}: {}, {}", tr("Scheda"), i + 1, tr(n.connessione.etichetta()), tr(if n.cavo_collegato { "cavo connesso" } else { "cavo scollegato" })))
             .collect();
-        let cartelle: Vec<String> = vm.cartelle_condivise.iter().map(|c| format!("{}: {}", c.nome, c.percorso)).collect();
+        let cartelle: Vec<String> = crate::caldo::cartelle(&vm).iter().map(|c| format!("{}: {}", c.nome, c.percorso)).collect();
         let (l, a) = self.schermo.dimensione_macchina();
         let acceso = |si: bool| tr(if si { "attivo" } else { "disattivato" });
         // (indicatore, icona, acceso, descrizione); None = non si mostra

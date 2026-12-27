@@ -135,7 +135,7 @@ pub struct Accesa {
     pub memoria_condivisa: bool,
 }
 
-fn file_accesa(uuid: &str) -> PathBuf {
+pub fn file_accesa(uuid: &str) -> PathBuf {
     cartella_run(uuid).join("accesa.json")
 }
 

@@ -107,11 +107,38 @@ Versione **0.7.0**, in sviluppo (tappa 1 di 4).
 | Controlla aggiornamenti: dal menu File o in automatico con la frequenza scelta nelle Preferenze; legge le versioni pubblicate su GitHub e dà il collegamento per scaricare, senza installare nulla da solo | ✅ |
 | Finestra Preferenze (File → Preferenze, Ctrl+G) come VirtualBox 7.2: Generale (cartella predefinita delle macchine, libreria di autenticazione), Input (tutte le scorciatoie del gestore e della finestra della macchina, modificabili con doppio clic, tasto Host, avviso se due voci hanno la stessa scorciatoia), Aggiornamento, Lingua, Schermo (dimensione massima dello schermo del guest, fattore di scala, ridimensionamento dei caratteri), Proxy; modalità Base/Esperto e ricerca | ✅ già attivi: cartella delle macchine, scorciatoie del gestore, ridimensionamento dei caratteri, aggiornamenti e proxy; le altre scelte vengono salvate e saranno usate dalla finestra della VM (tappa 2) e dalle traduzioni |
 | Finestra della macchina come VirtualBox 7.2 (dopo la 0.7.0): menu File, Macchina, Visualizza, Inserimento, Dispositivi, Aiuto; barra di stato; tasto Host (Ctrl destro) e sue scorciatoie; schermo intero con minibarra, modalità scalata, scala 100-200%, ridimensionamento dello schermo del guest, più schermi, mouse catturato, 3D, cattura schermata, cambio del disco ottico, cavo di rete; alla chiusura si sceglie fra salvare lo stato, spegnimento ACPI e spegnere; «Mostra» la riapre. Ancora da collegare: Impostazioni a macchina accesa, istantanee, registri, audio e cartelle condivise nel menu Dispositivi | ✅ Linux |
+| Impostazioni con la macchina accesa o con lo stato salvato (dopo la 0.7.0): restano attivi gli stessi campi di VirtualBox 7.2 e le modifiche valgono da subito: rete, cavo e inoltro delle porte, dischi USB e virtio-scsi «a caldo», disco nel lettore, limite della CPU, cartelle condivise (anche «di passaggio», fino allo spegnimento), schermo remoto, registrazione, filtri USB, interfaccia. Quello che QEMU non può cambiare subito viene detto: uscita e ingresso audio, dischi SATA/SCSI/NVMe, la prima cartella condivisa in Windows | ✅ Linux |
 | Trascinamento di file e cartelle fra computer e macchina, nei due sensi o in uno solo (dopo la 0.7.0): cadono sulla finestra che sta sotto il mouse, o sulla Scrivania se quella non li accetta. Provato con un ospite Linux (X11, 64 bit); serve l'agente QEMU (`qemu-guest-agent`) nella macchina; ospiti Windows: solo verso la macchina, sulla Scrivania, ancora da provare | ✅ Linux |
 | Gestore file (dopo la 0.7.0), nella scheda del gestore e in Macchina → Gestore file: file del computer e della macchina affiancati; copia nei due sensi con avanzamento e annullamento, anche col mouse; nuova cartella, rinomina, elimina, taglia, copia, incolla, proprietà, file nascosti, percorsi visitati, registro. Si lavora coi permessi dell'utente scelto. Provato con un ospite Linux; serve `qemu-guest-agent`. Windows da provare | ✅ Linux |
 | Appunti condivisi (dopo la 0.7.0): testo e immagini, nei due sensi o in uno solo, direzione scelta anche a macchina accesa (Dispositivi → Appunti condivisi); nella macchina serve `spice-vdagent` (in Windows spice-guest-tools). Provati con spice-vdagent 0.22.1 in un ospite Linux; Windows da provare | ✅ Linux |
 | Istantanee, supporti, reti | tappa 2 |
 | Importazione/esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |
+
+## Scritto ex novo per Bisarca
+
+QEMU è il motore, ma da solo non offre tutto quello che chi viene da VirtualBox si aspetta. Queste parti le abbiamo
+scritte noi: tutto in Rust, tranne il comando per il limite della CPU, che sta dentro QEMU ed è in C.
+
+| Parte | Che cosa aggiunge a QEMU |
+|---|---|
+| **Limite di esecuzione della CPU** | Un comando nuovo dentro QEMU (circa 40 righe in C, l'unica modifica al suo codice, in `strumenti/patch/`): si cambia anche a macchina accesa. |
+| **Registrazione di video e audio** | Filmati WebM (AV1 + Opus) dello schermo della macchina, avviati e fermati quando vuoi. I codificatori sono le librerie Rust rav1e e opus-rs. |
+| **Reti fra macchine** | Uno switch Ethernet con DHCP, DNS, modalità promiscua e inoltro delle porte IPv4 e IPv6, per «Rete interna» e «Rete con NAT». L'uscita verso Internet usa libslirp, la stessa libreria di QEMU. |
+| **Bridge e solo host** | Anche con il Wi-Fi. Solo il piccolo `bisarca-rete`, che apre la scheda di rete, ha permessi speciali. |
+| **Impostazioni a macchina accesa** | Rete, inoltro delle porte, dischi USB e virtio-scsi, cartelle condivise, schermo remoto e registrazione cambiano senza riavviare. QEMU offre i comandi di base; di Bisarca sono il coordinamento, i posti pronti per le cartelle e il ripristino dello stato salvato con i dispositivi giusti. |
+| **Schermo remoto a comando** | Il server VNC è di QEMU, che però lo apre solo all'avvio: un programma di Bisarca lo accende, lo spegne e ne cambia porta e password quando vuoi. |
+| **Trascinamento di file** | Fra computer e macchina, nei due sensi, con un aiutante per gli ospiti Linux. Passa dall'agente di QEMU. |
+| **Gestore file** | I file del computer e quelli della macchina affiancati, con copia, spostamento e proprietà. |
+| **Appunti con le immagini** | Testo e immagini, con la direzione a scelta. Nella macchina serve spice-vdagent, che esisteva già. |
+| **Cartelle condivise automatiche** | Montate da sole negli ospiti Linux, smontate e rimontate quando si salva e si riprende lo stato. Il trasporto (virtio-9p e virtiofs) è di QEMU. |
+| **Filtri USB** | I dispositivi che corrispondono a un filtro passano da soli alla macchina e poi tornano al computer. |
+| **Installazione non presidiata** | File di risposta per Ubuntu, Debian, Fedora e Windows, con lettori ISO 9660 e UDF scritti da noi e la ISO originale mai modificata. |
+| **Cifratura completa** | La cifratura LUKS è di QEMU; di Bisarca sono la conversione dei dischi, il cambio di password e la gestione dei cloni collegati. |
+| **Finestra della macchina** | Menu, barra di stato, tasto Host, schermo intero, modalità scalata e più schermi. QEMU passa le immagini, anche 3D; tutto il resto è di Bisarca. |
+| **Gestore delle macchine** | Impostazioni, procedura «Nuova», Clona, Sposta, Gruppi, strumento Rete, guida e controllo degli aggiornamenti. |
+
+**Non sono nostri**, e li ringraziamo: QEMU, KVM, libslirp, SPICE e spice-vdagent, swtpm e libtpms, virtiofsd, il firmware
+edk2, GTK, rav1e e opus-rs.
 
 ## Differenze rispetto a VirtualBox
 

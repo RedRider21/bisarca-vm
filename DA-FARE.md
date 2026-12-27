@@ -45,10 +45,10 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [x] 10. Modalità Base/Esperto per tutto il gestore, con la procedura «Nuova» a pagine in Base
 - [x] 11. Icone nei menu, «Aggiorna» grigio, link della Home sottolineati; macchine «Inaccessibili» (file mancante o rovinato) in elenco con Aggiorna e Rimuovi
 - [x] 12. Selezione di più macchine insieme e trascinamento nei gruppi (anche dei gruppi e per cambiare ordine)
-- [ ] 13. Impostazioni a macchina accesa (in forma ridotta, come VirtualBox)
+- [x] 13. Impostazioni a macchina accesa (in forma ridotta, come VirtualBox)
 
 **D. Schede e strumenti del gestore (oggi segnaposto)**
-- [x] 14. Finestra della macchina nostra: menu, barra di stato, tasto Host, schermo intero, ridimensionamento (voci ancora grigie o assenti: Impostazioni → 13, Istantanea → 15, Log → 17; Audio e Cartelle condivise nel menu Dispositivi → 13)
+- [x] 14. Finestra della macchina nostra: menu, barra di stato, tasto Host, schermo intero, ridimensionamento (voci ancora grigie o assenti: Istantanea → 15, Log → 17; Audio nel menu Dispositivi: vedi sotto)
 - [ ] 15. Istantanee: crea, ripristina, elimina
 - [ ] 16. Strumento Supporti: aggiungi, crea, copia, sposta, rimuovi, rilascia, proprietà
 - [ ] 17. Scheda Registri
@@ -83,8 +83,10 @@ Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasport
 
 ## ▶ RIPARTIRE DA QUI (26/12/2026, mattina)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
-Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Fatto il punto 7 (controlla aggiornamenti). Fatto il punto 8 (ripristina tutti gli avvisi). Fatto il punto 9 (Aiuto). Fatto il punto 10 (Base/Esperto). Fatto il punto 11 (icone nei menu, macchine inaccessibili). Fatto il punto 12 (selezione multipla e trascinamento). Prossimo: **punto 13**, impostazioni a macchina accesa.
-**Alla prossima pubblicazione (richiesto il 27/12/2026):** README su GitHub e sito (italiano e inglese) devono menzionare ed elencare tutte le parti software scritte ex novo per dare funzioni che in QEMU non esistevano (elenco ricavato dal codice, distinguendo ciò che QEMU faceva già).
+Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Fatto il punto 7 (controlla aggiornamenti). Fatto il punto 8 (ripristina tutti gli avvisi). Fatto il punto 9 (Aiuto). Fatto il punto 10 (Base/Esperto). Fatto il punto 11 (icone nei menu, macchine inaccessibili). Fatto il punto 12 (selezione multipla e trascinamento). Fatto il punto 13 (impostazioni a macchina accesa). Prossimo: **punto 15**, istantanee.
+Da decidere con l'utente: uscita e ingresso audio a macchina accesa richiedono un secondo comando in C dentro QEMU; senza, valgono dal prossimo avvio.
+Piccolo difetto visto: nell'elenco delle cartelle condivise le colonne delle righe non sono allineate con le intestazioni.
+**Alla prossima pubblicazione (richiesto il 27/12/2026):** README su GitHub e sito (italiano e inglese) devono menzionare ed elencare tutte le parti software scritte ex novo per dare funzioni che in QEMU non esistevano (elenco ricavato dal codice, distinguendo ciò che QEMU faceva già). Testi già scritti in README («Scritto ex novo per Bisarca») e nel sito (sezione `novita`), da pubblicare con la prossima versione: aggiornarli a ogni parte nuova.
 Da provare ancora: finestra sullo schermo vero e in una sessione Wayland, pacchetto zip con la finestra nuova. Poi proporre la 0.8.0.
 
 ### Punto precedente (26/12/2026)

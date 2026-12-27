@@ -70,7 +70,7 @@ comprese le schede nascoste.
   scritto a mano con 22 tipi quasi tutti a 64 bit: per questo mancavano i 32 bit.
 - `src/ui/dettagli.rs` scheda Dettagli: titoli = collegamenti alle Impostazioni (azione
   `win.impostazioni-sezione`); editor rapidi verificati su VirtualBox 7.2 (riquadro «campo + OK» o menu),
-  salvati da `Finestra::modifica_selezionata` come le Impostazioni (solo a macchina spenta, rinomina
+  salvati da `Finestra::modifica_selezionata` come le Impostazioni (a macchina accesa solo quello che si può, rinomina
   cartella e file). «Scegli/Crea un'immagine disco…» attende il Gestore supporti (tappa 2). Freccia delle
   sezioni come VirtualBox (visibile al passaggio del mouse, «⌵» aperta / «‹» chiusa), sezioni chiuse in
   `Bisarca.json` (`dettagli_chiusi`). Il riquadro è un popover con barra del titolo disegnata: GTK 4 non
@@ -120,7 +120,7 @@ comprese le schede nascoste.
 - Ordine dei dispositivi: il controller USB va prima dei dischi USB; il floppy prende l'ordine di avvio
   dal controller (`isa-fdc.bootindexA/B`).
 - Finestra principale: un controllo ogni secondo aggiorna lo stato (anche dalla finestra della macchina);
-  le Impostazioni si aprono solo a macchina spenta. «Avvio sganciabile» = finestra
+  le Impostazioni a macchina accesa: vedi «Impostazioni a macchina accesa». «Avvio sganciabile» = finestra
   che si può chiudere lasciando accesa la macchina (da rivedere).
 - Rimuovi / Apri (`config::rimuovi_dall_elenco`, `elimina_vm`, `aggiungi_vm`): «Elimina tutti i file»
   cancella file .bvm, stato, NVRAM, tpm/, Logs/ e i dischi fissi non usati da altre VM registrate (non
@@ -552,6 +552,23 @@ riprende la macchina e spiega il limite.
   metà da un altro programma blocca il collegamento dopo.
 - GTK: `MessageDialog::close()` dentro `response` emette una seconda risposta: prendere l'azione prima di chiudere.
 - Fra i due lati i collegamenti a cartelle non si copiano (potrebbero girare in tondo); quelli a file diventano file.
+
+## Impostazioni a macchina accesa (27/12/2026)
+- `src/caldo.rs`: `Accesso` (Pieno, Accesa, Salvata), `fondi` (copia nel file solo le modifiche permesse),
+  `applica` (le porta a QEMU, bloccante). Le finestre usano `impostazioni::applica_subito`.
+- Rete: ogni scheda (`sch{i}`) sta su un hub con `net{i}` (porta `hub{i}`). Cambiando il netdev diretto la scheda
+  resterebbe staccata. «stream» e «dgram» si aggiungono col comando JSON: il monitor non capisce `addr.path`.
+- Monitor (HMP): le virgolette valgono solo intorno a tutto l'argomento; ogni risposta che non sia vuota,
+  «OK» o «… removed» è un errore.
+- Cartelle a caldo: QEMU non sa aggiungere un fsdev, quindi all'avvio ce ne sono 8 (`caldo{k}`, più `ro`) che
+  puntano ai collegamenti `<run>/posti/{k}`; sul q35 anche 8 porte PCIe. In Windows virtiofs, che vuole la
+  memoria condivisa fin dall'avvio.
+- `accesa.json` (cartella run): quello che QEMU ha adesso. Con lo stato salvato diventa `<macchina>.stato.json`;
+  se manca, lo stato è di una versione precedente e si riapre senza posti.
+- Schermo remoto (`src/remoto.rs`, `bisarca --remoto`): QEMU apre sempre due VNC su socket locali, senza e con
+  password, e il processo ne porta uno sulla rete. Finisce quando `remoto.json` cambia o la macchina si spegne.
+- Gestore e finestra della macchina seguono la data del file `.bvm` (`caldo::file_cambiato`).
+- Prova: `BISARCA_LINUX_PROVA=<iso> cargo test -- --ignored a_caldo` (i requisiti della ISO sono scritti nel test).
 
 ## Domande dell'utente annotate (15/12/2026)
 - **Nome in inglese:** resta "Bisarca VM" come nome proprio; spiegazione "Italian for car carrier".

@@ -89,7 +89,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | USB | sì | `usb-storage` | ✅ dischi; ⚠️ lettori ottici USB non ancora |
 | Numero di porte, usa cache I/O dell'host | sì | `cache=writeback` / `none` | ✅ |
 | Disco a stato solido | sì | `rotation_rate=1` | ✅ |
-| Collegabile a caldo | sì | — | ⚠️ non supportato per SATA in QEMU |
+| Collegabile a caldo | sì | `drive_add` + `device_add` / `device_del` | ✅ USB e virtio-scsi, provati con un Linux acceso; ⚠️ QEMU non lo permette su SATA, IDE, SCSI, SAS, NVMe |
 | Live CD/DVD | sì | — | salvata; in QEMU il disco nel lettore resta comunque inserito al riavvio dell'ospite |
 | Lettore ottico dell'host | sì | — | 🔜 |
 | Formati disco | VDI, VMDK, VHD, QCOW2, RAW | `qemu-img` | ✅ creazione provata |
@@ -168,6 +168,16 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
   allineare con le traduzioni (tappa 4).
 - **Registrazione**: manca la scelta degli schermi da registrare (solo il primo) e il puntatore del
   mouse non compare nel filmato.
+
+## A macchina accesa o con lo stato salvato
+Campi attivi rilevati su VirtualBox 7.2.24 e riprodotti. Provati con un Linux acceso, su PC classico, q35 e
+virtiofs (`caldo::test::a_caldo_*`): dischi USB e virtio-scsi, disco nel lettore, cartelle condivise
+(anche in sola lettura), rete NAT → rete con NAT → NAT, inoltro delle porte, schermo remoto, registrazione,
+limite della CPU, salvataggio e ripresa dello stato dopo le modifiche. Gli stati salvati dalla versione
+precedente si riprendono. Non provati a caldo: bridge e solo host, Windows vero (virtiofs è provato con Linux).
+
+⚠️ Uscita e ingresso audio valgono dal prossimo avvio; schermo remoto e registrazione escludono il 3D
+(QEMU non li accetta insieme): vince lo schermo remoto o la registrazione, con un avviso.
 
 ## Cosa resta da fare
 
