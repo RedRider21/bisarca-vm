@@ -226,6 +226,8 @@ impl Riquadro {
             let c = gtk::ColumnViewColumn::new(Some(&tr(nome)), Some(f));
             c.set_fixed_width(largo);
             c.set_resizable(true);
+            // senza, a destra resterebbe una striscia vuota
+            c.set_expand(i == 0);
             c.set_sorter(Some(&gtk::CustomSorter::new(move |a, b| match (riga(a), riga(b)) {
                 (Some(a), Some(b)) => chiave(&a, &b).into(),
                 _ => gtk::Ordering::Equal,

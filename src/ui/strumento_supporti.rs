@@ -1116,6 +1116,8 @@ impl Attributi {
             let e = etichetta(&x);
             e.set_xalign(0.0);
             e.set_selectable(true);
+            // col fuoco GTK selezionerebbe tutto il testo
+            e.set_focusable(false);
             e.set_wrap(true);
             if corsivo {
                 e.add_css_class("corsivo");
@@ -1556,7 +1558,7 @@ pub fn selettore(padre: &gtk::Window, macchina: &str, genere: TipoDispositivo, p
         let ok = ok.clone();
         e.lista.connect_row_activated(move |_, _| ok.emit_clicked());
     }
-    let w = d.clone();
+    let (w, lista) = (d.clone(), e.lista.clone());
     ok.connect_clicked(move |_| {
         if let Some(p) = e.scelto() {
             w.close();
@@ -1564,4 +1566,7 @@ pub fn selettore(padre: &gtk::Window, macchina: &str, genere: TipoDispositivo, p
         }
     });
     d.present();
+    if let Some(r) = lista.selected_row() {
+        r.grab_focus();
+    }
 }

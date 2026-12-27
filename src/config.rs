@@ -436,15 +436,17 @@ pub fn elimina_vm(glob: &mut Globale, percorso: &Path, vm: &Vm) -> Vec<(PathBuf,
         if usati_da_altre.contains(&d) {
             continue;
         }
-        // basi create da un clone collegato che nessuno usa più
+        // basi create da un clone collegato che nessuno usa più, e il disco
+        // Invariabile di questa macchina, che non è fra quelli collegati
+        let sua = percorso.parent();
         let basi: Vec<PathBuf> = crate::supporti::catena(&d)
             .into_iter()
-            .filter(|b| !usati_da_altre.contains(b) && glob.supporto(&b.to_string_lossy()).map(|s| s.tipo == "Immutabile").unwrap_or(false))
+            .filter(|b| !usati_da_altre.contains(b) && glob.supporto(&b.to_string_lossy()).is_some_and(|s| s.tipo == "Immutabile" || (s.tipo == crate::media::INVARIABILE && b.parent() == sua)))
             .collect();
-        cancella(&d);
+        crate::media::parti(&d).iter().for_each(|f| cancella(f));
         glob.supporti.retain(|s| s.percorso != d);
         for b in basi {
-            cancella(&b);
+            crate::media::parti(&b).iter().for_each(|f| cancella(f));
             glob.supporti.retain(|s| s.percorso != b);
         }
     }
