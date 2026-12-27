@@ -52,7 +52,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [x] 15. Istantanee: crea, ripristina, elimina, anche a macchina accesa; Proprietà; clonazione da un'istantanea, con tutto l'albero o un ramo (provate con un ospite Linux; con Windows insieme al punto 28)
 - [x] 16. Strumento Supporti: aggiungi, crea, copia, sposta, rimuovi, rilascia, proprietà
 - [x] 17. Scheda Registri
-- [x] 18. Scheda Risorse della macchina e strumento Risorse generale (provati con un ospite Linux; RAM di Windows da provare con il punto 28; la rete si vede solo con `qemu-guest-agent`)
+- [x] 18. Scheda Risorse della macchina e strumento Risorse generale (provati con un ospite Linux; RAM di Windows da provare con il punto 28; la rete con il terzo comando in C dentro QEMU, approvato dall'utente il 27/12/2026)
 - [ ] 19. Strumenti Estensioni e Cloud: decidere che cosa mostrano (in Bisarca non servono pacchetti aggiuntivi)
 - [ ] 20. Registrazione: puntatore del mouse e schermi oltre il primo (dipende dalla 14)
 

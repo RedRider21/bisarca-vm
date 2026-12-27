@@ -638,7 +638,9 @@ riprende la macchina e spiega il limite.
 - Processore: `/proc/<pid>/stat` del processo QEMU (`guest_time`, il resto è VMM), su tutti i processori virtuali. Senza KVM tutto è «guest».
 - RAM: `virtio-balloon-pci,id=memoria`, sempre presente e **ultimo dispositivo** della riga di comando: gli altri non cambiano posto e gli
   stati salvati prima si riprendono (provato su pc e q35). Disco: `query-blockstats`. Uscite VM: `query-stats` (kvm).
-- Rete: QEMU non conta i byte; li dà `guest-network-get-interfaces` dell'agente, chiesto a parte e ogni 10 secondi se non risponde.
+- Rete: QEMU non conta i byte: `strumenti/patch/qemu-11.2.0-rete.patch` (in C, concordato con l'utente) li somma in
+  `qemu_deliver_packet_iov`, da cui passa ogni pacchetto, e li dà col comando `bisarca-rete`. vhost lo salterebbe: Bisarca non lo usa.
+  Con un altro QEMU li dà `guest-network-get-interfaces` dell'agente, chiesto a parte e ogni 10 secondi se non risponde.
 - VirtualBox chiama «Chiusure MV» le VM exit: qui «Uscite VM».
 - La linguetta accesa delle schede dipende dallo stato dell'azione `win.scheda`: `mostra_scheda` lo aggiorna.
 

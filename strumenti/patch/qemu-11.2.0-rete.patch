@@ -1,0 +1,116 @@
+Bisarca VM: comando QMP «bisarca-rete» (byte ricevuti e inviati da ogni scheda).
+SPDX-License-Identifier: GPL-2.0-or-later
+Copyright (C) 2026 RedRider21
+
+{"execute":"bisarca-rete"} -> [{"name":"net0","received":1320,"sent":852}]
+QEMU non conta il traffico: si somma dove ogni pacchetto viene consegnato, alla
+scheda o a ciò che le sta dietro. Applicata da strumenti/costruisci-motore.sh.
+
+--- a/include/net/net.h
++++ b/include/net/net.h
+@@ -136,6 +136,9 @@
+     bool do_not_pad; /* do not pad to the minimum ethernet frame length */
+     bool is_datapath;
+     QTAILQ_HEAD(, NetFilterState) filters;
++    /* Bisarca VM: bytes received and sent by this NIC (bisarca-rete) */
++    uint64_t bytes_in;
++    uint64_t bytes_out;
+ };
+ 
+ typedef QTAILQ_HEAD(NetClientStateList, NetClientState) NetClientStateList;
+--- a/net/net.c
++++ b/net/net.c
+@@ -857,10 +857,10 @@
+     int ret;
+     struct virtio_net_hdr_v1_hash vnet_hdr = { };
+     g_autofree struct iovec *iov_copy = NULL;
+-
++    size_t bytes = iov_size(iov, iovcnt);
+ 
+     if (nc->link_down) {
+-        return iov_size(iov, iovcnt);
++        return bytes;
+     }
+ 
+     if (nc->receive_disabled) {
+@@ -896,11 +896,38 @@
+ 
+     if (ret == 0) {
+         nc->receive_disabled = 1;
++    } else if (ret > 0) {
++        /* Bisarca VM: every packet from or to a NIC is delivered here */
++        if (nc->info->type == NET_CLIENT_DRIVER_NIC) {
++            nc->bytes_in += bytes;
++        } else if (nc->peer && nc->peer->info->type == NET_CLIENT_DRIVER_NIC) {
++            nc->peer->bytes_out += bytes;
++        }
+     }
+ 
+     return ret;
+ }
+ 
++BisarcaNicList *qmp_bisarca_rete(Error **errp)
++{
++    BisarcaNicList *list = NULL, **tail = &list;
++    NetClientState *nc;
++
++    QTAILQ_FOREACH(nc, &net_clients, next) {
++        BisarcaNic *nic;
++
++        if (nc->info->type != NET_CLIENT_DRIVER_NIC) {
++            continue;
++        }
++        nic = g_new0(BisarcaNic, 1);
++        nic->name = g_strdup(nc->name);
++        nic->received = nc->bytes_in;
++        nic->sent = nc->bytes_out;
++        QAPI_LIST_APPEND(tail, nic);
++    }
++    return list;
++}
++
+ ssize_t qemu_sendv_packet_async(NetClientState *sender,
+                                 const struct iovec *iov, int iovcnt,
+                                 NetPacketSent *sent_cb)
+--- a/qapi/net.json
++++ b/qapi/net.json
+@@ -1430,3 +1430,39 @@
+ { 'command': 'x-query-network',
+   'returns': 'NetworkInfo',
+   'features': [ 'unstable' ] }
++
++##
++# @BisarcaNic:
++#
++# Traffic of a guest network card (added by Bisarca VM, not part of
++# upstream QEMU).
++#
++# @name: name of the card; one entry for each queue
++#
++# @received: bytes received by the guest since the card exists
++#
++# @sent: bytes sent by the guest since the card exists
++#
++# Since: 11.2
++##
++{ 'struct': 'BisarcaNic',
++  'data': { 'name': 'str', 'received': 'uint64', 'sent': 'uint64' } }
++
++##
++# @bisarca-rete:
++#
++# Traffic of all guest network cards (added by Bisarca VM, not part of
++# upstream QEMU).  Cards using vhost bypass QEMU and are not counted.
++#
++# Returns: a list of @BisarcaNic
++#
++# Since: 11.2
++#
++# .. qmp-example::
++#
++#     -> { "execute": "bisarca-rete" }
++#     <- { "return": [ { "name": "net0",
++#                        "received": 1320, "sent": 852 } ] }
++##
++{ 'command': 'bisarca-rete',
++  'returns': ['BisarcaNic'] }

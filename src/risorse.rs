@@ -8,7 +8,8 @@
 //! - memoria usata dall'ospite: palloncino virtio (`id=memoria`), il cui driver
 //!   è già in Linux; in Windows va installato (virtio-win);
 //! - dischi e uscite dalla VM: QMP;
-//! - rete: QEMU non la conta, la dice l'agente nell'ospite (`qemu-guest-agent`).
+//! - rete: il comando `bisarca-rete` del QEMU incluso; con un altro QEMU, che
+//!   non la conta, la dice l'agente nell'ospite (`qemu-guest-agent`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -127,6 +128,24 @@ fn schede(v: &Value) -> Option<(u64, u64)> {
     t
 }
 
+/// Byte ricevuti e inviati dall'ospite, contati dal QEMU incluso.
+fn schede_qemu(v: &Value) -> Option<(u64, u64)> {
+    v.as_array()?.iter().try_fold((0, 0), |t, s| Some((t.0 + s["received"].as_u64()?, t.1 + s["sent"].as_u64()?)))
+}
+
+fn flusso(ora: (u64, u64), prima: Option<(u64, u64)>, secondi: f64) -> Flusso {
+    Flusso { entrata: Conta::da(ora.0, prima.map(|p| (p.0, secondi))), uscita: Conta::da(ora.1, prima.map(|p| (p.1, secondi))) }
+}
+
+/// Totali dell'ultima lettura da QEMU.
+#[derive(Clone, Copy)]
+struct Prima {
+    quando: Instant,
+    disco: Option<(u64, u64)>,
+    rete: Option<(u64, u64)>,
+    uscite: Option<u64>,
+}
+
 #[derive(Default)]
 struct Rete {
     in_corso: bool,
@@ -141,8 +160,10 @@ pub struct Lettore {
     pid: u32,
     cpu: u32,
     prima: Option<(Instant, (f64, f64, f64))>,
-    qmp: Option<(Instant, Option<(u64, u64)>, Option<u64>)>,
+    qmp: Option<Prima>,
     palloncino: bool,
+    /// Questo QEMU non ha `bisarca-rete`: si chiede all'agente.
+    solo_agente: bool,
     rete: Arc<Mutex<Rete>>,
 }
 
@@ -150,7 +171,7 @@ impl Lettore {
     pub fn nuovo(uuid: &str, cpu: u32) -> Option<Lettore> {
         let run = esecuzione::cartella_run(uuid);
         let pid = fs::read_to_string(run.join("pid")).ok()?.trim().parse().ok()?;
-        Some(Lettore { run, pid, cpu, prima: None, qmp: None, palloncino: false, rete: Default::default() })
+        Some(Lettore { run, pid, cpu, prima: None, qmp: None, palloncino: false, solo_agente: false, rete: Default::default() })
     }
 
     /// È ancora la stessa accensione della macchina?
@@ -166,7 +187,9 @@ impl Lettore {
             self.prima = Some((ora, t));
         }
         self.leggi_qmp(&mut p);
-        p.rete = self.leggi_rete();
+        if self.solo_agente {
+            p.rete = self.leggi_rete();
+        }
         p
     }
 
@@ -175,6 +198,9 @@ impl Lettore {
         let Ok(mut q) = esecuzione::Qmp::connetti(&self.run.join("qmp.sock")) else { return };
         let d = q.esegui("query-blockstats", json!({})).ok().and_then(|v| dischi(&v));
         let u = q.esegui("query-stats", json!({"target": "vcpu", "providers": [{"provider": "kvm", "names": ["exits"]}]})).ok().and_then(|v| uscite(&v));
+        let r = if self.solo_agente { None } else { q.esegui("bisarca-rete", json!({})).ok().and_then(|v| schede_qemu(&v)) };
+        // macchina che si sta spegnendo: QEMU non risponde a niente
+        self.solo_agente |= r.is_none() && d.is_some();
         const PALLONCINO: &str = "/machine/peripheral/memoria";
         if !self.palloncino {
             self.palloncino = q.esegui("qom-set", json!({"path": PALLONCINO, "property": "guest-stats-polling-interval", "value": 1})).is_ok();
@@ -184,13 +210,11 @@ impl Lettore {
         }
         let ora = Instant::now();
         let prima = self.qmp.take();
-        let passati = prima.map_or(0.0, |(t, _, _)| (ora - t).as_secs_f64());
-        p.disco = d.map(|(s, l)| {
-            let q = prima.and_then(|x| x.1);
-            Flusso { entrata: Conta::da(s, q.map(|q| (q.0, passati))), uscita: Conta::da(l, q.map(|q| (q.1, passati))) }
-        });
-        p.uscite = u.map(|n| Conta::da(n, prima.and_then(|x| x.2).map(|q| (q, passati))));
-        self.qmp = Some((ora, d, u));
+        let passati = prima.map_or(0.0, |x| (ora - x.quando).as_secs_f64());
+        p.disco = d.map(|d| flusso(d, prima.and_then(|x| x.disco), passati));
+        p.rete = r.map(|r| flusso(r, prima.and_then(|x| x.rete), passati));
+        p.uscite = u.map(|n| Conta::da(n, prima.and_then(|x| x.uscite).map(|q| (q, passati))));
+        self.qmp = Some(Prima { quando: ora, disco: d, rete: r, uscite: u });
     }
 
     #[cfg(not(unix))]
@@ -207,10 +231,7 @@ impl Lettore {
                 let v = esecuzione::agente(&sock, "guest-network-get-interfaces").and_then(|v| schede(&v));
                 let ora = Instant::now();
                 let mut r = rete.lock().unwrap();
-                r.flusso = v.map(|(s, i)| {
-                    let passati = r.letto.map(|(t, q)| (q, (ora - t).as_secs_f64()));
-                    Flusso { entrata: Conta::da(s, passati.map(|(q, x)| (q.0, x))), uscita: Conta::da(i, passati.map(|(q, x)| (q.1, x))) }
-                });
+                r.flusso = v.map(|v| flusso(v, r.letto.map(|x| x.1), r.letto.map_or(0.0, |x| (ora - x.0).as_secs_f64())));
                 r.letto = v.map(|v| (ora, v));
                 r.prossima = Some(ora + Duration::from_millis(if v.is_some() { 900 } else { 10_000 }));
                 r.in_corso = false;
@@ -320,6 +341,11 @@ mod test {
         let s = json!([{"name": "lo", "hardware-address": "00:00:00:00:00:00", "statistics": {"rx-bytes": 9, "tx-bytes": 9}},
             {"name": "eth0", "hardware-address": "08:00:27:00:00:01", "statistics": {"rx-bytes": 3, "tx-bytes": 2}}]);
         assert_eq!(schede(&s), Some((3, 2)));
+        let q = json!([{"name": "net0", "received": 10, "sent": 1}, {"name": "net1", "received": 5, "sent": 2}]);
+        assert_eq!(schede_qemu(&q), Some((15, 3)));
+        assert_eq!(schede_qemu(&json!([])), Some((0, 0))); // nessuna scheda
+        let f = flusso((30, 9), Some((10, 9)), 2.0);
+        assert_eq!((f.entrata.al_secondo, f.uscita.al_secondo, f.uscita.totale), (10.0, 0.0, 9));
         assert_eq!(Conta::da(30, Some((10, 2.0))), Conta { totale: 30, al_secondo: 10.0 });
         assert_eq!(Conta::da(5, Some((10, 2.0))).al_secondo, 0.0);
     }

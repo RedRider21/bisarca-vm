@@ -367,14 +367,14 @@
 <div lang="it"><p>La scheda <b>Utilizzo delle risorse</b> mostra quanto consuma una macchina accesa negli ultimi due minuti: processore, RAM, rete e disco. Gli stessi grafici sono in <b>Macchina → Informazioni di sessione</b> nella finestra della macchina. Se scegli più macchine, passi dall'una all'altra con le linguette a destra.</p>
 <ul><li><b>Carico del guest</b> è il lavoro della macchina, <b>Carico VMM</b> quello di QEMU per farla funzionare. 100% vuol dire tutti i processori della macchina occupati.</li>
 <li>La <b>RAM</b> ha bisogno del driver <i>balloon</i> nella macchina: in Linux c'è già, in Windows si installa con virtio-win.</li>
-<li>La <b>rete</b> ha bisogno di <code>qemu-guest-agent</code> nella macchina.</li>
+<li>La <b>rete</b> si vede sempre con il QEMU incluso in Bisarca; con un altro QEMU serve <code>qemu-guest-agent</code> nella macchina. Una macchina già accesa prima dell'aggiornamento va spenta e riaccesa.</li>
 <li>Tasto destro su un grafico: <b>Ripristina</b> lo fa ricominciare; per processore e RAM si scelgono torta e area. Passa il mouse su un grafico per leggere i valori.</li>
 <li><b>Preferenze</b> cambia i due colori; <b>Esporta</b> salva i numeri in un file di testo che si apre con un foglio di calcolo.</li></ul>
 <p>Lo strumento <b>Risorse</b>, a sinistra, mostra processore, RAM e disco del computer e una tabella con tutte le macchine accese. Clic su un titolo per ordinare, <b>Colonne</b> per scegliere che cosa vedere, tasto destro per elencare anche le macchine spente, doppio clic per aprire i grafici di una macchina.</p></div>
 <div lang="en"><p>The <b>Resource use</b> tab shows what a running machine used in the last two minutes: processor, RAM, network and disk. The same charts are in <b>Machine → Session information</b> in the machine window. If you select several machines, switch between them with the tabs on the right.</p>
 <ul><li><b>Guest load</b> is the work of the machine, <b>VMM load</b> is what QEMU needs to run it. 100% means all the processors of the machine are busy.</li>
 <li><b>RAM</b> needs the <i>balloon</i> driver in the machine: Linux already has it, on Windows it comes with virtio-win.</li>
-<li><b>Network</b> needs <code>qemu-guest-agent</code> in the machine.</li>
+<li><b>Network</b> always works with the QEMU included in Bisarca; with another QEMU the machine needs <code>qemu-guest-agent</code>. A machine that was already running before the update must be turned off and on again.</li>
 <li>Right click on a chart: <b>Reset</b> starts it again; for processor and RAM you can choose pie and area. Move the mouse over a chart to read the values.</li>
 <li><b>Preferences</b> changes the two colours; <b>Export</b> saves the numbers in a text file that a spreadsheet can open.</li></ul>
 <p>The <b>Resources</b> tool, on the left, shows the processor, RAM and disk of the computer and a table with all running machines. Click a header to sort, <b>Columns</b> to choose what to see, right click to list machines that are off too, double click to open the charts of a machine.</p></div>

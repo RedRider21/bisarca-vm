@@ -567,7 +567,7 @@ impl Scheda {
                 let Some(q) = d.upgrade() else { return };
                 let perche = match q.quale {
                     Quale::Ram => Some("In attesa dei dati della macchina.\nIn Windows serve il driver balloon (virtio-win)."),
-                    Quale::Rete => Some("Questa misura richiede qemu-guest-agent\nnella macchina."),
+                    Quale::Rete => Some("Con questo QEMU la misura richiede\nqemu-guest-agent nella macchina."),
                     _ => None,
                 };
                 q.disegna(c, l.into(), a.into(), &misure.di(&uuid), &colori.get(), perche.filter(|_| accesa));
