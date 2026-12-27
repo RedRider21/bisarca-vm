@@ -620,6 +620,15 @@ riprende la macchina e spiega il limite.
 - `qemu-img` non ingrandisce VDI, VHD e VMDK: si copia in un file nuovo più grande e si sostituisce solo a copia riuscita.
 - Un VHD a dimensione fissa ha la firma solo in fondo: QEMU lo scambiava per RAW (`supporti::vhd_fisso`).
 
+## Scheda Registri (punto 17, 27/12/2026)
+- `src/registri.rs` (rotazione, lettura, filtro, ricerca, eventi in chiaro) e `src/ui/registri.rs` (scheda e finestra sganciata).
+- In `Logs/`: `Bisarca.log` (computer, macchina, riga di comando, messaggi di QEMU con l'ora), `Eventi.log`, `Finestra.log`; a ogni avvio
+  diventano `.1`, `.2`, `.3`. `Eventi.log` lo scrive QEMU stesso (`-chardev file` con `input-path` + oggetto `monitor-qmp`), quindi
+  continua a gestore chiuso: solo col motore 11.2 o successivo e non su Windows.
+- Oltre 8 MB si mostra la parte finale; «Salva» copia il file intero (gli eventi in chiaro).
+- GTK 4.6: `FontChooser::set_filter_func` fa cadere il programma quando la finestra si chiude: non usarlo. La fascia che trascina un
+  `Paned` copre 14 pixel del contenuto: ristretta in `style.css`.
+
 ## Importazione / esportazione (tappa 3, confermata con l'utente il 15/12/2026)
 - Importa .ova/.ovf (VirtualBox, VMware...) con la stessa procedura guidata di VirtualBox.
 - Importazione diretta delle VM VirtualBox esistenti: lettura .vbox + dischi VDI (usati così o convertiti in qcow2).

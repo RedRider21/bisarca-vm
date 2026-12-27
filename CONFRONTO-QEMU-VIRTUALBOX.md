@@ -44,6 +44,7 @@ quando il programma gira su Linux o su Windows.
 | Appunti, trascinamento, ridimensionamento automatico | appunti: spice-vdagent, protocollo in Rust dentro Bisarca (testo e immagini); trascinamento: agente QEMU + aiutante in Rust; ridimensionamento: VirtIO GPU | ✅ | ⚠️ da verificare |
 | Guest Additions | virtio-win, qemu-guest-agent, spice-guest-tools | ✅ | ✅ |
 | Schermo remoto (VRDP) | server VNC di QEMU | ✅ | ✅ |
+| Visualizzatore dei registri | scritto in Rust dentro Bisarca, con gli eventi di QEMU tradotti | ✅ | ✅ |
 | Registrazione video della VM | scritta in Rust dentro Bisarca (WebM, AV1 + Opus), senza puntatore del mouse | ⚠️ | ⚠️ |
 | Avvio senza interfaccia / sganciabile | `-display none` e ricollegamento via VNC/SPICE | ✅ | ✅ |
 | Gestore file del sistema ospite | qemu-guest-agent + aiutante in Rust (ospiti Linux, coi permessi dell'utente scelto) o PowerShell (ospiti Windows, da provare); non chiede la password dell'utente | ✅ | ⚠️ da verificare |
