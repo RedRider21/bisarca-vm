@@ -14,7 +14,7 @@ use serde_json::json;
 
 use super::schermo::Schermo;
 use super::util::tr;
-use super::{icone, preferenze, scorciatoie};
+use super::{icone, icone_menu, preferenze, scorciatoie};
 use crate::config::{self, Globale};
 use crate::esecuzione;
 use crate::schermo_dbus::Collegamento;
@@ -38,7 +38,7 @@ const AZIONI: &[(&str, &str)] = &[
     ("scala", "Modalità scalata#1"),
     ("adatta", "Adatta la dimensione della finestra#1"),
     ("cattura", "Cattura schermata...#1"),
-    ("canc", "Inserisci Ctrl-Alt-Canc#1"),
+    ("canc", "Inserisci Ctrl-Alt-Del#1"),
     ("backspace", "Inserisci Ctrl-Alt-Backspace#1"),
 ];
 
@@ -144,8 +144,10 @@ async fn qmp(sock: &Path, comando: &'static str, argomenti: serde_json::Value) -
 }
 
 fn voce(m: &gio::Menu, testo: &str, azione: &str, tasto: Option<&str>) {
-    let v = gio::MenuItem::new(Some(&tr(testo)), Some(azione));
+    let v = icone_menu::voce(&tr(testo), azione);
     if let Some(t) = tasto.filter(|t| !t.is_empty()) {
+        // GTK conosce il tasto solo scritto così
+        let t = if t.eq_ignore_ascii_case("backspace") { "BackSpace" } else { t };
         v.set_attribute_value("accel", Some(&t.to_variant()));
     }
     m.append_item(&v);
@@ -615,7 +617,7 @@ impl Finestra {
         for (nome, testo, azione) in [("Barra dei menu", "Mostra barra dei menu", "mostra-menu"), ("Barra di stato", "Mostra barra di stato", "mostra-stato")] {
             let b = gio::Menu::new();
             sezione(&b, &[(testo, azione)]);
-            s.append_submenu(Some(&tr(nome)), &b);
+            icone_menu::aggiungi_sottomenu(&s, nome, &tr(nome), &b);
         }
         m.append_section(None, &s);
         let s = gio::Menu::new();
@@ -626,19 +628,17 @@ impl Finestra {
             }
             let q = gio::Menu::new();
             for (l, a) in RISOLUZIONI {
-                let v = gio::MenuItem::new(Some(&format!("{} {l}x{a}", tr("Ridimensiona a"))), None);
-                v.set_action_and_target_value(Some("win.risoluzione"), Some(&(i as i32, l, a).to_variant()));
+                let v = icone_menu::voce_con_valore(&format!("{} {l}x{a}", tr("Ridimensiona a")), "win.risoluzione", &(i as i32, l, a).to_variant());
                 q.append_item(&v);
             }
             b.append_section(None, &q);
             let q = gio::Menu::new();
             for f in [100, 125, 150, 175, 200] {
-                let v = gio::MenuItem::new(Some(&format!("{} {f}%", tr("Scala al"))), None);
-                v.set_action_and_target_value(Some("win.fattore"), Some(&f.to_variant()));
+                let v = icone_menu::voce_con_valore(&format!("{} {f}%", tr("Scala al")), "win.fattore", &f.to_variant());
                 q.append_item(&v);
             }
             b.append_section(None, &q);
-            s.append_submenu(Some(&format!("{} {}", tr("Schermo virtuale"), i + 1)), &b);
+            icone_menu::aggiungi_sottomenu(&s, "Schermo virtuale", &format!("{} {}", tr("Schermo virtuale"), i + 1), &b);
         }
         m.append_section(None, &s);
         aggiungi("Visualizza", &m);
@@ -647,7 +647,7 @@ impl Finestra {
         let t = gio::Menu::new();
         sezione(&t, &[("Inserisci Ctrl-Alt-Canc", "canc"), ("Inserisci Ctrl-Alt-Backspace", "backspace"), ("Inserisci Stamp", "stamp"), ("Inserisci Alt-Stamp", "alt-stamp")]);
         let s = gio::Menu::new();
-        s.append_submenu(Some(&tr("Tastiera")), &t);
+        icone_menu::aggiungi_sottomenu(&s, "Tastiera", &tr("Tastiera"), &t);
         m.append_section(None, &s);
         aggiungi("Inserimento", &m);
 
@@ -667,31 +667,29 @@ impl Finestra {
                 if ottici.len() == 1 {
                     o.append_section(None, &u);
                 } else {
-                    o.append_submenu(Some(&nome.replace('_', "__")), &u);
+                    icone_menu::aggiungi_sottomenu(&o, "Lettori ottici", &nome.replace('_', "__"), &u);
                 }
             }
-            s.append_submenu(Some(&tr("Lettori ottici")), &o);
+            icone_menu::aggiungi_sottomenu(&s, "Lettori ottici", &tr("Lettori ottici"), &o);
         }
         let r = gio::Menu::new();
         for (i, n) in vm.rete.iter().enumerate().filter(|(_, n)| n.abilitata) {
             let testo = format!("{} {}", tr(if n.cavo_collegato { "Scollega scheda di rete" } else { "Collega scheda di rete" }), i + 1);
-            let v = gio::MenuItem::new(Some(&testo), None);
-            v.set_action_and_target_value(Some("win.cavo"), Some(&(i as i32).to_variant()));
+            let v = icone_menu::voce_con_valore(&testo, "win.cavo", &(i as i32).to_variant());
             r.append_item(&v);
         }
         if r.n_items() > 0 {
-            s.append_submenu(Some(&tr("Rete")), &r);
+            icone_menu::aggiungi_sottomenu(&s, "Rete", &tr("Rete"), &r);
         }
         m.append_section(None, &s);
         let s = gio::Menu::new();
         for (testo, azione) in [("Appunti condivisi", "win.appunti"), ("Trascinamento e rilascio", "win.trascinamento")] {
             let t = gio::Menu::new();
             for n in DIREZIONI {
-                let v = gio::MenuItem::new(Some(&tr(n)), None);
-                v.set_action_and_target_value(Some(azione), Some(&n.to_variant()));
+                let v = icone_menu::voce_con_valore(&tr(n), azione, &n.to_variant());
                 t.append_item(&v);
             }
-            s.append_submenu(Some(&tr(testo)), &t);
+            icone_menu::aggiungi_sottomenu(&s, testo, &tr(testo), &t);
         }
         m.append_section(None, &s);
         aggiungi("Dispositivi", &m);
@@ -708,6 +706,7 @@ impl Finestra {
         aggiungi("Aiuto", &m);
 
         self.menu.set_menu_model(Some(&barra));
+        icone_menu::vesti(&self.menu);
         // GTK scrive solo il tasto: VirtualBox mostra «Host+F»
         let g = self.clone();
         glib::idle_add_local_once(move || {
@@ -733,8 +732,7 @@ impl Finestra {
 
     fn voci_ottico(&self, m: &gio::Menu, id: &str, attuale: &str) {
         let metti = |m: &gio::Menu, testo: &str, file: &str| {
-            let v = gio::MenuItem::new(Some(testo), None);
-            v.set_action_and_target_value(Some("win.ottico"), Some(&(id, file).to_variant()));
+            let v = icone_menu::voce_con_valore(testo, "win.ottico", &(id, file).to_variant());
             m.append_item(&v);
         };
         let s = gio::Menu::new();
@@ -1640,10 +1638,21 @@ fn scrivi_host(w: &gtk::Widget) {
     while let Some(c) = f {
         if c.css_name() == "accelerator" {
             if let Some(l) = c.downcast_ref::<gtk::Label>().filter(|l| !l.text().starts_with("Host+")) {
-                l.set_text(&format!("Host+{}", l.text()));
+                l.set_text(&format!("Host+{}", l.text().replace('\u{232b}', "Backspace").replace('\u{2326}', "Canc").replace("Delete", "Canc")));
             }
         }
         scrivi_host(&c);
         f = c.next_sibling();
+    }
+}
+
+#[cfg(test)]
+mod test {
+    /// Una chiave sbagliata lascia il comando senza scorciatoia (era successo a Host+Canc).
+    #[test]
+    fn scorciatoie_esistenti() {
+        for (a, chiave) in super::AZIONI {
+            assert!(crate::ui::scorciatoie::MACCHINA.iter().any(|(k, _, _)| k == chiave), "{a}: {chiave}");
+        }
     }
 }

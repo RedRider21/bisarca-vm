@@ -91,8 +91,66 @@ pub fn apri_al_volo(pop: &impl IsA<gtk::Popover>) {
     pop.popup();
 }
 
+/// Il testo fra `<a …>` e `</a>`: inizio e fine, in byte, nel testo senza markup.
+fn tratti_link(markup: &str) -> Vec<(usize, usize)> {
+    let puro = |m: &str| gtk::pango::parse_markup(m, '\0').map(|(_, t, _)| t.len()).unwrap_or(0);
+    let (mut v, mut pos, mut resto) = (Vec::new(), 0, markup);
+    while let Some((prima, dopo)) = resto.split_once("<a ") {
+        let Some((dentro, coda)) = dopo.split_once('>').and_then(|(_, d)| d.split_once("</a>")) else { break };
+        let inizio = pos + puro(prima);
+        pos = inizio + puro(dentro);
+        v.push((inizio, pos));
+        resto = coda;
+    }
+    v
+}
+
+/// Sottolinea i link di un'etichetta, come in VirtualBox. GTK 4.6 toglie la
+/// sottolineatura ai link, da CSS e da markup: qui la si disegna sotto il testo.
+pub fn sottolinea_link(l: &gtk::Label) -> gtk::Overlay {
+    let tratti = tratti_link(&l.label());
+    let linee = gtk::DrawingArea::new();
+    linee.set_can_target(false);
+    let etichetta = l.downgrade();
+    linee.set_draw_func(move |_, cr, _, _| {
+        let Some(l) = etichetta.upgrade() else { return };
+        let (ox, oy) = l.layout_offsets();
+        let layout = l.layout();
+        let px = |v: i32| v as f64 / gtk::pango::SCALE as f64;
+        cr.set_source_rgb(0.0, 0.0, 0xee as f64 / 255.0);
+        cr.set_line_width(1.0);
+        let mut righe = layout.iter();
+        loop {
+            if let Some(riga) = righe.line_readonly() {
+                let (da, a) = (riga.start_index() as usize, (riga.start_index() + riga.length()) as usize);
+                let y = (oy as f64 + px(righe.baseline())).round() + 1.5;
+                let x0 = ox as f64 + px(righe.line_extents().1.x());
+                for (i, f) in tratti.iter().map(|(i, f)| (*i.max(&da), *f.min(&a))).filter(|(i, f)| i < f) {
+                    cr.move_to(x0 + px(riga.index_to_x(i as i32, false)), y);
+                    cr.line_to(x0 + px(riga.index_to_x(f as i32, false)), y);
+                }
+            }
+            if !righe.next_line() {
+                break;
+            }
+        }
+        let _ = cr.stroke();
+    });
+    let o = gtk::Overlay::new();
+    o.set_child(Some(l));
+    o.add_overlay(&linee);
+    o
+}
+
 #[cfg(test)]
 mod test {
+    #[test]
+    fn tratti_dei_link() {
+        let v = super::tratti_link("Vai alla <a href=\"x\">pagina è qui</a> &amp; <b>poi</b> <a href=\"y\">là</a>.");
+        let puro = "Vai alla pagina è qui & poi là.";
+        assert_eq!(v.iter().map(|(a, b)| &puro[*a..*b]).collect::<Vec<_>>(), ["pagina è qui", "là"]);
+    }
+
     #[test]
     fn dimensioni_italiane() {
         assert_eq!(super::dimensione(25 * 1024 * 1024 * 1024), "25,00 GB");

@@ -13,6 +13,8 @@ pub enum StatoVm {
     InPausa,
     Salvata,
     Interrotta,
+    /// Il file della macchina manca o non si legge: solo in memoria.
+    Inaccessibile,
 }
 
 impl StatoVm {
@@ -23,6 +25,7 @@ impl StatoVm {
             StatoVm::InPausa => "In pausa",
             StatoVm::Salvata => "Salvata",
             StatoVm::Interrotta => "Interrotta",
+            StatoVm::Inaccessibile => "Inaccessibile",
         }
     }
     pub fn icona(self) -> &'static str {
@@ -32,6 +35,7 @@ impl StatoVm {
             StatoVm::InPausa => "stato-in-pausa",
             StatoVm::Salvata => "stato-salvata",
             StatoVm::Interrotta => "stato-interrotta",
+            StatoVm::Inaccessibile => "stato-inaccessibile",
         }
     }
 }

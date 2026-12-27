@@ -210,8 +210,27 @@ impl Globale {
         scrivi_atomico(&dir.join(FILE_GLOBALE), &serde_json::to_string_pretty(self)?)
     }
 
-    /// Carica tutte le VM registrate. Quelle non leggibili sono segnalate
-    /// e saltate (VirtualBox le mostra come "inaccessibili": lo faremo più avanti).
+    /// Le VM registrate, comprese quelle che non si riescono a leggere: come in
+    /// VirtualBox restano in elenco come «inaccessibili», con l'errore nella
+    /// descrizione. Servono solo da mostrare: non vanno mai salvate.
+    pub fn macchine_da_mostrare(&self) -> Vec<(PathBuf, Vm)> {
+        self.macchine
+            .iter()
+            .map(|voce| {
+                let vm = carica_vm(&voce.percorso).unwrap_or_else(|e| Vm {
+                    uuid: voce.uuid.clone(),
+                    nome: voce.percorso.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    tipo_so: "Other".into(),
+                    stato: crate::vm::StatoVm::Inaccessibile,
+                    descrizione: e.to_string(),
+                    ..Default::default()
+                });
+                (voce.percorso.clone(), vm)
+            })
+            .collect()
+    }
+
+    /// Carica tutte le VM registrate che si possono leggere.
     pub fn carica_macchine(&self) -> Vec<(PathBuf, Vm)> {
         let mut out = Vec::new();
         for voce in &self.macchine {

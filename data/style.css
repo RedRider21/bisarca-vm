@@ -170,6 +170,10 @@ window.bisarca .barra-menu > item {
   font-size: 13pt;
 }
 
+.schede-vm button.spenta {
+  filter: grayscale(1) opacity(0.5);
+}
+
 /* ---------- pagina Home ---------- */
 .pagina-home {
   background-color: #faf9f8;
@@ -195,12 +199,18 @@ window.bisarca popover.menu > contents {
 }
 window.bisarca popover.menu modelbutton {
   border-radius: 0;
-  padding: 3px 18px 3px 22px;
+  padding: 3px 12px 3px 8px;
   min-height: 0;
 }
 window.bisarca popover.menu modelbutton:hover {
   background-color: #3484e4;
   color: #ffffff;
+}
+window.bisarca popover.menu image.icona-voce {
+  margin-right: 6px;
+}
+window.bisarca popover.menu modelbutton:disabled image.icona-voce {
+  filter: grayscale(1) opacity(0.45);
 }
 window.bisarca popover.menu separator {
   margin: 3px 0;

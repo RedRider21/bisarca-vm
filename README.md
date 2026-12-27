@@ -72,6 +72,7 @@ Versione **0.7.0**, in sviluppo (tappa 1 di 4).
 | Finestra principale: strumenti, elenco macchine, scheda Dettagli, menu, menu col tasto destro sulle macchine e scorciatoie da tastiera come VirtualBox 7.2 | ✅ |
 | Tipi di sistema operativo: tutti i 228 di VirtualBox 7.2 (196 su un computer x86, 32 e 64 bit; gli ARM solo su un computer ARM), con gli stessi valori consigliati e la stessa scelta automatica dal nome | ✅ |
 | Pagina Home | ✅ |
+| Icone in tutti i menu, come VirtualBox; macchine «Inaccessibili» in elenco con l'errore, Aggiorna e Rimuovi | ✅ |
 | Modalità Base/Esperto per tutto il programma, come VirtualBox: si sceglie dalla Home al primo avvio, dalle Preferenze o dalle Impostazioni e vale subito. In Base spariscono gli strumenti Supporti e Rete, «Clona», «Sposta» e il Gestore file, e la procedura «Nuova» va a pagine | ✅ |
 | Configurazione su disco (`Bisarca.json` + un file `.bvm` per VM) | ✅ |
 | Finestra Impostazioni: tutte le 10 sezioni, modalità Base/Esperto, ricerca, avvisi, rinomina della VM | ✅ |

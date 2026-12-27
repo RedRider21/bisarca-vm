@@ -42,6 +42,11 @@ pub fn texture(nome: &str, px: i32) -> Option<gdk::Texture> {
 }
 
 /// `gtk::Image` di `px` pixel con l'icona `nome` (vuota se l'icona non esiste).
+#[cfg(test)]
+pub fn esiste(nome: &str) -> bool {
+    dati_icona(nome).is_some()
+}
+
 pub fn immagine(nome: &str, px: i32) -> gtk::Image {
     let img = match texture(nome, px) {
         Some(t) => gtk::Image::from_paintable(Some(&t)),

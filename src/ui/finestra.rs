@@ -14,7 +14,7 @@ use gtk::{gio, glib};
 
 use super::strumento_rete::Strumento as StrumentoRete;
 use super::util::{etichetta, etichetta_markup, svuota, tr};
-use super::{dettagli, icone, menu};
+use super::{dettagli, icone, icone_menu, menu};
 use crate::config::{self, Globale, Modalita};
 use crate::esecuzione::{self, Sessione};
 use crate::gruppi::{self, Voce};
@@ -58,6 +58,9 @@ struct Widget {
     btn_avvia: gtk::Button,
     btn_avvia_menu: gtk::MenuButton,
     btn_impostazioni: gtk::Button,
+    btn_scarta: gtk::Button,
+    /// Solo per le macchine inaccessibili, al posto degli altri.
+    btn_aggiorna: gtk::Button,
     /// Home: scelta fra Base ed Esperto, finché non è fatta.
     scelta_modalita: gtk::Box,
     barra_cerca: gtk::Box,
@@ -182,7 +185,7 @@ impl Gestore {
         }
         let glob = Globale::carica();
         // stesso ordine di registrazione, come l'elenco di VirtualBox
-        let vm = glob.carica_macchine();
+        let vm = glob.macchine_da_mostrare();
         let mut glob = glob;
         let gv: Vec<String> = vm.iter().map(|(_, v)| gruppi::normalizza(&v.gruppo)).collect();
         gruppi::pulisci(&mut glob.gruppi, &gv);
@@ -578,12 +581,26 @@ impl Gestore {
         self.aggiorna_gestore_file();
         self.aggiorna_contatori();
         let gruppo = self.gruppo_selezionato();
-        w.btn_impostazioni.set_visible(gruppo.is_none());
+        let inaccessibile = self.selezionata_vm().is_some_and(|(_, v)| v.stato == StatoVm::Inaccessibile);
+        w.btn_impostazioni.set_visible(gruppo.is_none() && !inaccessibile);
+        for b in [w.btn_scarta.upcast_ref::<gtk::Widget>(), w.btn_avvia.upcast_ref(), w.btn_avvia_menu.upcast_ref()] {
+            b.set_visible(!inaccessibile);
+        }
+        w.btn_aggiorna.set_visible(inaccessibile);
+        for (b, _) in &w.pulsanti_scheda {
+            // la sensibilità la decide già l'azione del pulsante
+            b.set_can_target(!inaccessibile);
+            b.set_can_focus(!inaccessibile);
+            if inaccessibile { b.add_css_class("spenta") } else { b.remove_css_class("spenta") }
+        }
+        if inaccessibile {
+            let _ = WidgetExt::activate_action(&w.finestra, "win.scheda", Some(&"dettagli".to_variant()));
+        }
         self.abilita(&["rinomina-gruppo", "separa-gruppo"], gruppo.is_some());
         self.abilita(&["nuovo-gruppo", "sposta-in-gruppo"], self.selezionata().is_some());
         if gruppo.is_some() {
             let bersagli = self.bersagli();
-            let vms: Vec<&Vm> = bersagli.iter().map(|(_, v)| v).collect();
+            let vms: Vec<&Vm> = bersagli.iter().map(|(_, v)| v).filter(|v| v.stato != StatoVm::Inaccessibile).collect();
             // come VirtualBox: con una sola macchina i Dettagli completi
             if vms.len() == 1 {
                 w.contenuto_dettagli.append(&dettagli::costruisci(vms[0], &self.glob.borrow()));
@@ -592,7 +609,9 @@ impl Gestore {
             }
             let ferma = vms.iter().any(|v| matches!(v.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata));
             let in_corso = vms.iter().any(|v| matches!(v.stato, StatoVm::InEsecuzione | StatoVm::InPausa));
-            self.abilita(&["impostazioni", "clona", "sposta", "rimuovi", "scarta", "aggiorna"], false);
+            self.abilita(&["impostazioni", "clona", "sposta", "rimuovi", "scarta"], false);
+            // come VirtualBox: serve solo se qualche macchina è inaccessibile
+            self.abilita(&["aggiorna"], vms.len() < bersagli.len());
             self.abilita(&["mostra-cartella", "scorciatoia"], true);
             self.abilita(&["avvia"], ferma);
             self.pulsante_avvia(ferma, vms.iter().filter(|v| esecuzione::finestra_apribile(&v.uuid)).count() > 0);
@@ -604,11 +623,22 @@ impl Gestore {
         let sel = self.selezionata();
         let vms = self.vm.borrow();
         match sel.and_then(|i| vms.get(i)) {
+            Some((percorso, vm)) if vm.stato == StatoVm::Inaccessibile => {
+                w.contenuto_dettagli.append(&dettagli::inaccessibile(percorso, &vm.descrizione));
+                self.pulsante_avvia(false, false);
+                self.abilita(
+                    &["impostazioni", "clona", "sposta", "mostra-cartella", "scorciatoia", "scarta", "avvia-normale", "avvia",
+                      "pausa", "reset", "salva-stato", "spegnimento-acpi", "spegni", "nuovo-gruppo", "sposta-in-gruppo"],
+                    false,
+                );
+                self.abilita(&["rimuovi", "aggiorna"], true);
+            }
             Some((_, vm)) => {
                 w.contenuto_dettagli.append(&dettagli::costruisci(vm, &self.glob.borrow()));
                 let ferma = matches!(vm.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata);
                 let in_corso = matches!(vm.stato, StatoVm::InEsecuzione | StatoVm::InPausa);
-                self.abilita(&["impostazioni", "clona", "sposta", "mostra-cartella", "scorciatoia", "aggiorna"], true);
+                self.abilita(&["impostazioni", "clona", "sposta", "mostra-cartella", "scorciatoia"], true);
+                self.abilita(&["aggiorna"], false);
                 // come VirtualBox: una macchina accesa non si può rimuovere
                 self.abilita(&["rimuovi"], ferma);
                 self.abilita(&["scarta"], vm.stato == StatoVm::Salvata);
@@ -622,7 +652,7 @@ impl Gestore {
                 self.pulsante_avvia(false, false);
                 self.abilita(
                     &["impostazioni", "clona", "sposta", "rimuovi", "mostra-cartella", "scorciatoia", "scarta", "avvia-normale",
-                      "avvia", "pausa", "reset", "salva-stato", "spegnimento-acpi", "spegni"],
+                      "avvia", "pausa", "reset", "salva-stato", "spegnimento-acpi", "spegni", "aggiorna"],
                     false,
                 );
                 w.btn_avvia_menu.set_sensitive(false);
@@ -683,6 +713,7 @@ impl Gestore {
     fn aggiorna_menu(&self) {
         let modello = menu::barra(&self.strumento.borrow(), &self.selezione_menu(), self.vista());
         self.w().barra_menu.set_menu_model(Some(&modello));
+        icone_menu::vesti(&self.w().barra_menu);
     }
 
     fn vista(&self) -> menu::Vista {
@@ -745,7 +776,8 @@ impl Gestore {
     }
 
     fn mostra_scheda(&self, id: &str) {
-        if !self.vista().scheda(id) {
+        let inaccessibile = self.selezionata_vm().is_some_and(|(_, v)| v.stato == StatoVm::Inaccessibile);
+        if !self.vista().scheda(id) || (inaccessibile && id != "dettagli") {
             return;
         }
         let w = self.w();
@@ -999,7 +1031,7 @@ fn pagina_home() -> (gtk::Box, gtk::Box) {
     ] {
         let l = etichetta_markup(&format!("<a href=\"{link}\">{}</a>", glib::markup_escape_text(&tr(testo))));
         collega(&l);
-        testi.append(&l);
+        testi.append(&super::util::sottolinea_link(&l));
     }
     for riga in [
         "Fai riferimento alla <a href=\"azione:guida\">documentazione di Bisarca VM</a> o premi F1 per assistenza.",
@@ -1007,7 +1039,7 @@ fn pagina_home() -> (gtk::Box, gtk::Box) {
     ] {
         let l = etichetta_markup(&tr(riga));
         collega(&l);
-        testi.append(&l);
+        testi.append(&super::util::sottolinea_link(&l));
     }
     corpo.append(&testi);
     let illustrazione = icone::immagine("home-illustrazione", 200);
@@ -1273,6 +1305,9 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     let btn_impostazioni_w = btn_impostazioni.clone();
     let btn_scarta = pulsante_grande("scarta", "Scarta", Some("win.scarta"));
     barra.append(&btn_scarta);
+    let btn_aggiorna = pulsante_grande("pref-aggiornamento", "Aggiorna", Some("win.aggiorna"));
+    btn_aggiorna.set_visible(false);
+    barra.append(&btn_aggiorna);
     let btn_avvia = pulsante_grande("avvia", "Avvia", Some("win.avvia-normale"));
     barra.append(&btn_avvia);
     let btn_avvia_menu = gtk::MenuButton::new();
@@ -1280,9 +1315,9 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     btn_avvia_menu.set_icon_name("pan-down-symbolic");
     btn_avvia_menu.set_valign(gtk::Align::Center);
     let menu_avvia = gio::Menu::new();
-    menu_avvia.append(Some(&tr("Avvio normale")), Some("win.avvia::normale"));
-    menu_avvia.append(Some(&tr("Avvio senza interfaccia")), Some("win.avvia::senza-interfaccia"));
-    menu_avvia.append(Some(&tr("Avvio sganciabile")), Some("win.avvia::sganciabile"));
+    menu_avvia.append_item(&icone_menu::voce(&tr("Avvio normale"), "win.avvia::normale"));
+    menu_avvia.append_item(&icone_menu::voce(&tr("Avvio senza interfaccia"), "win.avvia::senza-interfaccia"));
+    menu_avvia.append_item(&icone_menu::voce(&tr("Avvio sganciabile"), "win.avvia::sganciabile"));
     btn_avvia_menu.set_menu_model(Some(&menu_avvia));
     barra.append(&btn_avvia_menu);
     macchine.append(&barra);
@@ -1314,6 +1349,7 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
             // di GTK misurano male l'altezza e tagliano le ultime voci)
             let pop = gtk::PopoverMenu::from_model_full(&gestore.menu_contestuale(), gtk::PopoverMenuFlags::NESTED);
             pop.set_parent(&radice);
+            icone_menu::vesti(&pop);
             pop.set_has_arrow(false);
             pop.set_halign(gtk::Align::Start);
             pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(rx as i32, ry as i32, 1, 1)));
@@ -1444,6 +1480,8 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
         btn_avvia,
         btn_avvia_menu,
         btn_impostazioni: btn_impostazioni_w,
+        btn_scarta,
+        btn_aggiorna,
         barra_cerca: barra_cerca.clone(),
         campo_cerca: campo_cerca.clone(),
         conta_cerca,
@@ -1571,6 +1609,10 @@ pub fn costruisci(app: &gtk::Application, mostra: bool) -> Rc<Gestore> {
     }
 
     installa_azioni(&g);
+    // le voci di un menu nascono quando ci sono le loro azioni
+    if let Some(p) = g.w().btn_avvia_menu.popover() {
+        icone_menu::vesti(&p);
+    }
     installa_strumento_rete(&g);
     g.ricarica();
     g.ricollega_sessioni();
@@ -2548,6 +2590,9 @@ impl Gestore {
     /// Macchina → Rimuovi: stesso dialogo di VirtualBox 7.2.
     fn rimuovi(self: &Rc<Self>) {
         let Some((percorso, vm)) = self.selezionata_vm() else { return };
+        if vm.stato == StatoVm::Inaccessibile {
+            return self.rimuovi_inaccessibile(&vm);
+        }
         if !matches!(vm.stato, StatoVm::Spenta | StatoVm::Interrotta | StatoVm::Salvata) || self.sessioni.borrow().contains_key(&vm.uuid) {
             return;
         }
@@ -2588,6 +2633,35 @@ impl Gestore {
                 let elenco: Vec<String> = errori.iter().map(|(f, e)| format!("{}: {e}", f.display())).collect();
                 g.messaggio(gtk::MessageType::Warning, &format!("{}\n\n{}", tr("Alcuni file non sono stati eliminati:"), elenco.join("\n")));
             }
+        });
+        d.present();
+    }
+
+    /// Una macchina che non si legge si toglie solo dall'elenco: i suoi file
+    /// non si toccano (come VirtualBox).
+    fn rimuovi_inaccessibile(self: &Rc<Self>, vm: &Vm) {
+        let testo = format!(
+            "{}\n\n<b>{}</b>",
+            glib::markup_escape_text(&tr("Vuoi rimuovere questa macchina virtuale dall'elenco delle macchine?")),
+            glib::markup_escape_text(&vm.nome)
+        );
+        let d = gtk::MessageDialog::new(Some(&self.finestra()), gtk::DialogFlags::MODAL, gtk::MessageType::Question, gtk::ButtonsType::None, "");
+        d.set_markup(&testo);
+        d.add_button(&tr("Annulla"), gtk::ResponseType::Cancel);
+        d.add_button(&tr("Rimuovi"), gtk::ResponseType::Accept);
+        d.set_default_response(gtk::ResponseType::Cancel);
+        let (g, uuid) = (self.clone(), vm.uuid.clone());
+        d.connect_response(move |d, r| {
+            d.close();
+            if r != gtk::ResponseType::Accept {
+                return;
+            }
+            let mut glob = Globale::carica();
+            config::rimuovi_dall_elenco(&mut glob, &uuid);
+            if let Err(e) = glob.salva() {
+                g.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile salvare l'elenco delle macchine.")));
+            }
+            g.ricarica();
         });
         d.present();
     }

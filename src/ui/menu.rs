@@ -6,10 +6,11 @@
 use gtk::gio;
 use gtk::prelude::*;
 
+use super::icone_menu;
 use super::util::tr;
 
 fn voce(m: &gio::Menu, testo: &str, azione: &str) {
-    m.append(Some(&tr(testo)), Some(azione));
+    m.append_item(&icone_menu::voce(&tr(testo), azione));
 }
 
 fn sezione(m: &gio::Menu, voci: &[(&str, &str)]) {
@@ -25,7 +26,7 @@ fn sottomenu(m: &gio::Menu, testo: &str, voci: &[(&str, &str)]) {
     for (t, a) in voci {
         voce(&s, t, a);
     }
-    m.append_submenu(Some(&tr(testo)), &s);
+    icone_menu::aggiungi_sottomenu(m, testo, &tr(testo), &s);
 }
 
 /// Che cosa si vede: in modalità Base VirtualBox nasconde gli strumenti
@@ -87,8 +88,7 @@ fn sposta_nel_gruppo(m: &gio::Menu, sel: &Selezione) {
         let a = gio::Menu::new();
         voce(&a, "Nuovo gruppo", "win.nuovo-gruppo");
         if gruppo != "/" {
-            let v = gio::MenuItem::new(Some(&tr("Nessun gruppo")), None);
-            v.set_action_and_target_value(Some("win.sposta-in-gruppo"), Some(&"/".to_variant()));
+            let v = icone_menu::voce_con_valore(&tr("Nessun gruppo"), "win.sposta-in-gruppo", &"/".to_variant());
             a.append_item(&v);
         }
         s.append_section(None, &a);
@@ -96,15 +96,14 @@ fn sposta_nel_gruppo(m: &gio::Menu, sel: &Selezione) {
         for d in destinazioni {
             // il nome è dell'utente: niente traduzione e «_» non è un acceleratore
             let testo = crate::gruppi::etichetta(d).replace('_', "__");
-            let v = gio::MenuItem::new(Some(&testo), None);
-            v.set_action_and_target_value(Some("win.sposta-in-gruppo"), Some(&d.to_variant()));
+            let v = icone_menu::voce_con_valore(&testo, "win.sposta-in-gruppo", &d.to_variant());
             b.append_item(&v);
         }
         if b.n_items() > 0 {
             s.append_section(None, &b);
         }
     }
-    m.append_submenu(Some(&tr("Sposta nel gruppo")), &s);
+    icone_menu::aggiungi_sottomenu(m, "Sposta nel gruppo", &tr("Sposta nel gruppo"), &s);
 }
 
 fn avvia_ferma(m: &gio::Menu) {

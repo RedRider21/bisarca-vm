@@ -43,7 +43,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [x] 8. Ripristina tutti gli avvisi: conferme e promemoria con «Non mostrare ancora questo messaggio» (stessi nomi di VirtualBox), domanda se si chiudono Impostazioni e Preferenze con modifiche
 - [x] 9. Pulsanti «Aiuto» in Impostazioni, Preferenze, Clona e «Nuova macchina virtuale»: aprono la guida sull'argomento della finestra, anche senza Internet
 - [x] 10. Modalità Base/Esperto per tutto il gestore, con la procedura «Nuova» a pagine in Base
-- [ ] 11. Icone nei menu, «Aggiorna» grigio, link della Home sottolineati
+- [x] 11. Icone nei menu, «Aggiorna» grigio, link della Home sottolineati; macchine «Inaccessibili» (file mancante o rovinato) in elenco con Aggiorna e Rimuovi
 - [ ] 12. Selezione di più macchine insieme e trascinamento nei gruppi
 - [ ] 13. Impostazioni a macchina accesa (in forma ridotta, come VirtualBox)
 
@@ -83,7 +83,7 @@ Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasport
 
 ## ▶ RIPARTIRE DA QUI (26/12/2026, mattina)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
-Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Fatto il punto 7 (controlla aggiornamenti). Fatto il punto 8 (ripristina tutti gli avvisi). Fatto il punto 9 (Aiuto). Fatto il punto 10 (Base/Esperto). Prossimo: **punto 11**, icone nei menu, «Aggiorna» grigio, link della Home sottolineati.
+Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Fatto il punto 7 (controlla aggiornamenti). Fatto il punto 8 (ripristina tutti gli avvisi). Fatto il punto 9 (Aiuto). Fatto il punto 10 (Base/Esperto). Fatto il punto 11 (icone nei menu, macchine inaccessibili). Prossimo: **punto 12**, selezione di più macchine e trascinamento nei gruppi.
 Da provare ancora: finestra sullo schermo vero e in una sessione Wayland, pacchetto zip con la finestra nuova. Poi proporre la 0.8.0.
 
 ### Punto precedente (26/12/2026)

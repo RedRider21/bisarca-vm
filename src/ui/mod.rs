@@ -8,6 +8,7 @@ pub mod clona;
 pub mod dettagli;
 pub mod finestra;
 pub mod icone;
+pub mod icone_menu;
 pub mod impostazioni;
 #[cfg(unix)]
 pub mod macchina;

@@ -376,6 +376,27 @@ pub fn costruisci(vm: &Vm, glob: &Globale) -> gtk::Widget {
 }
 
 /// Pannello mostrato quando non c'è alcuna macchina selezionata.
+/// Al posto dei Dettagli di una macchina che non si legge: file ed errore.
+pub fn inaccessibile(percorso: &std::path::Path, errore: &str) -> gtk::Widget {
+    let v = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    v.set_margin_top(10);
+    v.set_margin_start(10);
+    v.set_margin_end(10);
+    let file = gtk::glib::markup_escape_text(&percorso.to_string_lossy()).to_string();
+    for t in [
+        format!("{} <b>{file}</b>", tr("Impossibile leggere il file della macchina virtuale")),
+        gtk::glib::markup_escape_text(errore).to_string(),
+        tr("Rimetti il file al suo posto (o ricollega il disco che lo contiene) e scegli <b>Aggiorna</b>. Se la macchina non ti serve più, scegli <b>Macchina → Rimuovi</b>."),
+    ] {
+        let l = etichetta_markup(&t);
+        l.set_wrap(true);
+        l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        l.set_selectable(true);
+        v.append(&l);
+    }
+    v.upcast()
+}
+
 pub fn vuoto() -> gtk::Widget {
     let l = etichetta_markup(&format!(
         "<span size='large'>{}</span>",

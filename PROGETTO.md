@@ -293,6 +293,19 @@ comprese le schede nascoste.
 - Correzione: dalla seconda apertura le Preferenze non si chiudevano più con Esc, Annulla o la X, perché veniva ripresentata
   la finestra già distrutta. Ora `preferenze::APERTA` si svuota con «unrealize» (GTK 4.6 non manda «hide» né «destroy»).
 
+## Icone dei menu e macchine inaccessibili (dopo 0.7.0)
+
+- `ui/icone_menu.rs`: una tabella azione → icona. Chi crea un menu usa `voce`, `voce_con_valore` e `aggiungi_sottomenu`;
+  dopo ogni `set_menu_model` va chiamata `vesti`, perché GTK 4 nasconde l'icona se la voce ha un testo. Per i menu al volo
+  `vesti` va dopo `set_parent`: le voci nascono solo quando le loro azioni sono raggiungibili. Un sottomenu con tutte le voci
+  spente è spento anche lui. Un test controlla che nel gestore ogni voce abbia la sua icona.
+- I disegni sono nostri: `strumenti/genera-icone-menu.py` li scrive in `data/icons`.
+- Stato `Inaccessibile` (solo in memoria): `Globale::macchine_da_mostrare` tiene in elenco anche le macchine il cui file manca
+  o non si legge. Rilevato sul VirtualBox 7.2 vero: «Aggiorna» è attivo solo per loro, nella barra resta solo Aggiorna al posto
+  di Impostazioni, Scarta e Avvia, le schede sono spente, Rimuovi toglie solo dall'elenco e non tocca i file.
+- `util::sottolinea_link` disegna la sottolineatura: GTK 4.6 la toglie sempre ai link.
+- Correzione: Host+Canc non faceva niente (chiave della scorciatoia sbagliata).
+
 ## Gruppi (dopo 0.4.1)
 
 Comportamento rilevato sul VirtualBox 7.2 vero (VBoxManage modifyvm --groups + prove nel gestore):
