@@ -136,6 +136,7 @@ fn di_sottomenu(testo: &str) -> Option<&'static str> {
         "Lettori ottici" => "cd",
         "Rete" => "sez-rete",
         "Dischi fissi" => "disco",
+        "Colonne" => "risorse-colonne",
         "USB" => "sez-usb",
         "Audio" => "sez-audio",
         "Cartelle condivise" => "sez-cartelle",
@@ -283,6 +284,7 @@ mod test {
     fn controlla(m: &gio::MenuModel, senza: &mut Vec<String>) {
         for i in 0..m.n_items() {
             let testo = m.item_attribute_value(i, "label", None).and_then(|t| t.get::<String>());
+            let azione = m.item_attribute_value(i, "action", None).and_then(|t| t.get::<String>());
             if let Some(s) = m.item_link(i, "section") {
                 controlla(&s, senza);
                 continue;
@@ -291,6 +293,8 @@ mod test {
             let nome = icona.and_then(|i| i.names().first().and_then(|n| n.strip_prefix(PREFISSO).map(str::to_string)));
             match nome {
                 Some(n) => assert!(icone::esiste(&n), "manca il disegno {n}"),
+                // le colonne della tabella hanno la spunta al posto dell'icona, come in VirtualBox
+                None if azione.is_some_and(|a| a.starts_with("win.ris-col-")) => {}
                 None => senza.push(testo.unwrap_or_default()),
             }
             if let Some(s) = m.item_link(i, "submenu") {

@@ -1139,6 +1139,10 @@ impl Gestore {
             return;
         }
         let w = self.w();
+        // la linguetta accesa la decide lo stato dell'azione, anche quando ci si arriva da un comando
+        if let Some(a) = w.finestra.lookup_action("scheda").and_downcast::<gio::SimpleAction>() {
+            a.set_state(&id.to_variant());
+        }
         let altra = w.schede.visible_child_name().as_deref() != Some(id);
         w.schede.set_visible_child_name(id);
         for ((sid, _, _), (btn, lab)) in SCHEDE.iter().zip(&w.pulsanti_scheda) {

@@ -1285,6 +1285,9 @@ mod test {
         assert!(contiene(&c, "mount_tag=casa"));
         assert!(contiene(&c, "qemu-vdagent"));
         assert!(ha(&c, ("-device", "virtserialport,bus=vser.0,chardev=qga0,name=org.qemu.guest_agent.0")));
+        // il palloncino è l'ultimo dispositivo: gli altri non cambiano posto negli stati già salvati
+        assert_eq!(c.argomenti.iter().skip_while(|x| *x != "virtio-balloon-pci,id=memoria").filter(|x| *x == "-device").count(), 0);
+        assert!(ha(&c, ("-device", "virtio-balloon-pci,id=memoria")));
         assert_eq!(c.argomenti.iter().filter(|a| a.starts_with("virtio-serial-pci")).count(), 1);
     }
 

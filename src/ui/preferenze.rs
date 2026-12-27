@@ -910,6 +910,7 @@ mod test {
         let sorgenti = [include_str!("clona.rs"), include_str!("nuova_vm.rs"), include_str!("impostazioni/mod.rs"), include_str!("preferenze.rs")];
         assert!(guida.contains("<h2 id=\"istantanee\"")); // ui/istantanee.rs
         assert!(guida.contains("<h2 id=\"registri\"")); // ui/registri.rs
+        assert!(guida.contains("<h2 id=\"risorse\"")); // ui/risorse.rs
         assert!(guida.contains("<h2 id=\"supporti\"")); // ui/strumento_supporti.rs, ui/generatore_iso.rs
         for s in sorgenti {
             let dopo = s.split("apri_guida(&f, \"").nth(1).expect("finestra senza Aiuto");

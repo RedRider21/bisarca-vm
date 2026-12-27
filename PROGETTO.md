@@ -629,6 +629,16 @@ riprende la macchina e spiega il limite.
 - GTK 4.6: `FontChooser::set_filter_func` fa cadere il programma quando la finestra si chiude: non usarlo. La fascia che trascina un
   `Paned` copre 14 pixel del contenuto: ristretta in `style.css`.
 
+## Utilizzo delle risorse (punto 18, 27/12/2026)
+- `src/risorse.rs` (letture) e `src/ui/risorse.rs` (grafici, scheda, strumento, «Informazioni di sessione»). Una lettura al secondo, fuori dal
+  thread grafico e solo se la scheda o lo strumento sono visibili; dopo 4 secondi senza nessuno che guarda i grafici ricominciano.
+- Processore: `/proc/<pid>/stat` del processo QEMU (`guest_time`, il resto è VMM), su tutti i processori virtuali. Senza KVM tutto è «guest».
+- RAM: `virtio-balloon-pci,id=memoria`, sempre presente e **ultimo dispositivo** della riga di comando: gli altri non cambiano posto e gli
+  stati salvati prima si riprendono (provato su pc e q35). Disco: `query-blockstats`. Uscite VM: `query-stats` (kvm).
+- Rete: QEMU non conta i byte; li dà `guest-network-get-interfaces` dell'agente, chiesto a parte e ogni 10 secondi se non risponde.
+- VirtualBox chiama «Chiusure MV» le VM exit: qui «Uscite VM».
+- La linguetta accesa delle schede dipende dallo stato dell'azione `win.scheda`: `mostra_scheda` lo aggiorna.
+
 ## Importazione / esportazione (tappa 3, confermata con l'utente il 15/12/2026)
 - Importa .ova/.ovf (VirtualBox, VMware...) con la stessa procedura guidata di VirtualBox.
 - Importazione diretta delle VM VirtualBox esistenti: lettura .vbox + dischi VDI (usati così o convertiti in qcow2).

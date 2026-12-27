@@ -135,8 +135,8 @@
       <a class="pulsante" href="guida.html">? <span lang="it">Guida</span><span lang="en">User guide</span></a>
       <a class="pulsante" href="https://github.com/RedRider21/bisarca-vm">★ <span lang="it">Codice sorgente</span><span lang="en">Source code</span></a>
     </div>
-    <p class="nota" lang="it"><b>In arrivo con la 0.8.0</b>, già pronte nel codice ma non nello zip 0.7.0: finestra della macchina come VirtualBox, istantanee, registri, strumento Rete, Gestore file, trascinamento di file e impostazioni a macchina accesa.</p>
-    <p class="nota" lang="en"><b>Coming with 0.8.0</b>, ready in the source code but not in the 0.7.0 zip: VirtualBox-like machine window, snapshots, logs, Network tool, File manager, file drag and drop and settings while running.</p>
+    <p class="nota" lang="it"><b>In arrivo con la 0.8.0</b>, già pronte nel codice ma non nello zip 0.7.0: finestra della macchina come VirtualBox, istantanee, registri, utilizzo delle risorse, strumento Rete, Gestore file, trascinamento di file e impostazioni a macchina accesa.</p>
+    <p class="nota" lang="en"><b>Coming with 0.8.0</b>, ready in the source code but not in the 0.7.0 zip: VirtualBox-like machine window, snapshots, logs, resource use, Network tool, File manager, file drag and drop and settings while running.</p>
     <p class="nota" lang="it">Versione 0.7.0 · Linux x86_64 · licenza GPL-3.0-or-later</p>
     <p class="nota" lang="en">Version 0.7.0 · Linux x86_64 · GPL-3.0-or-later license</p>
     <img class="schermata-home" src="schermate/home.png" alt="Bisarca VM — Home">
@@ -231,6 +231,8 @@
             <td><span lang="it">I file del computer e quelli della macchina affiancati, con copia, spostamento e proprietà.</span><span lang="en">The computer's files and the machine's side by side, with copy, move and properties.</span></td></tr>
         <tr><td><b><span lang="it">Registri della macchina</span><span lang="en">Machine logs</span></b></td>
             <td><span lang="it">Il visualizzatore e il registro degli eventi: QEMU li scrive in JSON, Bisarca li traduce in frasi (pausa, riavvii, spegnimenti, errori dei dischi).</span><span lang="en">The viewer and the event log: QEMU writes events as JSON, Bisarca turns them into plain Italian sentences (pause, restarts, shutdowns, disk errors).</span></td></tr>
+        <tr><td><b><span lang="it">Utilizzo delle risorse</span><span lang="en">Resource use</span></b></td>
+            <td><span lang="it">Grafici, tabella ed esportazione. I numeri grezzi vengono dal sistema, da QEMU e dall'agente nella macchina: Bisarca li legge ogni secondo e calcola percentuali e velocità.</span><span lang="en">Charts, table and export. The raw numbers come from the system, QEMU and the agent in the machine: Bisarca reads them every second and works out percentages and speeds.</span></td></tr>
         <tr><td><b><span lang="it">Appunti con le immagini</span><span lang="en">Clipboard with images</span></b></td>
             <td><span lang="it">Testo e immagini, con la direzione a scelta. Nella macchina serve spice-vdagent, che esisteva già.</span><span lang="en">Text and images, with a choice of direction. The machine needs spice-vdagent, which already existed.</span></td></tr>
         <tr><td><b><span lang="it">Cartelle condivise automatiche</span><span lang="en">Automatic shared folders</span></b></td>
@@ -307,8 +309,8 @@
                 <span lang="en">Manager, Details, Settings, New machine, unattended install, running with QEMU, Remove/Add, Clone, Move, Groups, Sort, Search, Desktop shortcut, USB filters, the 11 storage controllers, host optical drive, shared folder auto-mount (virtiofs for Windows), Preferences</span></td>
             <td class="si"><span lang="it">in gran parte fatta</span><span lang="en">mostly done</span></td></tr>
         <tr><td>2</td>
-            <td><span lang="it">Finestra della macchina, istantanee, registri, gestore delle reti e dei supporti (già pronti, arrivano con la 0.8.0); da fare: risorse</span>
-                <span lang="en">Machine window, snapshots, logs, network and media managers (ready, coming with 0.8.0); still to do: resources</span></td>
+            <td><span lang="it">Finestra della macchina, istantanee, registri, risorse, gestore delle reti e dei supporti (già pronti, arrivano con la 0.8.0)</span>
+                <span lang="en">Machine window, snapshots, logs, resource use, network and media managers (ready, coming with 0.8.0)</span></td>
             <td class="si"><span lang="it">in corso</span><span lang="en">in progress</span></td></tr>
         <tr><td>3</td>
             <td><span lang="it">Importazione/esportazione OVA e macchine VirtualBox (.vbox), versione per Windows con QEMU incluso</span>

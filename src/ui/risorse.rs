@@ -248,7 +248,7 @@ struct Grafico {
 }
 
 /// Bordi del riquadro dentro l'area da disegno.
-const DESTRA: f64 = 62.0;
+const DESTRA: f64 = 68.0;
 const SOTTO: f64 = 18.0;
 const SOPRA: f64 = 6.0;
 
@@ -257,7 +257,7 @@ impl Grafico {
         let radice = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         radice.add_css_class("grafico-risorse");
         let testo = gtk::Label::builder().xalign(0.0).width_request(205).build();
-        let area = gtk::DrawingArea::builder().hexpand(true).content_height(112).content_width(280).build();
+        let area = gtk::DrawingArea::builder().hexpand(true).content_height(112).content_width(190).build();
         radice.append(&testo);
         radice.append(&area);
         Rc::new(Grafico { quale, radice, testo, area, torta: Cell::new(true), ad_area: Cell::new(true), mouse: Cell::new(None) })
@@ -302,6 +302,10 @@ impl Grafico {
         usa(c, &GRIGIO, 1.0);
         scritta(c, &format!("{SECONDI} s"), 0.0, alta - 4.0, 0.0);
         for s in [100, 80, 60, 40, 20, 0] {
+            // grafico stretto: «100» finirebbe sopra «120 s»
+            if s == 100 && l < 300.0 {
+                continue;
+            }
             scritta(c, &s.to_string(), x(f64::from(s)), alta - 4.0, 0.5);
         }
         // dati: il più recente a destra
@@ -774,6 +778,7 @@ impl Strumento {
         radice.add_css_class("risorse");
         let barra = barra_pulsanti();
         let colonne = gtk::MenuButton::new();
+        colonne.set_has_frame(false);
         colonne.add_css_class("pulsante-grande");
         colonne.set_child(Some(&contenuto_pulsante("risorse-colonne", "Colonne")));
         colonne.set_tooltip_text(Some(&tr("Colonne")));
@@ -828,6 +833,10 @@ impl Strumento {
         lista.set_vexpand(true);
         tabella.append(&lista);
         let scorri = gtk::ScrolledWindow::builder().child(&tabella).vexpand(true).has_frame(true).build();
+        // scegliere una riga, più larga della finestra, la farebbe scorrere in fondo a destra
+        if let Some(v) = scorri.child().and_downcast::<gtk::Viewport>() {
+            v.set_scroll_to_focus(false);
+        }
         radice.append(&scorri);
 
         let mut azioni = vec![gio::SimpleAction::new("ris-scheda", None), gio::SimpleAction::new_stateful("ris-tutte", None, &aspetto.tutte.to_variant())];
@@ -889,9 +898,9 @@ impl Strumento {
             });
         }
         let d = Rc::downgrade(&g);
-        g.lista.connect_row_selected(move |_, r| {
+        g.lista.connect_row_selected(move |_, _| {
             if let Some(g) = d.upgrade() {
-                g.azioni[0].set_enabled(r.is_some());
+                g.attiva_scheda();
             }
         });
         let d = Rc::downgrade(&g);
@@ -920,9 +929,20 @@ impl Strumento {
         g
     }
 
+    /// Uuid della riga scelta.
+    fn scelta(&self) -> Option<String> {
+        let i = self.lista.selected_row()?.index() as usize;
+        self.righe.borrow().get(i).map(|(u, _)| u.clone())
+    }
+
+    /// «Utilizzo delle risorse» vale per una macchina accesa.
+    fn attiva_scheda(&self) {
+        let u = self.scelta();
+        self.azioni[0].set_enabled(self.macchine.borrow().iter().any(|m| m.accesa && Some(&m.uuid) == u.as_ref()));
+    }
+
     fn vai(&self) {
-        let uuid = self.lista.selected_row().and_then(|r| self.righe.borrow().get(r.index() as usize).map(|(u, _)| u.clone()));
-        if let Some(u) = uuid {
+        if let Some(u) = self.scelta().filter(|_| self.azioni[0].is_enabled()) {
             (self.mostra)(&u);
         }
     }
@@ -988,7 +1008,7 @@ impl Strumento {
     }
 
     fn ricostruisci(&self) {
-        let scelta = self.lista.selected_row().and_then(|r| self.righe.borrow().get(r.index() as usize).map(|(u, _)| u.clone()));
+        let scelta = self.scelta();
         let nascoste = self.aspetto.borrow().colonne_nascoste.clone();
         let si_vede: Vec<bool> = COLONNE.iter().map(|(k, _)| !nascoste.iter().any(|n| n == k)).collect();
         let (c, su) = self.ordine.get();
@@ -1031,13 +1051,20 @@ impl Strumento {
     /// Nuove misure: si riscrivono le celle; si ricostruisce solo se cambia l'ordine.
     pub fn aggiorna(&self) {
         let v = self.ordinate();
-        let stesse = self.righe.borrow().iter().map(|(u, _)| u).eq(v.iter().map(|(m, _)| &m.uuid));
-        if !stesse {
+        if self.righe.borrow().len() != v.len() {
             return self.ricostruisci();
         }
-        for ((_, etichette), (_, celle)) in self.righe.borrow().iter().zip(&v) {
+        // le righe restano le stesse anche se cambia l'ordine: rifarle ogni
+        // secondo farebbe perdere i doppi clic; la selezione segue la macchina
+        let scelta = self.scelta();
+        for ((uuid, etichette), (m, celle)) in self.righe.borrow_mut().iter_mut().zip(&v) {
+            uuid.clone_from(&m.uuid);
             etichette.iter().zip(celle).for_each(|(l, (t, _))| l.set_text(t));
         }
+        if let Some(i) = v.iter().position(|(m, _)| Some(&m.uuid) == scelta.as_ref()) {
+            self.lista.select_row(self.lista.row_at_index(i as i32).as_ref());
+        }
+        self.attiva_scheda();
     }
 }
 

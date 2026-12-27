@@ -147,6 +147,7 @@
 <a href="#istantanee"><span lang="it">Istantanee</span><span lang="en">Snapshots</span></a>
 <a href="#supporti"><span lang="it">Supporti</span><span lang="en">Media</span></a>
 <a href="#registri"><span lang="it">Registri</span><span lang="en">Logs</span></a>
+<a href="#risorse"><span lang="it">Utilizzo delle risorse</span><span lang="en">Resource use</span></a>
 <a href="#scorciatoia"><span lang="it">Scorciatoia sul desktop e riga di comando</span><span lang="en">Desktop shortcut and command line</span></a>
 <a href="#tasti"><span lang="it">Scorciatoie da tastiera</span><span lang="en">Keyboard shortcuts</span></a>
 <a href="#dati"><span lang="it">Dove sono i file</span><span lang="en">Where files are</span></a>
@@ -155,7 +156,7 @@
 <article>
 <h1><span lang="it">Guida di Bisarca VM</span><span lang="en">Bisarca VM user guide</span></h1>
 <p class="nota"><span lang="it">Versione 0.7 · aperta da <b>Aiuto → Contenuto</b> o con <kbd>F1</kbd></span><span lang="en">Version 0.7 · opened from <b>Help → Contents</b> or with <kbd>F1</kbd></span></p>
-<p class="nota"><span lang="it">Questa guida descrive anche funzioni in arrivo con la 0.8.0 e non presenti nello zip 0.7.0: finestra della macchina, istantanee, registri, strumenti Rete e Supporti, Gestore file, appunti con le immagini, trascinamento, modifiche a macchina accesa e modalità Base/Esperto per tutto il programma.</span><span lang="en">This guide also covers features coming with 0.8.0 that are not in the 0.7.0 zip: machine window, snapshots, logs, Network and Media tools, File manager, clipboard with images, drag and drop, changes while running and Basic/Expert mode for the whole program.</span></p>
+<p class="nota"><span lang="it">Questa guida descrive anche funzioni in arrivo con la 0.8.0 e non presenti nello zip 0.7.0: finestra della macchina, istantanee, registri, utilizzo delle risorse, strumenti Rete e Supporti, Gestore file, appunti con le immagini, trascinamento, modifiche a macchina accesa e modalità Base/Esperto per tutto il programma.</span><span lang="en">This guide also covers features coming with 0.8.0 that are not in the 0.7.0 zip: machine window, snapshots, logs, resource use, Network and Media tools, File manager, clipboard with images, drag and drop, changes while running and Basic/Expert mode for the whole program.</span></p>
 <h2 id="inizio"><span lang="it">Installazione</span><span lang="en">Installation</span></h2>
 <div lang="it"><p>Bisarca VM è portatile e completa: lo zip contiene il programma (<code>bisarca</code>) e, nella cartella <code>motore/</code>, tutto ciò che serve alle macchine virtuali — QEMU 11.2, swtpm (TPM 2.0 per Windows 11), virtiofsd (cartelle condivise di Windows) e il firmware UEFI con Secure Boot. Non serve installare altro.</p>
 <ol><li>Scarica lo zip dalla <a href="https://github.com/RedRider21/bisarca-vm/releases/latest">pagina delle versioni</a> e scompattalo dove vuoi.</li>
@@ -362,6 +363,22 @@
 <li><b>Refresh</b> reads the open log again; <b>Reload</b> reads the whole folder again. <b>Save</b> makes a copy.</li>
 <li><b>Detach</b> opens the logs in a separate window; <b>Attach</b> brings them back into the manager.</li></ul>
 <p>Read a log before sending it to anyone: it contains the machine name and file paths from your computer.</p></div>
+<h2 id="risorse"><span lang="it">Utilizzo delle risorse</span><span lang="en">Resource use</span></h2>
+<div lang="it"><p>La scheda <b>Utilizzo delle risorse</b> mostra quanto consuma una macchina accesa negli ultimi due minuti: processore, RAM, rete e disco. Gli stessi grafici sono in <b>Macchina → Informazioni di sessione</b> nella finestra della macchina. Se scegli più macchine, passi dall'una all'altra con le linguette a destra.</p>
+<ul><li><b>Carico del guest</b> è il lavoro della macchina, <b>Carico VMM</b> quello di QEMU per farla funzionare. 100% vuol dire tutti i processori della macchina occupati.</li>
+<li>La <b>RAM</b> ha bisogno del driver <i>balloon</i> nella macchina: in Linux c'è già, in Windows si installa con virtio-win.</li>
+<li>La <b>rete</b> ha bisogno di <code>qemu-guest-agent</code> nella macchina.</li>
+<li>Tasto destro su un grafico: <b>Ripristina</b> lo fa ricominciare; per processore e RAM si scelgono torta e area. Passa il mouse su un grafico per leggere i valori.</li>
+<li><b>Preferenze</b> cambia i due colori; <b>Esporta</b> salva i numeri in un file di testo che si apre con un foglio di calcolo.</li></ul>
+<p>Lo strumento <b>Risorse</b>, a sinistra, mostra processore, RAM e disco del computer e una tabella con tutte le macchine accese. Clic su un titolo per ordinare, <b>Colonne</b> per scegliere che cosa vedere, tasto destro per elencare anche le macchine spente, doppio clic per aprire i grafici di una macchina.</p></div>
+<div lang="en"><p>The <b>Resource use</b> tab shows what a running machine used in the last two minutes: processor, RAM, network and disk. The same charts are in <b>Machine → Session information</b> in the machine window. If you select several machines, switch between them with the tabs on the right.</p>
+<ul><li><b>Guest load</b> is the work of the machine, <b>VMM load</b> is what QEMU needs to run it. 100% means all the processors of the machine are busy.</li>
+<li><b>RAM</b> needs the <i>balloon</i> driver in the machine: Linux already has it, on Windows it comes with virtio-win.</li>
+<li><b>Network</b> needs <code>qemu-guest-agent</code> in the machine.</li>
+<li>Right click on a chart: <b>Reset</b> starts it again; for processor and RAM you can choose pie and area. Move the mouse over a chart to read the values.</li>
+<li><b>Preferences</b> changes the two colours; <b>Export</b> saves the numbers in a text file that a spreadsheet can open.</li></ul>
+<p>The <b>Resources</b> tool, on the left, shows the processor, RAM and disk of the computer and a table with all running machines. Click a header to sort, <b>Columns</b> to choose what to see, right click to list machines that are off too, double click to open the charts of a machine.</p></div>
+
 <h2 id="supporti"><span lang="it">Supporti: dischi, ISO e floppy</span><span lang="en">Media: disks, ISOs and floppies</span></h2>
 <div lang="it"><p>Lo strumento <b>Supporti</b> (<kbd>Ctrl+D</kbd>, in modalità Esperto) elenca tutti i dischi conosciuti, divisi in <b>Dischi fissi</b>, <b>Dischi ottici</b> e <b>Dischi floppy</b>. Sotto un disco, con la freccia, trovi i differenziali che ne dipendono. Un triangolo giallo indica un file che non c'è più.</p>
 <ul><li><b>Aggiungi</b> mette in elenco un file esistente; <b>Crea</b> ne fa uno nuovo: un disco fisso, un floppy (anche già formattato) o un'immagine ISO con i file del computer che scegli. <b>Modifica</b> riapre una ISO fatta qui per cambiarne il contenuto.</li>

@@ -52,7 +52,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [x] 15. Istantanee: crea, ripristina, elimina, anche a macchina accesa; Proprietà; clonazione da un'istantanea, con tutto l'albero o un ramo (provate con un ospite Linux; con Windows insieme al punto 28)
 - [x] 16. Strumento Supporti: aggiungi, crea, copia, sposta, rimuovi, rilascia, proprietà
 - [x] 17. Scheda Registri
-- [ ] 18. Scheda Risorse della macchina e strumento Risorse generale
+- [x] 18. Scheda Risorse della macchina e strumento Risorse generale (provati con un ospite Linux; RAM di Windows da provare con il punto 28; la rete si vede solo con `qemu-guest-agent`)
 - [ ] 19. Strumenti Estensioni e Cloud: decidere che cosa mostrano (in Bisarca non servono pacchetti aggiuntivi)
 - [ ] 20. Registrazione: puntatore del mouse e schermi oltre il primo (dipende dalla 14)
 
@@ -78,13 +78,14 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [ ] 33. Riga di comando come VBoxManage
 - [ ] 34. Installatore: scelta fra QEMU incluso, del sistema o da scaricare, componenti a scelta, librerie mancanti installate al volo (scritto; provato su Mint e con installazione vera su Debian 13; mancano Fedora, Arch, openSUSE)
 - [ ] 35. «Scarica un sistema…» nella procedura «Nuova», in Rust e senza quickemu: elenco di sistemi e versioni, ISO dal sito ufficiale, dimensione esatta mostrata prima di confermare, impronta controllata, procedura compilata da sola (secondo passo: immagini cloud già installate)
+- [ ] 36. Finestra della macchina: con lo schermo di testo fermo QEMU (VMSVGA) manda circa 35 aggiornamenti al secondo e la finestra li ridisegna tutti, fino a un processore intero occupato senza scheda grafica 3D. Ridisegnare solo se l'immagine è cambiata
 
 Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasporto, cloud Oracle.
 
 ## ▶ RIPARTIRE DA QUI (27/12/2026)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
 Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Fatto il punto 7 (controlla aggiornamenti). Fatto il punto 8 (ripristina tutti gli avvisi). Fatto il punto 9 (Aiuto). Fatto il punto 10 (Base/Esperto). Fatto il punto 11 (icone nei menu, macchine inaccessibili). Fatto il punto 12 (selezione multipla e trascinamento). Fatto il punto 13 (impostazioni a macchina accesa). Fatto il punto 15 (istantanee). Prossimo: **punto 16**, strumento Supporti.
-Fatto il punto 16 (strumento Supporti, selettore, generatore ISO, tipi di disco). Fatto il punto 17 (scheda Registri, finestra sganciata, «Mostra log»). **Prossimo: punto 18, Risorse.**
+Fatto il punto 16 (strumento Supporti, selettore, generatore ISO, tipi di disco). Fatto il punto 17 (scheda Registri, finestra sganciata, «Mostra log»). Fatto il punto 18 (Risorse). **Prossimo: punto 19, Estensioni e Cloud.**
 Fatto anche l'audio a macchina accesa (secondo comando in C dentro QEMU, approvato dall'utente il 27/12/2026).
 Piccolo difetto visto: nell'elenco delle cartelle condivise le colonne delle righe non sono allineate con le intestazioni.
 **Alla prossima pubblicazione (richiesto il 27/12/2026):** README su GitHub e sito (italiano e inglese) devono menzionare ed elencare tutte le parti software scritte ex novo per dare funzioni che in QEMU non esistevano (elenco ricavato dal codice, distinguendo ciò che QEMU faceva già). Testi già scritti in README («Scritto ex novo per Bisarca») e nel sito (sezione `novita`), da pubblicare con la prossima versione: aggiornarli a ogni parte nuova.

@@ -65,7 +65,7 @@ segnalazioni, proposte e versioni si gestiscono lì.
 Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
 
 > **Già pronte nel codice, arrivano con la 0.8.0** (lo zip 0.7.0 non le contiene): finestra della macchina come
-> VirtualBox, istantanee, registri, strumenti Rete e Supporti, Gestore file, appunti condivisi con le immagini, trascinamento di file,
+> VirtualBox, istantanee, registri, risorse, strumenti Rete e Supporti, Gestore file, appunti condivisi con le immagini, trascinamento di file,
 > impostazioni a macchina accesa, modalità Base/Esperto per tutto il programma, selezione di più macchine.
 > Nella tabella le funzioni più grandi hanno la nota «dopo la 0.7.0».
 
@@ -117,7 +117,7 @@ Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
 | Istantanee come VirtualBox 7.2 (dopo la 0.7.0), con la macchina spenta, salvata o accesa: un albero di stati con impostazioni, dischi, memoria, variabili UEFI e TPM. Scheda Istantanee con Crea, Elimina, Ripristina, Proprietà e Clona, menu e scorciatoie dell'originale; `Host+T` nella finestra della macchina e «Ripristina l'istantanea corrente» quando la si spegne. Funzionano con ogni formato di disco, con i dischi cifrati e con i cloni collegati; si eliminano anche a macchina accesa. Come in VirtualBox non si elimina un'istantanea da cui ne dipendono più di una. Provate con un ospite Linux (BIOS, UEFI con TPM, dischi cifrati), Windows da provare | ✅ Linux |
 | Strumento Supporti come VirtualBox 7.2 (dopo la 0.7.0): dischi fissi (con i differenziali ad albero), ottici e floppy; Aggiungi, Crea, Copia (anche in un altro formato), Sposta, Rimuovi, Rilascia, Cerca, Proprietà con tipo, posizione, descrizione e ingrandimento. Crea dischi, floppy e immagini ISO da file del computer. Dal lettore nei Dettagli si apre il selettore dei dischi. Un disco si può solo ingrandire, come in VirtualBox | ✅ Linux |
 | Scheda Registri come VirtualBox 7.2 (dopo la 0.7.0): i registri dell'ultimo avvio e dei tre precedenti, anche di più macchine insieme; Trova, Filtro, Segnalibri, Preferenze, Salva, Aggiorna, Ricarica; si sgancia in una finestra e si apre anche da Macchina → Mostra log. Col filtro restano i numeri di riga originali (VirtualBox rinumera) | ✅ Linux |
-| Scheda Risorse | tappa 2 |
+| Utilizzo delle risorse come VirtualBox 7.2 (dopo la 0.7.0): scheda con i grafici degli ultimi due minuti (processore, RAM, rete, disco), anche di più macchine; colori a scelta, esportazione in un file di testo; strumento Risorse con il computer e la tabella di tutte le macchine (ordine e colonne a scelta); gli stessi grafici in Macchina → Informazioni di sessione. La RAM ha bisogno del driver balloon nell'ospite (in Linux c'è già, in Windows è in virtio-win), la rete di `qemu-guest-agent` | ✅ Linux |
 | Importazione/esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |
 
 ## Scritto ex novo per Bisarca
@@ -139,6 +139,7 @@ scritte noi: tutto in Rust, tranne due comandi in C dentro QEMU, per il limite d
 | **Trascinamento di file** | Fra computer e macchina, nei due sensi, con un aiutante per gli ospiti Linux. Passa dall'agente di QEMU. |
 | **Gestore file** | I file del computer e quelli della macchina affiancati, con copia, spostamento e proprietà. |
 | **Registri della macchina** | Il visualizzatore e il registro degli eventi: QEMU li scrive in JSON, Bisarca li traduce in frasi (pausa, riavvii, spegnimenti, errori dei dischi). |
+| **Utilizzo delle risorse** | Grafici, tabella ed esportazione. I numeri grezzi vengono dal sistema, da QEMU e dall'agente nella macchina: Bisarca li legge ogni secondo e calcola percentuali e velocità. |
 | **Appunti con le immagini** | Testo e immagini, con la direzione a scelta. Nella macchina serve spice-vdagent, che esisteva già. |
 | **Cartelle condivise automatiche** | Montate da sole negli ospiti Linux, smontate e rimontate quando si salva e si riprende lo stato. Il trasporto (virtio-9p e virtiofs) è di QEMU. |
 | **Filtri USB** | I dispositivi che corrispondono a un filtro passano da soli alla macchina e poi tornano al computer. |
