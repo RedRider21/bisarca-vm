@@ -411,6 +411,14 @@ pub fn autounattend(np: &NonPresidiata, loc: &Locale, efi: bool, lingua_iso: &st
         })
         .collect::<String>();
     let utente = xml(&np.utente);
+    // Come le Guest Additions di VirtualBox: driver, agenti e cartelle condivise dal
+    // CD virtio-win, al primo accesso (che ha i permessi di amministratore).
+    let strumenti = if np.strumenti_ospite && !np.iso_driver.is_empty() {
+        let c = "cmd.exe /c for %d in (D E F G H I J) do if exist %d:\\virtio-win-guest-tools.exe start /wait %d:\\virtio-win-guest-tools.exe /install /quiet /norestart";
+        format!("\n        <SynchronousCommand wcm:action=\"add\"><Order>2</Order><Description>Driver e strumenti per la macchina virtuale</Description><CommandLine>{}</CommandLine></SynchronousCommand>", xml(c))
+    } else {
+        String::new()
+    };
     format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
 <!-- Bisarca VM: installazione non presidiata -->
@@ -473,7 +481,7 @@ pub fn autounattend(np: &NonPresidiata, loc: &Locale, efi: bool, lingua_iso: &st
         <Password><Value>{password_accesso}</Value><PlainText>false</PlainText></Password>
       </AutoLogon>
       <FirstLogonCommands>
-        <SynchronousCommand wcm:action="add"><Order>1</Order><Description>Niente richiesta sulla rete</Description><CommandLine>reg.exe add "HKLM\SYSTEM\CurrentControlSet\Control\Network\NewNetworkWindowOff" /f</CommandLine></SynchronousCommand>
+        <SynchronousCommand wcm:action="add"><Order>1</Order><Description>Niente richiesta sulla rete</Description><CommandLine>reg.exe add "HKLM\SYSTEM\CurrentControlSet\Control\Network\NewNetworkWindowOff" /f</CommandLine></SynchronousCommand>{strumenti}
       </FirstLogonCommands>
     </component>
   </settings>
@@ -486,6 +494,16 @@ pub fn autounattend(np: &NonPresidiata, loc: &Locale, efi: bool, lingua_iso: &st
         password = password_windows(&np.password, "Password"),
         password_accesso = password_windows(&np.password, "Password"),
     )
+}
+
+/// L'edizione da installare: quella scelta; altrimenti, se nella ISO non c'è la
+/// «Pro» della chiave generica (ISO di valutazione, LTSC, Education…), la prima.
+/// 0 = decide la chiave.
+fn edizione_windows(np: &NonPresidiata, server: bool, nella_iso: &[(u32, String)]) -> u32 {
+    if np.edizione > 0 || server || !np.product_key.trim().is_empty() || nella_iso.iter().any(|(_, n)| n.ends_with(" Pro")) {
+        return np.edizione;
+    }
+    nella_iso.first().map_or(0, |(i, _)| *i)
 }
 
 /// Lingua dell'interfaccia di una ISO di Windows (sources/lang.ini), es. "it-IT".
@@ -729,6 +747,7 @@ pub fn prepara(vm: &Vm, percorso_vm: &Path) -> Result<Preparazione, String> {
             let lingua = lingua_iso_windows(&mut iso);
             let server = vm.tipo_so.starts_with("Windows20");
             let cd = dir.join("autounattend.iso");
+            let np = &NonPresidiata { edizione: edizione_windows(np, server, &edizioni_windows(iso_p)), ..np.clone() };
             let x = autounattend(np, &loc, efi, &lingua, server);
             iso9660::crea(&cd, "BISARCA", &[("Autounattend.xml", x.as_bytes())]).map_err(|e| e.to_string())?;
             inst.cd.push(cd);
@@ -887,6 +906,12 @@ mod test {
         assert!(x.contains(&password_windows("segreta \"x\"", "Password")));
         let b = autounattend(&np(), &loc(), false, "en-US", true);
         assert!(b.contains("<Active>true</Active>") && b.contains("/IMAGE/INDEX") && !b.contains(CHIAVE_GENERICA_PRO));
+        assert!(!x.contains("guest-tools"));
+        let con = autounattend(&NonPresidiata { iso_driver: "/v.iso".into(), strumenti_ospite: true, ..np() }, &loc(), true, "it-IT", false);
+        assert!(con.contains("<Order>2</Order>") && con.contains("virtio-win-guest-tools.exe /install /quiet /norestart</CommandLine>"));
+        let (casa, valut) = ([(1, "Windows 11 Home".to_string()), (5, "Windows 11 Pro".into())], [(1, "Windows 11 Enterprise LTSC Evaluation".to_string())]);
+        let senza = NonPresidiata { edizione: 0, product_key: String::new(), ..np() };
+        assert_eq!((edizione_windows(&senza, false, &casa), edizione_windows(&senza, false, &valut), edizione_windows(&senza, true, &valut)), (0, 1, 0));
         assert_eq!(base64(b"ab"), "YWI=");
         assert_eq!(base64(b"abc"), "YWJj");
         assert_eq!(nome_computer("una macchina con nome lungo"), "unamacchinaconn");

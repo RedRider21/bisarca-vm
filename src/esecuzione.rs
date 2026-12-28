@@ -1531,6 +1531,67 @@ mod test {
         String::from_utf8_lossy(&out).into_owned()
     }
 
+    /// Installazione vera di Windows, fino a quando risponde il Guest Agent; la
+    /// macchina resta in BISARCA_FUORI (`w/w.bvm`) per altre prove.
+    /// `BISARCA_ISO_REALE=<iso> BISARCA_DRIVER=<virtio-win.iso> BISARCA_TIPO=Windows11_64
+    ///  BISARCA_FUORI=<cartella> cargo test -- --ignored --nocapture installazione_di_windows`
+    #[test]
+    #[ignore]
+    fn installazione_di_windows() {
+        let v = |n: &str| std::env::var(n).unwrap_or_default();
+        let (iso, tipo, fuori) = (v("BISARCA_ISO_REALE"), v("BISARCA_TIPO"), PathBuf::from(v("BISARCA_FUORI")));
+        if iso.is_empty() || tipo.is_empty() || !fuori.is_dir() {
+            eprintln!("variabili non impostate: prova saltata");
+            return;
+        }
+        let percorso = fuori.join("w").join("w.bvm");
+        fs::create_dir_all(percorso.parent().unwrap()).unwrap();
+        let disco = fuori.join("w").join("w.qcow2");
+        crate::supporti::crea_disco(&disco, "qcow2", 64 << 30, false, false).unwrap();
+        let mut vm = Vm::nuova("w", &tipo, 6144, 4, true, Some(iso.clone()), Some(disco.to_string_lossy().into_owned()));
+        vm.uuid = "00000000-0000-4000-8000-0000000e2a00".into();
+        println!("{:?} {:?} tpm {} sb {}", vm.sistema.chipset, vm.sistema.paravirtualizzazione, vm.sistema.tpm, vm.sistema.secure_boot);
+        vm.audio.abilitato = false;
+        vm.non_presidiata = Some(NonPresidiata {
+            iso,
+            utente: "prova".into(),
+            password: "Bisarca-prova1".into(),
+            nome_host: "bisarca-prova".into(),
+            strumenti_ospite: true,
+            iso_driver: v("BISARCA_DRIVER"),
+            in_background: true,
+            ..Default::default()
+        });
+        crate::config::salva_vm(&vm, &percorso).unwrap();
+        let (mut s, avvisi) = avvia(&vm, &percorso, Schermata::Nessuna, &Default::default()).unwrap();
+        println!("avvisi: {avvisi:?}");
+        let qga = cartella_run(&vm.uuid).join("qga.sock");
+        let inizio = Instant::now();
+        while agente(&qga, "guest-get-osinfo").is_none() {
+            assert!(s.viva(), "la macchina si è spenta: {:?}", s.eventi.lock().unwrap());
+            assert!(inizio.elapsed() < Duration::from_secs(120 * 60), "installazione troppo lunga");
+            if inizio.elapsed().as_secs() % 30 < 5 {
+                let _ = comando(&s.qmp, "screendump", json!({"filename": fuori.join("schermo.ppm").to_string_lossy()}));
+                println!("… {} min, eventi {:?}", inizio.elapsed().as_secs() / 60, s.eventi.lock().unwrap());
+            }
+            std::thread::sleep(Duration::from_secs(5));
+        }
+        println!("INSTALLATO dopo {} min: {:?}", inizio.elapsed().as_secs() / 60, agente(&qga, "guest-get-osinfo"));
+        // la si guarda ancora un po', poi si spegne come farebbe l'utente
+        while s.viva() && !fuori.join("spegni").exists() {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        let _ = agente(&qga, "guest-shutdown");
+        let t = Instant::now();
+        while s.viva() && t.elapsed() < Duration::from_secs(180) {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        assert!(!s.viva(), "Windows non si è spento");
+        s.chiudi();
+        let vm2 = non_presidiata::concludi(&percorso).unwrap();
+        assert!(vm2.non_presidiata.is_none() && !fs::read_to_string(&percorso).unwrap().contains("Bisarca-prova1"));
+    }
+
     /// Installazione VERA con la ISO di una distribuzione, dall'inizio al primo
     /// avvio del sistema installato (che deve rispondere al Guest Agent).
     /// `BISARCA_ISO_REALE=<iso> BISARCA_TIPO=Debian_64 [BISARCA_EFI=1]
