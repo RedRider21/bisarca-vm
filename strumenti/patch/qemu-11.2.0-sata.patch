@@ -1,0 +1,322 @@
+Bisarca VM: dischi e lettori SATA collegati e tolti a macchina accesa.
+SPDX-License-Identifier: GPL-2.0-or-later
+Copyright (C) 2026 RedRider21
+
+«device_add» e «device_del» accettano ide-hd e ide-cd sulle porte di ich9-ahci.
+L'ospite riceve gli avvisi di un controller vero (AHCI 1.3: PxSERR.DIAG, PxIS).
+Proprietà nuove: ich9-ahci,bisarca-ports=N (da 1 a 30, 6 se manca) e
+ide-hd/ide-cd,bisarca-hotplug=on (porta segnata come rimovibile, PxCMD.HPCP).
+Applicata da strumenti/costruisci-motore.sh.
+
+--- a/hw/ide/ahci.c
++++ b/hw/ide/ahci.c
+@@ -1657,6 +1657,63 @@
+     g_free(irqs);
+ }
+ 
++/* Bisarca VM: empty ports and removable drives, as VirtualBox does */
++static void ahci_update_hpcp(AHCIDevice *ad)
++{
++    if (!ad->port.master || ad->port.master->hotplug_port) {
++        ad->port_regs.cmd |= PORT_CMD_HPCP;
++    } else {
++        ad->port_regs.cmd &= ~PORT_CMD_HPCP;
++    }
++}
++
++/*
++ * Bisarca VM: SATA hot plug. The guest is told what a real controller reports:
++ * PhyRdy change and "device presence changed" (AHCI 1.3, 3.3.5 and 3.3.12),
++ * then it resets the port and looks at what is there. Both are needed on
++ * removal too: Linux ignores PhyRdy alone for 10 s after probing a drive.
++ */
++static void ahci_presence_changed(AHCIDevice *ad)
++{
++    ad->port_regs.scr_err |= PORT_SERR_DIAG_N | PORT_SERR_DIAG_X;
++    ad->port_regs.irq_stat |= PORT_IRQ_PHYRDY;
++    ahci_trigger_irq(ad->hba, ad, AHCI_PORT_IRQ_BIT_PCS);
++}
++
++void ahci_port_plug(AHCIState *s, DeviceState *dev)
++{
++    AHCIDevice *ad = container_of(IDE_BUS(dev->parent_bus), AHCIDevice, port);
++
++    ahci_update_hpcp(ad);
++    if (!dev->hotplugged) {
++        return;
++    }
++    ahci_reset_port(s, ad->port_no, IDE_RESET_HARDWARE);
++    ahci_presence_changed(ad);
++}
++
++void ahci_port_unplug(AHCIState *s, DeviceState *dev)
++{
++    AHCIDevice *ad = container_of(IDE_BUS(dev->parent_bus), AHCIDevice, port);
++
++    /* stop every request while the drive is still there */
++    ide_bus_reset(&ad->port, IDE_RESET_HARDWARE);
++    ahci_cancel_ncq_requests(ad);
++    if (ad->check_bh) {
++        qemu_bh_delete(ad->check_bh);
++        ad->check_bh = NULL;
++    }
++    ad->port_regs.cmd_issue = 0;
++
++    qdev_unrealize(dev);
++
++    ad->cur_cmd = NULL;
++    ad->done_first_drq = false;
++    ahci_reset_port(s, ad->port_no, IDE_RESET_HARDWARE);
++    ahci_update_hpcp(ad);
++    ahci_presence_changed(ad);
++}
++
+ void ahci_uninit(AHCIState *s)
+ {
+     int i, j;
+@@ -1719,6 +1776,7 @@
+         pr->irq_mask = 0;
+         pr->scr_ctl = 0;
+         pr->cmd = PORT_CMD_SPIN_UP | PORT_CMD_POWER_ON;
++        ahci_update_hpcp(&s->dev[i]);
+         ahci_reset_port(s, i, IDE_RESET_HARDWARE);
+     }
+ }
+--- a/hw/ide/ahci-internal.h
++++ b/hw/ide/ahci-internal.h
+@@ -168,6 +168,7 @@
+ 
+ /* PORT_CMD bits */
+ #define PORT_CMD_ATAPI            (1 << 24) /* Device is ATAPI */
++#define PORT_CMD_HPCP             (1 << 18) /* Hot plug capable port */
+ #define PORT_CMD_LIST_ON          (1 << 15) /* cmd list DMA engine running */
+ #define PORT_CMD_FIS_ON           (1 << 14) /* FIS DMA engine running */
+ #define PORT_CMD_FIS_RX           (1 << 4) /* Enable FIS receive DMA engine */
+@@ -176,6 +177,9 @@
+ #define PORT_CMD_SPIN_UP          (1 << 1) /* Spin up device */
+ #define PORT_CMD_START            (1 << 0) /* Enable port DMA engine */
+ 
++#define PORT_SERR_DIAG_N          (1 << 16) /* PhyRdy change */
++#define PORT_SERR_DIAG_X          (1 << 26) /* Device exchanged */
++
+ #define PORT_CMD_ICC_MASK        (0xfU << 28) /* i/f ICC state mask */
+ #define PORT_CMD_ICC_ACTIVE       (0x1 << 28) /* Put i/f in active state */
+ #define PORT_CMD_ICC_PARTIAL      (0x2 << 28) /* Put i/f in partial state */
+@@ -382,4 +386,7 @@
+ 
+ void ahci_reset(AHCIState *s);
+ 
++void ahci_port_plug(AHCIState *s, DeviceState *dev);
++void ahci_port_unplug(AHCIState *s, DeviceState *dev);
++
+ #endif /* HW_IDE_AHCI_INTERNAL_H */
+--- a/hw/ide/core.c
++++ b/hw/ide/core.c
+@@ -2842,6 +2842,40 @@
+     }
+ }
+ 
++/*
++ * Bisarca VM: the drive goes away while the port stays. Nothing of the old
++ * drive may be left for the next one; the buffers belong to the port.
++ */
++void ide_release_drive(IDEState *s)
++{
++    IDEBus *bus = s->bus;
++
++    if (!s->blk) {
++        return;
++    }
++    ide_cancel_dma_sync(s);
++    blk_drain(s->blk);
++    timer_del(s->sector_write_timer);
++    blk_set_dev_ops(s->blk, NULL, NULL);
++    s->blk = NULL;
++
++    /* a request stopped by an I/O error must not restart on the next drive */
++    bus->error_status = 0;
++    bus->retry_unit = -1;
++    bus->retry_sector_num = 0;
++    bus->retry_nsector = 0;
++
++    s->identify_set = 0;
++    memset(s->identify_data, 0, sizeof(s->identify_data));
++    memset(s->io_buffer, 0, s->io_buffer_total_len);
++    memset(s->smart_selftest_data, 0, 512);
++    memset(&s->events, 0, sizeof(s->events));
++    s->nb_sectors = 0;
++    s->wwn = 0;
++    s->drive_kind = IDE_HD;
++    ide_reset(s, IDE_RESET_HARDWARE);
++}
++
+ void ide_exit(IDEState *s)
+ {
+     timer_free(s->sector_write_timer);
+--- a/hw/ide/ich.c
++++ b/hw/ide/ich.c
+@@ -70,6 +70,8 @@
+ #include "hw/ide/pci.h"
+ #include "hw/ide/ahci-pci.h"
+ #include "ahci-internal.h"
++#include "hw/core/qdev-properties.h"
++#include "hw/core/hotplug.h"
+ 
+ #define ICH9_MSI_CAP_OFFSET     0x80
+ #define ICH9_SATA_CAP_OFFSET    0xA8
+@@ -128,8 +130,16 @@
+     d = ICH9_AHCI(dev);
+     int ret;
+ 
+-    d->ahci.ports = 6;
++    /* Bisarca VM: up to 30, as many as fit in the 4 KiB register BAR */
++    if (d->nports < 1 || d->nports > 30) {
++        error_setg(errp, "bisarca-ports must be between 1 and 30");
++        return;
++    }
++    d->ahci.ports = d->nports;
+     ahci_realize(&d->ahci, DEVICE(dev), pci_get_address_space(dev));
++    for (int i = 0; i < d->ahci.ports; i++) {
++        qbus_set_hotplug_handler(BUS(&d->ahci.dev[i].port), OBJECT(dev));
++    }
+ 
+     pci_config_set_prog_interface(dev->config, AHCI_PROGMODE_MAJOR_REV_1);
+ 
+@@ -176,11 +186,32 @@
+     ahci_uninit(&d->ahci);
+ }
+ 
++/* Bisarca VM: drives can be added and removed while the machine runs */
++static void pci_ich9_plug(const HotplugHandler *handler, DeviceState *dev,
++                          Error **errp)
++{
++    ahci_port_plug(&ICH9_AHCI(handler)->ahci, dev);
++}
++
++static void pci_ich9_unplug(const HotplugHandler *handler, DeviceState *dev,
++                            Error **errp)
++{
++    ahci_port_unplug(&ICH9_AHCI(handler)->ahci, dev);
++}
++
++static const Property ich_ahci_properties[] = {
++    DEFINE_PROP_UINT32("bisarca-ports", AHCIPCIState, nports, 6),
++};
++
+ static void ich_ahci_class_init(ObjectClass *klass, const void *data)
+ {
+     DeviceClass *dc = DEVICE_CLASS(klass);
+     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
++    HotplugHandlerClass *hc = HOTPLUG_HANDLER_CLASS(klass);
+ 
++    hc->plug = pci_ich9_plug;
++    hc->unplug = pci_ich9_unplug;
++    device_class_set_props(dc, ich_ahci_properties);
+     k->realize = pci_ich9_ahci_realize;
+     k->exit = pci_ich9_uninit;
+     k->vendor_id = PCI_VENDOR_ID_INTEL;
+@@ -201,6 +232,7 @@
+     .secure        = true,
+     .interfaces = (const InterfaceInfo[]) {
+         { INTERFACE_CONVENTIONAL_PCI_DEVICE },
++        { TYPE_HOTPLUG_HANDLER },
+         { },
+     },
+ };
+--- a/hw/ide/ide-dev.c
++++ b/hw/ide/ide-dev.c
+@@ -33,13 +33,42 @@
+ static const Property ide_props[] = {
+     DEFINE_PROP_UINT32("unit", IDEDevice, unit, -1),
+     DEFINE_PROP_BOOL("win2k-install-hack", IDEDevice, win2k_install_hack, false),
++    DEFINE_PROP_BOOL("bisarca-hotplug", IDEDevice, hotplug_port, false),
+ };
+ 
++/* Bisarca VM: undo ide_qdev_realize() */
++static void ide_dev_release(IDEDevice *dev)
++{
++    IDEBus *bus = DO_UPCAST(IDEBus, qbus, dev->qdev.parent_bus);
++
++    del_boot_device_path(&dev->qdev, NULL);
++    del_boot_device_lchs(&dev->qdev, NULL);
++    if (bus->master == dev) {
++        ide_release_drive(&bus->ifs[0]);
++        bus->master = NULL;
++    } else if (bus->slave == dev) {
++        ide_release_drive(&bus->ifs[1]);
++        bus->slave = NULL;
++    }
++}
++
++static void ide_qdev_unrealize(DeviceState *qdev)
++{
++    IDEDevice *dev = IDE_DEVICE(qdev);
++
++    ide_dev_release(dev);
++    /* close the image too, as SCSI and virtio disks do */
++    if (dev->conf.blk) {
++        blockdev_mark_auto_del(dev->conf.blk);
++    }
++}
++
+ static void ide_qdev_realize(DeviceState *qdev, Error **errp)
+ {
+     IDEDevice *dev = IDE_DEVICE(qdev);
+     IDEDeviceClass *dc = IDE_DEVICE_GET_CLASS(dev);
+     IDEBus *bus = DO_UPCAST(IDEBus, qbus, qdev->parent_bus);
++    Error *local_err = NULL;
+ 
+     if (dev->unit == -1) {
+         dev->unit = bus->master ? 1 : 0;
+@@ -70,7 +99,12 @@
+         error_setg(errp, "Invalid IDE unit %d", dev->unit);
+         return;
+     }
+-    dc->realize(dev, errp);
++    dc->realize(dev, &local_err);
++    if (local_err) {
++        /* a failed device_add must leave the port free */
++        ide_dev_release(dev);
++        error_propagate(errp, local_err);
++    }
+ }
+ 
+ void ide_dev_initfn(IDEDevice *dev, IDEDriveKind kind, Error **errp)
+@@ -245,6 +279,7 @@
+ {
+     DeviceClass *k = DEVICE_CLASS(klass);
+     k->realize = ide_qdev_realize;
++    k->unrealize = ide_qdev_unrealize;
+     set_bit(DEVICE_CATEGORY_STORAGE, k->categories);
+     k->bus_type = TYPE_IDE_BUS;
+     device_class_set_props(k, ide_props);
+--- a/hw/ide/ide-internal.h
++++ b/hw/ide/ide-internal.h
+@@ -422,6 +422,7 @@
+ uint32_t ide_data_readl(void *opaque, uint32_t addr);
+ 
+ int ide_init_drive(IDEState *s, IDEDevice *dev, IDEDriveKind kind, Error **errp);
++void ide_release_drive(IDEState *s);
+ void ide_exit(IDEState *s);
+ void ide_bus_init_output_irq(IDEBus *bus, qemu_irq irq_out);
+ int ide_init_ioport(IDEBus *bus, ISADevice *isa, int iobase, int iobase2);
+--- a/include/hw/ide/ahci-pci.h
++++ b/include/hw/ide/ahci-pci.h
+@@ -19,6 +19,7 @@
+ 
+     AHCIState ahci;
+     IRQState irq;
++    uint32_t nports; /* Bisarca VM */
+ };
+ 
+ #endif
+--- a/include/hw/ide/ide-dev.h
++++ b/include/hw/ide/ide-dev.h
+@@ -165,6 +165,7 @@
+      */
+     uint16_t rotation_rate;
+     bool win2k_install_hack;
++    bool hotplug_port; /* Bisarca VM: its AHCI port is marked hot-pluggable */
+ };
+ 
+ typedef struct IDEDrive {

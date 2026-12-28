@@ -390,6 +390,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         cartelle: crate::caldo::con_posti(vm.cartelle_condivise.clone()),
         posti: cfg!(unix),
         porte_usb: true,
+        porte_sata: if crate::motore::sata() { qemu::porte_sata(vm) } else { 0 },
         audio_vivo: crate::motore::audio_vivo(),
         ..caldo_vecchio(vm)
     });
@@ -454,6 +455,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         vnc: cfg!(unix).then(|| run.clone()),
         posti: accesa.posti.then(|| run.join("posti")),
         porte_usb: accesa.porte_usb,
+        porte_sata: accesa.porte_sata,
         memoria_condivisa: accesa.memoria_condivisa,
         // «reconnect-ms» esiste dalla 9.2
         reti: (crate::motore::versione_qemu() >= (9, 2)).then(crate::rete::cartella),
@@ -1460,6 +1462,7 @@ mod test {
             vnc: None,
             posti: None,
             porte_usb: true,
+            porte_sata: 0,
             memoria_condivisa: false,
             reti: None,
         };

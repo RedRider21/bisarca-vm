@@ -101,6 +101,13 @@ fn posizioni(c: &Controller) -> Vec<(u32, u32)> {
     }
 }
 
+/// Un controller SATA ha almeno le porte dei dispositivi collegati.
+fn allarga(c: &mut Controller) {
+    if c.bus == TipoBus::Sata {
+        c.porte = c.dispositivi.iter().map(|d| d.porta + 1).chain([c.porte]).max().unwrap_or(1);
+    }
+}
+
 fn prima_libera(c: &Controller) -> Option<(u32, u32)> {
     posizioni(c).into_iter().find(|(p, d)| !c.dispositivi.iter().any(|x| x.porta == *p && x.dispositivo == *d))
 }
@@ -267,9 +274,26 @@ impl Stato {
         self.accesso.pieno() || !self.presenti.contains(&(ci, d.porta, d.dispositivo))
     }
 
+    fn caldo(&self, ci: usize) -> bool {
+        let vm = self.m.borrow();
+        crate::caldo::bus_a_caldo(&vm.uuid, vm.archiviazione[ci].bus)
+    }
+
+    /// Il controller con tutte le porte che può avere: come VirtualBox, un
+    /// controller SATA cresce da solo quando servono altre porte; a macchina
+    /// accesa valgono quelle con cui è partita.
+    fn con_tutte_le_porte(&self, ci: usize) -> Controller {
+        let vm = self.m.borrow();
+        let mut c = vm.archiviazione[ci].clone();
+        if c.bus == TipoBus::Sata {
+            c.porte = if self.accesso.pieno() { 30 } else { crate::caldo::porte_sata(&vm.uuid).max(1) };
+        }
+        c
+    }
+
     /// Il controller accetta dispositivi con la macchina accesa.
     fn a_caldo(&self, ci: usize) -> bool {
-        self.accesso.pieno() || (self.accesso.accesa() && crate::qemu::bus_a_caldo(self.m.borrow().archiviazione[ci].bus))
+        self.accesso.pieno() || (self.accesso.accesa() && self.caldo(ci))
     }
 
     fn mostra_attributi(self: &Rc<Self>) {
@@ -300,7 +324,7 @@ impl Stato {
             }
         }
         self.btn_agg_disp.set_tooltip_text(Some(&tr(if self.accesso.accesa() && corrente.is_some() && !aggiungibile {
-            "Con la macchina accesa QEMU collega nuovi dischi solo ai controller USB e virtio-scsi"
+            "Con la macchina accesa si collegano nuovi dischi solo ai controller SATA, USB e virtio-scsi"
         } else {
             "Aggiungi collegamento"
         })));
@@ -386,7 +410,7 @@ impl Stato {
         };
         let g = griglia();
         // Posizione: tutte quelle libere più quella attuale.
-        let libere: Vec<(u32, u32)> = posizioni(&c)
+        let libere: Vec<(u32, u32)> = posizioni(&self.con_tutte_le_porte(ci))
             .into_iter()
             .filter(|(p, x)| (*p == d.porta && *x == d.dispositivo) || !c.dispositivi.iter().any(|y| y.porta == *p && y.dispositivo == *x))
             .collect();
@@ -413,9 +437,10 @@ impl Stato {
             pos.connect_selected_notify(move |dd| {
                 if let Some((p, x)) = libere.get(dd.selected() as usize) {
                     let mut vm = s.m.borrow_mut();
-                    let disp = &mut vm.archiviazione[ci].dispositivi[di];
-                    disp.porta = *p;
-                    disp.dispositivo = *x;
+                    let c = &mut vm.archiviazione[ci];
+                    c.dispositivi[di].porta = *p;
+                    c.dispositivi[di].dispositivo = *x;
+                    allarga(c);
                 }
             });
         }
@@ -612,9 +637,8 @@ impl Stato {
     fn aggiungi_dispositivo(self: &Rc<Self>, tipo: TipoDispositivo) {
         let Some(ci) = self.controller_corrente() else { return };
         let (libera, bus) = {
-            let vm = self.m.borrow();
-            let c = &vm.archiviazione[ci];
-            (prima_libera(c), c.bus)
+            let c = self.con_tutte_le_porte(ci);
+            (prima_libera(&c), c.bus)
         };
         let Some((p, d)) = libera else {
             avviso(self.finestra.borrow().as_ref(), "Il controller non ha più porte libere.");
@@ -638,6 +662,7 @@ impl Stato {
                     live_cd: false,
                     passthrough: false,
                 });
+                allarga(&mut vm.archiviazione[ci]);
                 let di = vm.archiviazione[ci].dispositivi.len() - 1;
                 drop(vm);
                 s.sel.set(Selezione::Dispositivo(ci, di));

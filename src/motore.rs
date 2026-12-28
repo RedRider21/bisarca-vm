@@ -77,7 +77,7 @@ fn ha_modifica(nome: &str) -> bool {
 
 /// Quali comandi aggiunti da Bisarca mancano al QEMU in uso.
 pub fn modifiche_mancanti() -> Vec<&'static str> {
-    ["limite-cpu", "audio", "rete"].into_iter().filter(|m| !ha_modifica(m)).collect()
+    ["limite-cpu", "audio", "rete", "sata"].into_iter().filter(|m| !ha_modifica(m)).collect()
 }
 
 /// Versione del firmware UEFI incluso, da `VERSIONI.txt`: «2026.11+ds-1» → 2026.11.
@@ -90,6 +90,11 @@ pub fn versione_ovmf() -> Option<String> {
 /// Il QEMU in uso sa spegnere uscita e ingresso audio (comando «bisarca-audio»).
 pub fn audio_vivo() -> bool {
     ha_modifica("audio")
+}
+
+/// Il QEMU in uso collega i dischi SATA a macchina accesa e ha fino a 30 porte.
+pub fn sata() -> bool {
+    ha_modifica("sata")
 }
 
 /// Il QEMU in uso sa limitare l'uso della CPU (comando «bisarca-limite-cpu»).

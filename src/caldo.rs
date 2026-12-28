@@ -71,8 +71,9 @@ pub fn fondi(disco: &Vm, voluta: &Vm, accesso: Accesso) -> Vm {
         a.cavo_collegato = b.cavo_collegato;
         a.inoltro_porte = b.inoltro_porte.clone();
     }
+    let vm_uuid = v.uuid.clone();
     for (a, b) in v.archiviazione.iter_mut().zip(&voluta.archiviazione) {
-        let a_caldo = accesso.accesa() && qemu::bus_a_caldo(a.bus);
+        let a_caldo = accesso.accesa() && bus_a_caldo(&vm_uuid, a.bus);
         if a_caldo {
             a.dispositivi.retain(|d| !d.collegabile_a_caldo || trova(&b.dispositivi, d).is_some());
         }
@@ -83,7 +84,12 @@ pub fn fondi(disco: &Vm, voluta: &Vm, accesso: Accesso) -> Vm {
                     d.live_cd = n.live_cd;
                 }
                 Some(_) => {}
-                None if a_caldo => a.dispositivi.push(n.clone()),
+                None if a_caldo => {
+                    if a.bus == TipoBus::Sata {
+                        a.porte = a.porte.max(n.porta + 1);
+                    }
+                    a.dispositivi.push(n.clone());
+                }
                 None => {}
             }
         }
@@ -101,6 +107,16 @@ pub fn fondi(disco: &Vm, voluta: &Vm, accesso: Accesso) -> Vm {
 pub fn file_cambiato(percorso: &Path, visto: &mut Option<std::time::SystemTime>) -> bool {
     let adesso = fs::metadata(percorso).and_then(|m| m.modified()).ok();
     adesso.is_some() && visto.replace(adesso.unwrap()) != adesso
+}
+
+/// Il controller della macchina accesa prende e lascia dischi anche adesso.
+pub fn bus_a_caldo(uuid: &str, bus: TipoBus) -> bool {
+    qemu::bus_a_caldo(bus) || (bus == TipoBus::Sata && porte_sata(uuid) > 0)
+}
+
+/// Porte SATA della macchina accesa utilizzabili a caldo.
+pub fn porte_sata(uuid: &str) -> u32 {
+    accesa(uuid).map_or(0, |a| a.porte_sata)
 }
 
 /// Stesse impostazioni (lo stato non conta).
@@ -133,6 +149,9 @@ pub struct Accesa {
     pub posti: bool,
     /// Uscita e ingresso si cambiano subito (`esecuzione::applica_audio`).
     pub audio_vivo: bool,
+    /// Porte di ogni controller SATA, che allora si usano anche a caldo
+    /// (`motore::sata`); 0 = no.
+    pub porte_sata: u32,
     /// Dispositivi USB su porte fisse (`qemu::porta_disco_usb`).
     pub porte_usb: bool,
     /// Memoria condivisa per virtiofs (ospiti Windows).
@@ -442,8 +461,14 @@ fn aggiungi_unita(sock: &Path, vm: &Vm, ci: usize, c: &crate::vm::Controller, d:
     let dev = match c.bus {
         TipoBus::VirtioScsi if ottico => format!("scsi-cd,drive={nome},bus=ctl{ci}.0,scsi-id={}", d.porta),
         TipoBus::VirtioScsi => format!("scsi-hd{ssd}{insieme},drive={nome},bus=ctl{ci}.0,scsi-id={}", d.porta),
+        TipoBus::Sata if porte_sata(&vm.uuid) == 0 => return Err("il controller SATA di questa macchina non accetta dischi a caldo: sarà collegato dal prossimo avvio.".into()),
+        TipoBus::Sata if d.porta >= porte_sata(&vm.uuid) => return Err("la macchina è partita con meno porte SATA: sarà collegato dal prossimo avvio.".into()),
+        TipoBus::Sata => {
+            let (tipo, ssd) = if ottico { ("ide-cd", "") } else { ("ide-hd", ssd) };
+            format!("{tipo}{ssd}{insieme},drive={nome},bus=ctl{ci}.{}{}", d.porta, qemu::SATA_REMOVIBILE)
+        }
         TipoBus::Usb => format!("usb-storage{insieme},drive={nome},{}", qemu::porta_disco_usb(vm, ci, d.porta, accesa(&vm.uuid).is_some_and(|a| a.porte_usb))),
-        _ => return Err("QEMU collega a macchina accesa solo dischi e lettori USB e virtio-scsi: sarà collegato dal prossimo avvio.".into()),
+        _ => return Err("QEMU collega a macchina accesa solo dischi e lettori SATA, USB e virtio-scsi: sarà collegato dal prossimo avvio.".into()),
     };
     // «drive_add» dice OK, oppure il motivo
     monitor(sock, &format!("drive_add 0 {}", fra_virgolette(&spec)))?;
@@ -746,7 +771,7 @@ pub mod test {
             fs::write(dir.join(c).join("file"), f).unwrap();
         }
         let percorso_disco = |n: &str| dir.join(n).to_string_lossy().into_owned();
-        for n in ["a b.qcow2", "c,d.qcow2"] {
+        for n in ["a b.qcow2", "c,d.qcow2", "s,a ta.qcow2"] {
             crate::supporti::crea_disco(Path::new(&percorso_disco(n)), "qcow2", 32 << 20, false, false).unwrap();
         }
         let mut vm = Vm::nuova(nome, so, 512, 1, false, Some(iso.clone()), None);
@@ -770,6 +795,10 @@ pub mod test {
         vm.porte_seriali[0].connetti_esistente = false;
         let seriale = dir.join("s");
         vm.porte_seriali[0].percorso = seriale.to_string_lossy().into_owned();
+        // la ISO dell'avvio può stare sull'IDE: serve comunque un controller SATA
+        if !vm.archiviazione.iter().any(|c| c.bus == TipoBus::Sata) {
+            vm.archiviazione.push(Controller { nome: "SATA".into(), bus: TipoBus::Sata, modello: "AHCI".into(), porte: 9, cache_host: false, dispositivi: vec![] });
+        }
         for (bus, m) in [(TipoBus::VirtioScsi, "VirtIO"), (TipoBus::Usb, "USB")] {
             vm.archiviazione.push(Controller { nome: m.into(), bus, modello: m.into(), porte: 8, cache_host: true, dispositivi: vec![] });
         }
@@ -798,6 +827,10 @@ pub mod test {
         v2.archiviazione[vs].dispositivi.push(nuovo(2, TipoDispositivo::DiscoFisso, Some(percorso_disco("a b.qcow2"))));
         v2.archiviazione[vs].dispositivi.push(nuovo(3, TipoDispositivo::LettoreOttico, Some(iso.clone())));
         v2.archiviazione[usb].dispositivi.push(nuovo(0, TipoDispositivo::DiscoFisso, Some(percorso_disco("c,d.qcow2"))));
+        // SATA: un disco sulla porta 4 e un lettore vuoto sulla 5
+        let sata = ctl(&v2, TipoBus::Sata);
+        v2.archiviazione[sata].dispositivi.push(nuovo(4, TipoDispositivo::DiscoFisso, Some(percorso_disco("s,a ta.qcow2"))));
+        v2.archiviazione[sata].dispositivi.push(nuovo(5, TipoDispositivo::LettoreOttico, None));
         // due lettori USB: uno col disco, uno vuoto
         v2.archiviazione[usb].dispositivi.push(nuovo(1, TipoDispositivo::LettoreOttico, Some(iso.clone())));
         v2.archiviazione[usb].dispositivi.push(nuovo(2, TipoDispositivo::LettoreOttico, None));
@@ -848,6 +881,13 @@ pub mod test {
         v3.rete[0].nome = format!("prova{base}");
         v3.archiviazione[vs].dispositivi.retain(|d| d.porta != 2);
         v3.archiviazione[vs].dispositivi.iter_mut().find(|d| d.porta == 3).unwrap().supporto = None;
+        // SATA: il disco ricorda quello che si scrive; poi il lettore riceve un disco
+        let ata = |dentro: &dyn Fn(&str) -> String, classe: &str| dentro(&format!("for s in /sys/class/block/{classe}*; do readlink -f $s | grep -q /ata && echo ${{s##*/}}; done; true")).split_whitespace().map(String::from).collect::<Vec<_>>();
+        let dischi = ata(&dentro, "sd");
+        assert_eq!(dischi.len(), 1, "disco SATA");
+        dentro(&format!("echo segno-sata | dd of=/dev/{} 2>/dev/null; sync", dischi[0]));
+        let letto = |dentro: &dyn Fn(&str) -> String, d: &str| dentro(&format!("dd if=/dev/{d} bs=10 count=1 2>/dev/null"));
+        v3.archiviazione[sata].dispositivi.iter_mut().find(|d| d.porta == 5).unwrap().supporto = Some(iso.clone());
         // nei lettori USB: via il disco dal primo, dentro nel secondo
         v3.archiviazione[usb].dispositivi.iter_mut().find(|d| d.porta == 1).unwrap().supporto = None;
         v3.archiviazione[usb].dispositivi.iter_mut().find(|d| d.porta == 2).unwrap().supporto = Some(iso.clone());
@@ -871,11 +911,24 @@ pub mod test {
         let mut v4 = v3.clone();
         v4.rete[0].connessione = Connessione::Nat;
         v4.archiviazione[usb].dispositivi.retain(|d| d.porta != 1);
+        // il lettore SATA aveva il disco; ora il disco cambia porta
+        assert!(ata(&dentro, "sr").iter().any(|l| firma(l) == "CD001"), "lettore SATA");
+        v4.archiviazione[sata].dispositivi.iter_mut().find(|d| d.porta == 4).unwrap().porta = 3;
         v4.rete[0].inoltro_porte = vec![regola(base + 1)];
         assert_eq!(applica(&v3, &v4, &v4.cartelle_condivise, &percorso), Vec::<String>::new());
         dentro("udhcpc -i eth0 -n -q -s /bin/dhcp -t 5 -T 1");
         assert!(pagina(base + 1).contains("ciao-dalla-macchina"));
         assert_eq!(usb_ottici(&dentro).len(), 1);
+        let aspetta_sata = |n: usize| {
+            let inizio = Instant::now();
+            while ata(&dentro, "sd").len() != n || (n > 0 && letto(&dentro, &ata(&dentro, "sd")[0]) != "segno-sata") {
+                assert!(inizio.elapsed() < Duration::from_secs(25), "dischi SATA: {:?}", ata(&dentro, "sd"));
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        };
+        // la porta vecchia sparisce dopo qualche secondo, la nuova c'è già
+        std::thread::sleep(Duration::from_secs(1));
+        aspetta_sata(1);
 
         // lo stato si salva e si riprende con i dispositivi di adesso
         dentro("umount '/mnt/seconda, \"x'; echo memoria > /tmp/segno");
@@ -902,6 +955,11 @@ pub mod test {
         assert_eq!(applica(&v5, &v5, &v5.cartelle_condivise, &percorso), Vec::<String>::new());
         assert_eq!(dentro("cat /tmp/segno"), "memoria", "{}", coda_registro(&percorso, 9));
         assert_eq!(firma(&usb_ottici(&dentro)[0]), "CD001", "lettore USB dopo il ripristino");
+        aspetta_sata(1);
+        let mut v6 = v5.clone();
+        v6.archiviazione[sata].dispositivi.retain(|d| d.porta != 3);
+        assert_eq!(applica(&v5, &v6, &v6.cartelle_condivise, &percorso), Vec::<String>::new());
+        aspetta_sata(0);
         std::thread::sleep(Duration::from_secs(1));
         assert_eq!((monta("seconda, \"x"), monta("quarta")), ("due".into(), "tre".into()));
         let _ = comando(&s.qmp, "quit", json!({}));

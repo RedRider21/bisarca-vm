@@ -428,6 +428,19 @@ sviluppo non ha un lettore: verificati solo argomenti e interfaccia.
 - Il menu «Aggiungi collegamento» offre solo ciò che il controller accetta (VirtualBox rifiuta floppy su USB e ottici su NVMe).
 - Prove dal vivo: `a_caldo_q35`, `a_caldo_piix`, `a_caldo_virtiofs` (USB 3.0, 2.0, 1.1).
 
+## Dischi SATA a caldo (punto 25, 28/12/2026)
+
+- `strumenti/patch/qemu-11.2.0-sata.patch`: `ich9-ahci` diventa il gestore del collegamento a caldo delle sue porte e
+  `ide-hd`/`ide-cd` si possono togliere (`ide_release_drive`: niente del disco vecchio resta per il successivo).
+- L'ospite riceve PxSERR.DIAG.N e X, PxIS.PRCS e PCS, anche alla rimozione: per 10 s dopo il riconoscimento di un disco
+  Linux ignora PRCS da solo. PxCMD.HPCP sulle porte vuote e sui dischi «Collegabile a caldo» (`bisarca-hotplug=on`).
+- Rimozione improvvisa, come VirtualBox: le richieste in corso si annullano. Provata sotto carico, in pausa e con la macchina
+  ferma per un errore di scrittura. Linux impiega circa 12 s a dichiarare perso un disco che stava usando.
+- `bisarca-ports` (1-30, 6 se manca): prima un disco oltre la sesta porta non faceva partire la macchina. Il numero sta in
+  `Accesa::porte_sata`, perché lo stato si riapre solo con lo stesso; 0 = stato vecchio o QEMU senza modifica, niente a caldo.
+- Nelle Impostazioni il numero di porte cresce da solo quando si aggiunge un disco.
+- Prove: `riferimenti/strumenti/sata.py` e `sata2.py` (solo QEMU), `caldo::test::a_caldo_*` (Bisarca).
+
 ## Salva lo stato e cartelle condivise
 
 Provato il 20/12/2026: senza cartelle lo stato si salva e riprende (file in RAM conservato). Con virtio-9p

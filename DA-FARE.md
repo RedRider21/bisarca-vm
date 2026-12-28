@@ -63,7 +63,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 
 **F. Periferiche con limiti**
 - [x] 24. Lettori ottici su controller USB (avvio BIOS e UEFI, cambio disco, a caldo, stato salvato; porte USB fisse). Passthrough da provare con un lettore vero
-- [ ] 25. Dischi SATA collegabili a caldo
+- [x] 25. Dischi e lettori SATA collegabili a caldo, fino a 30 porte (quarta modifica in C a QEMU; provata anche togliendo il disco durante le scritture). Windows con il punto 28
 - [ ] 26. Interruttori che QEMU tiene sempre accesi o lega ad altro: I/O APIC, paginazione nidificata, uscita audio senza ingresso
 
 **G. Prove da fare**
@@ -85,7 +85,7 @@ Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasport
 ## ▶ RIPARTIRE DA QUI (27/12/2026)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
 Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Fatto il punto 7 (controlla aggiornamenti). Fatto il punto 8 (ripristina tutti gli avvisi). Fatto il punto 9 (Aiuto). Fatto il punto 10 (Base/Esperto). Fatto il punto 11 (icone nei menu, macchine inaccessibili). Fatto il punto 12 (selezione multipla e trascinamento). Fatto il punto 13 (impostazioni a macchina accesa). Fatto il punto 15 (istantanee). Prossimo: **punto 16**, strumento Supporti.
-Fatto il punto 16 (strumento Supporti, selettore, generatore ISO, tipi di disco). Fatto il punto 17 (scheda Registri, finestra sganciata, «Mostra log»). Fatto il punto 18 (Risorse). Fatto il punto 36 (ridisegno inutile). Fatto il punto 19 (Estensioni e Cloud). Fatto il punto 20 (registrazione con puntatore e più schermi). Fatto il punto 21 (importa OVA/OVF). Fatto il punto 22 (macchine di VirtualBox). Fatto il punto 23 (esporta OVA/OVF). Fatto il punto 24 (lettori ottici USB). **Prossimo: punto 25, dischi SATA collegabili a caldo.**
+Fatto il punto 16 (strumento Supporti, selettore, generatore ISO, tipi di disco). Fatto il punto 17 (scheda Registri, finestra sganciata, «Mostra log»). Fatto il punto 18 (Risorse). Fatto il punto 36 (ridisegno inutile). Fatto il punto 19 (Estensioni e Cloud). Fatto il punto 20 (registrazione con puntatore e più schermi). Fatto il punto 21 (importa OVA/OVF). Fatto il punto 22 (macchine di VirtualBox). Fatto il punto 23 (esporta OVA/OVF). Fatto il punto 24 (lettori ottici USB). Fatto il punto 25 (SATA a caldo). **Prossimo: punto 26, interruttori che QEMU tiene sempre accesi.**
 Fatto anche l'audio a macchina accesa (secondo comando in C dentro QEMU, approvato dall'utente il 27/12/2026).
 Piccolo difetto visto: nell'elenco delle cartelle condivise le colonne delle righe non sono allineate con le intestazioni.
 **Alla prossima pubblicazione (richiesto il 27/12/2026):** README su GitHub e sito (italiano e inglese) devono menzionare ed elencare tutte le parti software scritte ex novo per dare funzioni che in QEMU non esistevano (elenco ricavato dal codice, distinguendo ciò che QEMU faceva già). Testi già scritti in README («Scritto ex novo per Bisarca») e nel sito (sezione `novita`), da pubblicare con la prossima versione: aggiornarli a ogni parte nuova.

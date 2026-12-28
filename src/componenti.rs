@@ -132,7 +132,7 @@ pub fn rileva() -> Vec<Componente> {
     let mancano = motore::modifiche_mancanti();
     v.push(Componente {
         nome: "Comandi di Bisarca in QEMU",
-        serve: "Limite di esecuzione della CPU, uscita e ingresso audio a macchina accesa, traffico di rete senza agente.",
+        serve: "Limite di esecuzione della CPU, uscita e ingresso audio a macchina accesa, traffico di rete senza agente, dischi SATA a macchina accesa.",
         attivo: mancano.is_empty(),
         versione: String::new(),
         origine: if mancano.is_empty() { "Incluso in Bisarca".into() } else { String::new() },

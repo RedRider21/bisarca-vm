@@ -79,7 +79,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Voce | Bisarca | In QEMU | Stato |
 |---|---|---|---|
 | Controller IDE (PIIX3, PIIX4, ICH6) | sì | IDE della macchina | ✅ |
-| Controller SATA (AHCI) | sì | `ich9-ahci` | ✅ |
+| Controller SATA (AHCI) | sì | `ich9-ahci`, fino a 30 porte (6 con un QEMU di sistema) | ✅ |
 | Controller SCSI LsiLogic | sì | `lsi53c895a` | ✅ |
 | Controller SCSI BusLogic | no | QEMU non lo emula | — |
 | LsiLogic SAS | sì (nuovo in 0.3.0) | `mptsas1068` | ✅ |
@@ -90,7 +90,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | USB | sì | `usb-storage`; `usb-bot` + `scsi-block` per il Passthrough | ✅ dischi e lettori ottici, provati con USB 1.1, 2.0 e 3.0, BIOS e UEFI; ⚠️ Passthrough da provare con un lettore vero |
 | Numero di porte, usa cache I/O dell'host | sì | `cache=writeback` / `none` | ✅ |
 | Disco a stato solido | sì | `rotation_rate=1` | ✅ |
-| Collegabile a caldo | sì | `drive_add` + `device_add` / `device_del` | ✅ USB e virtio-scsi, provati con un Linux acceso; ⚠️ QEMU non lo permette su SATA, IDE, SCSI, SAS, NVMe |
+| Collegabile a caldo | sì | `drive_add` + `device_add` / `device_del` | ✅ SATA (modifica nostra a QEMU, come VirtualBox), USB e virtio-scsi, provati con un Linux acceso; IDE, SCSI, SAS e NVMe no |
 | Live CD/DVD | sì | — | salvata; in QEMU il disco nel lettore resta comunque inserito al riavvio dell'ospite |
 | Lettore ottico dell'host | sì | — | 🔜 |
 | Formati disco | VDI, VMDK, VHD, QCOW2, RAW | `qemu-img` | ✅ creazione, copia e ingrandimento provati in ogni formato |

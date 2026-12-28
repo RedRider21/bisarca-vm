@@ -143,6 +143,9 @@ pub struct Avvio {
     /// Posti per le cartelle condivise a caldo (cartella con i collegamenti);
     /// None con uno stato salvato da una versione che non li aveva.
     pub posti: Option<PathBuf>,
+    /// Porte di ogni controller SATA; 0 se il QEMU in uso, o la macchina dello
+    /// stato salvato, non ha la modifica per il SATA a caldo.
+    pub porte_sata: u32,
     /// Porte USB fisse; no con uno stato salvato da una versione che non le aveva.
     pub porte_usb: bool,
     /// Lo stato salvato aveva la memoria condivisa per virtiofs.
@@ -207,7 +210,12 @@ pub fn nome_unita(controller: usize, d: &crate::vm::Collegamento) -> String {
     format!("d{controller}_{}_{}", d.porta, d.dispositivo)
 }
 
-/// I bus che QEMU sa collegare e scollegare a macchina accesa.
+/// La porta di questo disco SATA è segnata come rimovibile (Windows lo mostra
+/// in «Rimozione sicura dell'hardware»), come fa VirtualBox.
+pub const SATA_REMOVIBILE: &str = ",bisarca-hotplug=on";
+
+/// I bus che ogni QEMU sa collegare e scollegare a macchina accesa (per il
+/// SATA serve la modifica di Bisarca: `caldo::bus_a_caldo`).
 pub fn bus_a_caldo(bus: TipoBus) -> bool {
     matches!(bus, TipoBus::Usb | TipoBus::VirtioScsi)
 }
@@ -250,6 +258,16 @@ pub fn porte_host_usb(vm: &Vm) -> Vec<usize> {
     let tutte = if controller_usb(vm) == ControllerUsb::Ehci { 2..=4 } else { 10..=15 };
     let rete: Vec<usize> = (0..vm.rete.len()).filter(|&i| vm.rete[i].abilitata && vm.rete[i].modello == ModelloScheda::Usb).filter_map(|i| porta_rete_usb(vm, i)).collect();
     tutte.rev().filter(|p| !rete.contains(p)).collect()
+}
+
+/// Porte del controller SATA di un QEMU senza la modifica di Bisarca.
+const PORTE_SATA_QEMU: u32 = 6;
+
+/// Quante porte SATA dare alla macchina: quelle delle Impostazioni, almeno 6
+/// (così c'è posto per i dischi a caldo), al massimo le 30 di VirtualBox.
+pub fn porte_sata(vm: &Vm) -> u32 {
+    let sata = vm.archiviazione.iter().filter(|c| c.bus == TipoBus::Sata);
+    sata.flat_map(|c| c.dispositivi.iter().map(|d| d.porta + 1).chain([c.porte])).max().unwrap_or(0).clamp(PORTE_SATA_QEMU, 30)
 }
 
 /// Dove sta la cartella condivisa del posto `k` sul bus PCI della macchina.
@@ -708,7 +726,13 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     for (ci, c) in vm.archiviazione.iter().enumerate() {
         let id = format!("ctl{ci}");
         match c.bus {
-            TipoBus::Sata => arg(&["-device", &format!("ich9-ahci,id={id}")]),
+            TipoBus::Sata => {
+                let porte = if avvio.porte_sata > 0 { format!(",bisarca-ports={}", avvio.porte_sata) } else { String::new() };
+                arg(&["-device", &format!("ich9-ahci,id={id}{porte}")]);
+                if let Some(d) = c.dispositivi.iter().find(|d| d.porta >= avvio.porte_sata.max(PORTE_SATA_QEMU)) {
+                    return Err(format!("Il QEMU in uso ha solo {PORTE_SATA_QEMU} porte SATA: sposta su una porta libera il dispositivo di {} ({}), oppure usa il QEMU incluso nel pacchetto di Bisarca.", c.nome, c.nome_posizione(d.porta, d.dispositivo)));
+                }
+            }
             TipoBus::Scsi => {
                 let dev = if c.modello.contains("MegaRAID") {
                     "megasas"
@@ -854,11 +878,13 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                 }
             } else {
                 // il nome serve a toglierlo a macchina accesa
-                let nome = if bus_a_caldo(c.bus) && !(passa && c.bus == TipoBus::Usb) { format!(",id=x{drive}") } else { String::new() };
-                arg(&["-device", &format!("{dev}{}{bi}{nome}", condiviso(d))]);
+                let sata = c.bus == TipoBus::Sata && avvio.porte_sata > 0;
+                let caldo = if sata && d.collegabile_a_caldo { SATA_REMOVIBILE } else { "" };
+                let nome = if (sata || bus_a_caldo(c.bus)) && !(passa && c.bus == TipoBus::Usb) { format!(",id=x{drive}") } else { String::new() };
+                arg(&["-device", &format!("{dev}{}{bi}{nome}{caldo}", condiviso(d))]);
             }
-            if d.collegabile_a_caldo && c.bus == TipoBus::Sata {
-                avvisi.push("Il collegamento a caldo dei dischi SATA non è supportato da QEMU.".into());
+            if d.collegabile_a_caldo && c.bus == TipoBus::Sata && avvio.porte_sata == 0 && avvio.stato_salvato.is_none() {
+                avvisi.push("Il collegamento a caldo dei dischi SATA richiede il QEMU incluso nel pacchetto di Bisarca.".into());
             }
         }
     }
@@ -1093,7 +1119,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, registro_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, audio_vivo: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, porte_usb: true, memoria_condivisa: false, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, registro_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, audio_vivo: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, porte_sata: 6, porte_usb: true, memoria_condivisa: false, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -1322,7 +1348,23 @@ mod test {
         assert!(contiene(&c, "ide-hd,rotation_rate=1,drive=d0_0_0,bus=ide.0,unit=0"));
         assert!(ha(&c, ("-drive", "if=none,id=d0_1_0,media=cdrom,readonly=on")));
         assert!(contiene(&c, "ide-cd,drive=d0_1_0,bus=ide.1,unit=0"));
-        assert!(ha(&c, ("-device", "ich9-ahci,id=ctl1")));
+        assert!(ha(&c, ("-device", "ich9-ahci,id=ctl1,bisarca-ports=6")));
+        assert!(c.argomenti.iter().any(|a| a.contains("bus=ctl1.0") && a.ends_with(",id=xd1_0_0")));
+        // più porte, disco rimovibile, e un QEMU senza la modifica
+        {
+            let mut v = vm.clone();
+            v.archiviazione[1].dispositivi[0].collegabile_a_caldo = true;
+            v.archiviazione[1].dispositivi[0].porta = 11;
+            assert_eq!((porte_sata(&vm), porte_sata(&v)), (6, 12));
+            let c = comando(&v, &amb(), &Avvio { porte_sata: 12, ..avvio() }).unwrap();
+            assert!(ha(&c, ("-device", "ich9-ahci,id=ctl1,bisarca-ports=12")));
+            assert!(c.argomenti.iter().any(|a| a.contains("bus=ctl1.11") && a.ends_with(",id=xd1_11_0,bisarca-hotplug=on")));
+            let senza = Avvio { porte_sata: 0, ..avvio() };
+            assert!(comando(&v, &amb(), &senza).unwrap_err().contains("solo 6 porte"));
+            v.archiviazione[1].dispositivi[0].porta = 5;
+            let c = comando(&v, &amb(), &senza).unwrap();
+            assert!(ha(&c, ("-device", "ich9-ahci,id=ctl1")) && !contiene(&c, "bisarca-hotplug") && c.avvisi.iter().any(|a| a.contains("a caldo dei dischi SATA")));
+        }
         assert!(contiene(&c, "bus=ctl1.0"));
         assert!(contiene(&c, "lsi53c895a,id=ctl2"));
         assert!(contiene(&c, "nvme,drive=d3_0_0"));
