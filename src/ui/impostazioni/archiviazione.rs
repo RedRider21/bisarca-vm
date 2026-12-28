@@ -132,6 +132,15 @@ fn nuovo_controller(bus: TipoBus) -> Controller {
     Controller { nome: bus.etichetta().to_string(), bus, modello: modello.to_string(), porte, cache_host: cache, dispositivi: vec![] }
 }
 
+/// Che cosa si può collegare a un controller (provato con VirtualBox 7.2.24).
+fn accettati(bus: TipoBus) -> &'static [TipoDispositivo] {
+    match bus {
+        TipoBus::Floppy => &[TipoDispositivo::LettoreFloppy],
+        TipoBus::Nvme => &[TipoDispositivo::DiscoFisso],
+        _ => &[TipoDispositivo::DiscoFisso, TipoDispositivo::LettoreOttico],
+    }
+}
+
 fn icona_dispositivo(t: TipoDispositivo) -> &'static str {
     match t {
         TipoDispositivo::DiscoFisso => "disco",
@@ -196,6 +205,7 @@ struct Stato {
     attributi: gtk::Box,
     btn_rimuovi_ctl: gtk::Button,
     btn_agg_disp: gtk::MenuButton,
+    menu_disp: gio::Menu,
     btn_rimuovi_disp: gtk::Button,
     righe: RefCell<Vec<Selezione>>,
     blocco: Cell<bool>,
@@ -277,6 +287,18 @@ impl Stato {
         let corrente = self.controller_corrente();
         let aggiungibile = corrente.is_some_and(|ci| self.a_caldo(ci));
         self.btn_agg_disp.set_sensitive(aggiungibile);
+        // solo quello che il controller accetta, come VirtualBox
+        self.menu_disp.remove_all();
+        if let Some(bus) = corrente.map(|ci| self.m.borrow().archiviazione[ci].bus) {
+            for t in accettati(bus) {
+                let (testo, azione) = match t {
+                    TipoDispositivo::DiscoFisso => ("Disco fisso...", "arch-sez.dispositivo::disco"),
+                    TipoDispositivo::LettoreOttico => ("Lettore ottico", "arch-sez.dispositivo::ottico"),
+                    TipoDispositivo::LettoreFloppy => ("Lettore floppy", "arch-sez.dispositivo::floppy"),
+                };
+                self.menu_disp.append(Some(&tr(testo)), Some(azione));
+            }
+        }
         self.btn_agg_disp.set_tooltip_text(Some(&tr(if self.accesso.accesa() && corrente.is_some() && !aggiungibile {
             "Con la macchina accesa QEMU collega nuovi dischi solo ai controller USB e virtio-scsi"
         } else {
@@ -598,8 +620,7 @@ impl Stato {
             avviso(self.finestra.borrow().as_ref(), "Il controller non ha più porte libere.");
             return;
         };
-        if (tipo == TipoDispositivo::LettoreFloppy) != (bus == TipoBus::Floppy) {
-            avviso(self.finestra.borrow().as_ref(), "I lettori floppy vanno collegati al controller Floppy, gli altri dispositivi agli altri controller.");
+        if !accettati(bus).contains(&tipo) {
             return;
         }
         let inserisci = {
@@ -709,9 +730,6 @@ pub fn archiviazione(m: &Modello, glob: Rc<RefCell<Globale>>, finestra: Rc<RefCe
     agg_disp.set_tooltip_text(Some(&tr("Aggiungi collegamento")));
     agg_disp.add_css_class("flat");
     let menu_disp = gio::Menu::new();
-    menu_disp.append(Some(&tr("Disco fisso...")), Some("arch-sez.dispositivo::disco"));
-    menu_disp.append(Some(&tr("Lettore ottico")), Some("arch-sez.dispositivo::ottico"));
-    menu_disp.append(Some(&tr("Lettore floppy")), Some("arch-sez.dispositivo::floppy"));
     agg_disp.set_menu_model(Some(&menu_disp));
     let rim_disp = pulsante_icona("rimuovi-collegamento", "Rimuovi collegamento");
     pulsanti.append(&agg_ctl);
@@ -744,6 +762,7 @@ pub fn archiviazione(m: &Modello, glob: Rc<RefCell<Globale>>, finestra: Rc<RefCe
         attributi,
         btn_rimuovi_ctl: rim_ctl.clone(),
         btn_agg_disp: agg_disp.clone(),
+        menu_disp,
         btn_rimuovi_disp: rim_disp.clone(),
         righe: RefCell::new(Vec::new()),
         blocco: Cell::new(false),

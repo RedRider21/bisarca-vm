@@ -87,7 +87,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | NVMe | sì | `nvme` | ✅ |
 | virtio-scsi | sì | `virtio-scsi-pci` | ✅ |
 | Floppy (I82078) | sì | `isa-fdc` / `floppy` | ✅ |
-| USB | sì | `usb-storage` | ✅ dischi; ⚠️ lettori ottici USB non ancora |
+| USB | sì | `usb-storage`; `usb-bot` + `scsi-block` per il Passthrough | ✅ dischi e lettori ottici, provati con USB 1.1, 2.0 e 3.0, BIOS e UEFI; ⚠️ Passthrough da provare con un lettore vero |
 | Numero di porte, usa cache I/O dell'host | sì | `cache=writeback` / `none` | ✅ |
 | Disco a stato solido | sì | `rotation_rate=1` | ✅ |
 | Collegabile a caldo | sì | `drive_add` + `device_add` / `device_del` | ✅ USB e virtio-scsi, provati con un Linux acceso; ⚠️ QEMU non lo permette su SATA, IDE, SCSI, SAS, NVMe |

@@ -250,7 +250,9 @@
 <h3>Archiviazione</h3>
 <p>Il pulsante <b>Aggiungi controller</b> ha gli stessi 11 controller di VirtualBox; quelli di un tipo già presente sono grigi. Con il menu <b>Tipo</b> puoi trasformare un controller in un altro (per esempio da AHCI a LsiLogic SAS): i dischi restano collegati. BusLogic non esiste in QEMU: la macchina vede un controller SCSI LSI 53C895A e all'avvio compare un avviso.</p>
 <h3>Lettore ottico del computer</h3>
-<p>Se il computer ha un lettore CD/DVD, nel menu del lettore ottico della macchina compare la voce <b>Host Drive …</b>: la macchina legge i dischi inseriti nel lettore vero. Con <b>Passthrough</b> la macchina può anche masterizzare; in QEMU questo richiede che il lettore stia su un controller SCSI (LsiLogic, LsiLogic SAS o virtio-scsi).</p>
+<p>Se il computer ha un lettore CD/DVD, nel menu del lettore ottico della macchina compare la voce <b>Host Drive …</b>: la macchina legge i dischi inseriti nel lettore vero. Con <b>Passthrough</b> la macchina può anche masterizzare; in QEMU questo richiede che il lettore stia su un controller SCSI o USB (LsiLogic, LsiLogic SAS, virtio-scsi, USB).</p>
+<h3>Lettori ottici USB</h3>
+<p>Un lettore ottico può stare anche sul controller <b>USB</b>: la macchina ci si avvia, col BIOS e con UEFI, e puoi aggiungerlo o toglierlo a macchina accesa. Con il controller USB 1.1 la lettura è lenta: meglio USB 2.0 o 3.0.</p>
 <h3>Cartelle condivise</h3>
 <p>Con <b>Montaggio automatico</b> un ospite Linux trova la cartella già montata in <code>/media/sf_NOME</code> (o nel <i>Punto di montaggio</i> scelto), in sola lettura se l'hai chiesto, anche dopo un riavvio. Serve il pacchetto <code>qemu-guest-agent</code> nell'ospite: è il corrispettivo delle Guest Additions di VirtualBox (Debian/Ubuntu: <code>sudo apt install qemu-guest-agent</code>; Fedora: <code>sudo dnf install qemu-guest-agent</code>). L'installazione non presidiata lo mette da sola.</p>
 <p>Per montarla a mano:</p>
@@ -292,7 +294,9 @@
 <h3>Storage</h3>
 <p>The <b>Add controller</b> button has the same 11 controllers as VirtualBox; those of a type already present are greyed out. The <b>Type</b> menu turns a controller into another one (for example from AHCI to LsiLogic SAS): the disks stay attached. BusLogic does not exist in QEMU: the machine sees an LSI 53C895A SCSI controller and a warning appears at start-up.</p>
 <h3>Host optical drive</h3>
-<p>If the computer has a CD/DVD drive, the menu of the machine's optical drive shows a <b>Host Drive …</b> entry: the machine reads the discs in the real drive. With <b>Passthrough</b> the machine can also burn discs; in QEMU this needs the drive on a SCSI controller (LsiLogic, LsiLogic SAS or virtio-scsi).</p>
+<p>If the computer has a CD/DVD drive, the menu of the machine's optical drive shows a <b>Host Drive …</b> entry: the machine reads the discs in the real drive. With <b>Passthrough</b> the machine can also burn discs; in QEMU this needs the drive on a SCSI or USB controller (LsiLogic, LsiLogic SAS, virtio-scsi, USB).</p>
+<h3>USB optical drives</h3>
+<p>An optical drive can also sit on the <b>USB</b> controller: the machine can boot from it, with BIOS and UEFI, and you can add or remove it while the machine is running. Reading is slow with the USB 1.1 controller: USB 2.0 or 3.0 is better.</p>
 <h3>Shared folders</h3>
 <p>With <b>Auto-mount</b> a Linux guest finds the folder already mounted at <code>/media/sf_NAME</code> (or at the chosen <i>Mount point</i>), read-only if you asked for it, also after a reboot. The guest needs the <code>qemu-guest-agent</code> package: it is the counterpart of VirtualBox Guest Additions (Debian/Ubuntu: <code>sudo apt install qemu-guest-agent</code>; Fedora: <code>sudo dnf install qemu-guest-agent</code>). Unattended installation adds it by itself.</p>
 <p>To mount it by hand:</p>

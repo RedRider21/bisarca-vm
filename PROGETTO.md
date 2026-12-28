@@ -410,10 +410,23 @@ esiste in QEMU: avviso all'avvio); IDE PIIX3/PIIX4/ICH6 → il controller IDE de
 
 Supporto salvato come `host:/dev/sr0` (`vm::unita_host`); unità lette da /sys/block/sr* (vendor + model). Nome
 come VirtualBox, che non lo traduce: «Host Drive MODELLO (sr0)» o «Host Drive '/dev/sr0'». QEMU:
-`-drive file=/dev/sr0,driver=host_cdrom,media=cdrom,readonly=on`; con «Passthrough» su SCSI/SAS/virtio-scsi
+`-drive file=/dev/sr0,driver=host_cdrom,media=cdrom,readonly=on`; con «Passthrough» su SCSI/SAS/virtio-scsi/USB
 `scsi-block` senza readonly (comandi SCSI diretti, masterizzazione); su IDE/SATA QEMU non ha il passthrough
 ATAPI: il lettore funziona e un avviso lo spiega. Unità assente all'avvio → lettore vuoto + avviso. Il PC di
 sviluppo non ha un lettore: verificati solo argomenti e interfaccia.
+
+## Lettori ottici USB e porte USB fisse (punto 24, 28/12/2026)
+
+- `usb-storage` con `media=cdrom` nel `-drive` è già un lettore ottico, anche vuoto, e si collega a caldo come i dischi.
+  Non passa i comandi al lettore vero: per il Passthrough `usb-bot` + `scsi-block`.
+- Se le porte le sceglie QEMU dipendono dall'ordine di collegamento, e finite le 4 di `qemu-xhci` compare un hub: lo stato
+  salvato dopo aver tolto un dispositivo non si riapriva («Unknown section .../usb-hub»). Valeva anche per i dischi USB.
+  Ora la porta dipende solo dalle Impostazioni (`qemu::porta_disco_usb`): xHCI e OHCI con 15 porte, 1 tavoletta, 2-9 dischi,
+  10-15 rete e dispositivi del computer. EHCI ne ha 6 fisse: i dischi vanno su un secondo EHCI, `usb2`, a 1d.3 (funzione libera
+  dello stesso posto: le altre schede PCI non si spostano).
+- `Accesa::porte_usb` accompagna lo stato: quelli salvati da versioni precedenti si riaprono con la disposizione vecchia.
+- Il menu «Aggiungi collegamento» offre solo ciò che il controller accetta (VirtualBox rifiuta floppy su USB e ottici su NVMe).
+- Prove dal vivo: `a_caldo_q35`, `a_caldo_piix`, `a_caldo_virtiofs` (USB 3.0, 2.0, 1.1).
 
 ## Salva lo stato e cartelle condivise
 
