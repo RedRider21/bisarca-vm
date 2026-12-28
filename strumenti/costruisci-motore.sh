@@ -36,6 +36,7 @@ EDK2_V=2026.11+ds-1
 PY_V=3.12.16+20261215
 SPICE_V=0.16.0
 SPICEP_V=0.14.5
+WINFSP_V=2.2.26323
 
 prendi() { # file url sha256
     if [ ! -f "$D/$1" ]; then
@@ -46,6 +47,7 @@ prendi() { # file url sha256
     echo "$3  $D/$1" | sha256sum -c --quiet
 }
 prendi qemu-$QEMU_V.tar.xz https://download.qemu.org/qemu-$QEMU_V.tar.xz baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5
+prendi winfsp-$WINFSP_V.msi https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-$WINFSP_V.msi 36ce01f9eedbbe6842b7fb4bedc79d7d4f71983e8aceb6877b46a07b331c7e19
 prendi libtpms-$LIBTPMS_V.tar.gz https://github.com/stefanberger/libtpms/archive/refs/tags/v$LIBTPMS_V.tar.gz 624b1bb12f0c491c1bcad7ea5255997a3b2620a05daae3d6ad0f803891cb4723
 prendi swtpm-$SWTPM_V.tar.gz https://github.com/stefanberger/swtpm/archive/refs/tags/v$SWTPM_V.tar.gz f61cf6f1e9bbcb4cefb30b70cafaf1c4df54c6961e65cfa63830e8ad0e220134
 prendi ovmf-generic.deb "http://deb.debian.org/debian/pool/main/e/edk2/ovmf-generic_$(echo $EDK2_V | sed 's/+/%2B/')_all.deb" 8b00822d65102b902e0473dbe6e2902c774233f49fb860c19336a9639ee606b9
@@ -165,6 +167,10 @@ for f in "$M/bin/"*; do patchelf --set-rpath '$ORIGIN/../lib' "$f"; done
 for f in "$M/lib/"*; do [ -L "$f" ] || patchelf --set-rpath '$ORIGIN' "$f"; done
 strip --strip-unneeded "$M/bin/"* "$M/lib/"* 2>/dev/null || true
 
+# per gli ospiti Windows: finisce nel CD dell'installazione non presidiata
+mkdir -p "$M/share/ospite"
+cp "$D/winfsp-$WINFSP_V.msi" "$M/share/ospite/winfsp.msi"
+
 # licenze di tutto ciò che è incluso
 mkdir -p "$M/licenze/modifiche-qemu"
 cp "$RADICE/strumenti/patch/"*.patch "$M/licenze/modifiche-qemu/"
@@ -175,6 +181,8 @@ cp "$T/swtpm-$SWTPM_V/LICENSE" "$M/licenze/swtpm-LICENSE"
 cp "$T/spice-$SPICE_V/COPYING" "$M/licenze/spice-COPYING"
 cp "$T/spice-protocol-$SPICEP_V/COPYING" "$M/licenze/spice-protocol-COPYING"
 cp "$T/virtiofsd-1.15.0/LICENSE-APACHE" "$T/virtiofsd-1.15.0/LICENSE-BSD-3-Clause" "$M/licenze/"
+cp "$RADICE/pacchetto/WinFsp-NOTA.txt" "$M/licenze/"
+cp "$RADICE/LICENSE" "$M/licenze/WinFsp-GPL-3.0"
 cp "$F/usr/share/doc/ovmf-generic/copyright" "$M/licenze/edk2-OVMF-copyright"
 for l in "$M/lib/"*; do
     [ -L "$l" ] && continue
@@ -188,6 +196,7 @@ libtpms $LIBTPMS_V, swtpm $SWTPM_V (github.com/stefanberger)
 virtiofsd 1.15.0 (gitlab.com/virtio-fs/virtiofsd)
 spice-server $SPICE_V, spice-protocol $SPICEP_V (spice-space.org)
 edk2/OVMF $EDK2_V (Debian)
+WinFsp $WINFSP_V (winfsp.dev), per gli ospiti Windows
 Librerie incluse: $(cd "$M/lib" && ls | tr '\n' ' ')
 EOF
 du -sh "$M"

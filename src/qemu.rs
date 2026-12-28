@@ -127,6 +127,8 @@ pub struct Avvio {
     pub limite_cpu: bool,
     /// Il QEMU in uso ha virtio-multitouch-pci (dalla 8.0).
     pub multitocco: bool,
+    /// …e anche con Windows (modifica di Bisarca).
+    pub multitocco_windows: bool,
     /// Audio del computer che funziona davvero (`motore::audio`); None = quello delle Impostazioni.
     pub audio: Option<String>,
     /// Il QEMU in uso ha la scheda QXL.
@@ -742,8 +744,8 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         if multitocco(vm) {
             if avvio.multitocco {
                 arg(&["-device", "virtio-multitouch-pci"]);
-                if windows_ospite {
-                    avvisi.push("In Windows il multitocco per ora non funziona: il puntatore è una normale tavoletta.".into());
+                if windows_ospite && !avvio.multitocco_windows {
+                    avvisi.push("In Windows il multitocco richiede il QEMU incluso nel pacchetto di Bisarca: il puntatore funziona come una normale tavoletta.".into());
                 }
             } else {
                 avvisi.push("Il multitocco richiede QEMU 8.0 o successivo, come quello incluso nel pacchetto di Bisarca: il puntatore funziona come una normale tavoletta.".into());
@@ -1173,7 +1175,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, registro_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, audio_vivo: false, senza_apic: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, porte_sata: 6, porte_usb: true, memoria_condivisa: false, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, registro_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, audio_vivo: false, senza_apic: false, multitocco: false, multitocco_windows: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, porte_sata: 6, porte_usb: true, memoria_condivisa: false, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {

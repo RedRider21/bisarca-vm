@@ -1,0 +1,9 @@
+WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos
+Sito / website: https://winfsp.dev
+Licenza / licence: GPL-3.0 con eccezione per il software libero / with FLOSS exception (License.txt nei sorgenti)
+Sorgenti / source code: https://github.com/winfsp/winfsp/tree/v2.2
+
+Bisarca include l'installatore ufficiale, senza modifiche (share/ospite/winfsp.msi):
+serve alle cartelle condivise dentro le macchine virtuali con Windows.
+Bisarca bundles the official installer, unmodified: shared folders inside
+Windows virtual machines need it.

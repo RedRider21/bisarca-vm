@@ -353,9 +353,9 @@ impl Finestra {
             let vista = self.viste.borrow().get(i).cloned();
             let vista = vista.unwrap_or_else(|| self.nuova_vista(i));
             vista.console.set(n);
-            // in Windows il dispositivo non parte: le dita fanno da mouse
+            // in Windows serve la modifica di Bisarca a QEMU, altrimenti le dita fanno da mouse
             let windows = self.vm.borrow().tipo().famiglia == "Microsoft Windows";
-            vista.schermo.imposta_multitocco(!windows && crate::qemu::multitocco(&self.vm.borrow()) && crate::motore::versione_qemu() >= (8, 0));
+            vista.schermo.imposta_multitocco((!windows || crate::motore::multitocco_windows()) && crate::qemu::multitocco(&self.vm.borrow()) && crate::motore::versione_qemu() >= (8, 0));
             if let Err(e) = vista.schermo.collega(c.clone(), n).await {
                 self.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile mostrare lo schermo della macchina.")));
             }

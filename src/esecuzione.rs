@@ -449,6 +449,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         audio_vivo: accesa.audio_vivo,
         senza_apic: accesa.senza_apic,
         multitocco: crate::motore::versione_qemu() >= (8, 0),
+        multitocco_windows: crate::motore::multitocco_windows(),
         audio: (!cfg!(windows) && vm.audio.abilitato && (vm.audio.uscita || vm.audio.ingresso)).then(|| crate::motore::audio(&vm.audio.driver)),
         qxl: vm.schermo.scheda != crate::vm::SchedaGrafica::Qxl || crate::motore::qxl(),
         appunti,
@@ -1071,6 +1072,79 @@ pub fn script_montaggio(cartelle: &[crate::vm::CartellaCondivisa]) -> Option<Str
     })
 }
 
+/// Lettera di unità scelta come punto di montaggio in Windows («X», «x:», «X:\\»).
+fn lettera(punto: &str) -> Option<char> {
+    let p = punto.trim().trim_end_matches('\\').trim_end_matches(':');
+    let mut c = p.chars();
+    c.next().filter(|x| x.is_ascii_alphabetic() && c.next().is_none()).map(|x| x.to_ascii_uppercase())
+}
+
+/// Come `script_montaggio`, ma in PowerShell: il servizio di virtio-win monta una sola
+/// cartella, perciò si usa il lanciatore di WinFsp, un programma per cartella. Senza
+/// lettera scelta va bene la prima libera da Z: a scendere, come in VirtualBox.
+/// L'esito è 0 solo se tutte le cartelle sono montate; ripeterlo non cambia niente.
+pub fn script_montaggio_windows(cartelle: &[crate::vm::CartellaCondivisa]) -> Option<String> {
+    let ps = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let voci: Vec<String> = cartelle
+        .iter()
+        .filter(|c| c.montaggio_automatico)
+        .map(|c| format!("@{{n={};m='{}'}}", ps(&c.nome), lettera(&c.punto_di_montaggio).map(|l| format!("{l}:")).unwrap_or_default()))
+        .collect();
+    (!voci.is_empty()).then(|| {
+        format!(
+            r#"$ProgressPreference='SilentlyContinue'
+$w=(Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\WinFsp' -ErrorAction SilentlyContinue).InstallDir
+$s=Get-CimInstance Win32_Service -Filter "Name='VirtioFsSvc'"
+if(-not $w -or -not $s){{exit 2}}
+$k='HKLM:\SOFTWARE\WOW6432Node\WinFsp\Services\BisarcaVM'
+if(-not (Test-Path $k)){{
+  New-Item $k -Force | Out-Null
+  Set-ItemProperty $k Executable $s.PathName.Trim('"')
+  Set-ItemProperty $k CommandLine '-t %1 -m %2'
+  Set-ItemProperty $k Security 'D:P(A;;RPWPLC;;;SY)(A;;RPWPLC;;;BA)'
+  Set-ItemProperty $k JobControl 1 -Type DWord
+}}
+if($s.State -eq 'Running'){{Stop-Service VirtioFsSvc}}
+$l=Join-Path $w 'bin\launchctl-x64.exe'
+$v=@({})
+$a=@(& $l list | Where-Object {{$_ -like 'BisarcaVM *'}} | ForEach-Object {{$_.Substring(10)}})
+foreach($x in $a){{if(@($v | ForEach-Object {{$_.n}}) -notcontains $x){{& $l stop BisarcaVM $x | Out-Null}}}}
+$esito=0
+foreach($c in $v){{
+  if($a -contains $c.n){{continue}}
+  $u=@([IO.DriveInfo]::GetDrives() | ForEach-Object {{$_.Name.Substring(0,2)}})
+  $m=$c.m
+  if(-not $m){{$m=90..68 | ForEach-Object {{"$([char]$_):"}} | Where-Object {{$u -notcontains $_}} | Select-Object -First 1}}
+  & $l start BisarcaVM $c.n $c.n $m | Out-Null
+  for($i=0;$i -lt 20 -and -not (Test-Path "$m\");$i++){{Start-Sleep -Milliseconds 250}}
+  if(-not (Test-Path "$m\")){{$esito=1; & $l stop BisarcaVM $c.n | Out-Null}}
+}}
+exit $esito"#,
+            voci.join(",")
+        )
+    })
+}
+
+/// Quante cartelle ha montato Bisarca nell'ospite Windows (dopo un riavvio, nessuna).
+#[cfg(unix)]
+fn montate_in_windows(a: &mut crate::trascina::Agente) -> Option<usize> {
+    let t = a.programma_entro("C:\\Program Files (x86)\\WinFsp\\bin\\launchctl-x64.exe", &["list"], 20).ok()?;
+    Some(t.lines().filter(|r| r.starts_with("BisarcaVM ")).count())
+}
+
+/// Monta le cartelle nell'ospite Windows, se non lo sono già tutte.
+#[cfg(unix)]
+pub fn monta_cartelle_windows(qga: &Path, script: &str, quante: usize) -> bool {
+    let Ok(mut a) = crate::trascina::Agente::collega(qga) else { return false };
+    montate_in_windows(&mut a) == Some(quante)
+        || a.programma_entro("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], 90).is_ok()
+}
+
+#[cfg(not(unix))]
+pub fn monta_cartelle_windows(_qga: &Path, _script: &str, _quante: usize) -> bool {
+    false
+}
+
 /// Esegue lo script di montaggio con il QEMU Guest Agent. `false` se l'agente
 /// non risponde (ospite non ancora partito o agente non installato).
 pub fn monta_cartelle(qga: &Path, script: &str) -> bool {
@@ -1080,6 +1154,15 @@ pub fn monta_cartelle(qga: &Path, script: &str) -> bool {
 #[cfg(test)]
 mod test_cartelle {
     use crate::vm::CartellaCondivisa;
+
+    #[test]
+    fn montaggio_in_windows() {
+        let c = |nome: &str, punto: &str, auto| CartellaCondivisa { nome: nome.into(), punto_di_montaggio: punto.into(), montaggio_automatico: auto, ..Default::default() };
+        let s = super::script_montaggio_windows(&[c("L'archivio", "", true), c("Dati", "x:\\", true), c("No", "", false)]).unwrap();
+        assert!(s.contains("$v=@(@{n='L''archivio';m=''},@{n='Dati';m='X:'})"), "{s}");
+        assert!(super::script_montaggio_windows(&[c("No", "", false)]).is_none());
+        assert_eq!(["Z", "z:", "/mnt/x", ""].map(super::lettera), [Some('Z'), Some('Z'), None, None]);
+    }
 
     #[test]
     fn montaggio_come_virtualbox() {
@@ -1477,6 +1560,7 @@ mod test {
             audio_vivo: false,
             senza_apic: false,
             multitocco: false,
+            multitocco_windows: false,
             password_vnc: None,
             vnc: None,
             posti: None,

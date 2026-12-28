@@ -77,7 +77,7 @@ fn ha_modifica(nome: &str) -> bool {
 
 /// Quali comandi aggiunti da Bisarca mancano al QEMU in uso.
 pub fn modifiche_mancanti() -> Vec<&'static str> {
-    ["limite-cpu", "audio", "rete", "sata", "xhci"].into_iter().filter(|m| !ha_modifica(m)).collect()
+    ["limite-cpu", "audio", "rete", "sata", "xhci", "multitocco"].into_iter().filter(|m| !ha_modifica(m)).collect()
 }
 
 /// Versione del firmware UEFI incluso, da `VERSIONI.txt`: «2026.11+ds-1» → 2026.11.
@@ -100,6 +100,16 @@ pub fn sata() -> bool {
 /// Il QEMU in uso riprende uno stato salvato con l'USB 3.0 e senza APIC.
 pub fn xhci_senza_apic() -> bool {
     ha_modifica("xhci")
+}
+
+/// Il puntatore multitocco del QEMU in uso funziona anche con Windows.
+pub fn multitocco_windows() -> bool {
+    ha_modifica("multitocco")
+}
+
+/// Installatore di WinFsp, che serve in Windows alle cartelle condivise.
+pub fn winfsp() -> Option<PathBuf> {
+    cartella().map(|m| m.join("share/ospite/winfsp.msi")).filter(|p| p.is_file())
 }
 
 /// Il QEMU in uso sa limitare l'uso della CPU (comando «bisarca-limite-cpu»).

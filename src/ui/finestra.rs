@@ -2849,8 +2849,9 @@ impl Gestore {
     }
 
     /// Cartelle condivise con «Montaggio automatico»: come le Guest Additions
-    /// di VirtualBox, appena l'ospite Linux risponde (QEMU Guest Agent) le monta
-    /// in /media/sf_NOME o nel punto scelto, e le rimonta dopo un riavvio.
+    /// di VirtualBox, appena l'ospite risponde (QEMU Guest Agent) le monta in
+    /// /media/sf_NOME (in Windows da Z: a scendere) o nel punto scelto, e le rimonta
+    /// dopo un riavvio.
     fn sincronizza_cartelle(&self) {
         use std::sync::atomic::{AtomicBool, Ordering};
         let sessioni: Vec<(String, PathBuf)> = self.sessioni.borrow().iter().map(|(u, s)| (u.clone(), s.qmp.clone())).collect();
@@ -2864,12 +2865,16 @@ impl Gestore {
         });
         let vms = self.vm.borrow();
         for (uuid, qmp) in sessioni {
-            // gli ospiti Windows montano da soli le cartelle virtiofs (servizio VirtIO-FS)
-            let Some(script) = vms
-                .iter()
-                .find(|(_, v)| v.uuid == uuid && v.tipo().famiglia != "Microsoft Windows")
-                .and_then(|(_, v)| esecuzione::script_montaggio(&caldo::cartelle(v)))
-            else {
+            let trovato = vms.iter().find(|(_, v)| v.uuid == uuid).and_then(|(_, v)| {
+                let c = caldo::cartelle(v);
+                let quante = c.iter().filter(|c| c.montaggio_automatico).count();
+                if v.tipo().famiglia == "Microsoft Windows" {
+                    esecuzione::script_montaggio_windows(&c).map(|s| (s, Some(quante)))
+                } else {
+                    esecuzione::script_montaggio(&c).map(|s| (s, None))
+                }
+            });
+            let Some((script, windows)) = trovato else {
                 if let Some((_, ferma)) = montatori.remove(&uuid) {
                     ferma.store(true, Ordering::Relaxed);
                 }
@@ -2889,7 +2894,10 @@ impl Gestore {
                 // esistere ancora (QEMU appena partito, ripresa da stato salvato)
                 while !ferma.load(Ordering::Relaxed) {
                     if qga.exists() {
-                        esecuzione::monta_cartelle(&qga, &script);
+                        match windows {
+                            Some(n) => esecuzione::monta_cartelle_windows(&qga, &script, n),
+                            None => esecuzione::monta_cartelle(&qga, &script),
+                        };
                     }
                     for _ in 0..15 {
                         if ferma.load(Ordering::Relaxed) {

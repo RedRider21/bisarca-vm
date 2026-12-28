@@ -1010,8 +1010,7 @@ pub mod test {
         for (bus, m) in [(TipoBus::VirtioScsi, "VirtIO"), (TipoBus::Usb, "USB")] {
             vm.archiviazione.push(Controller { nome: m.into(), bus, modello: m.into(), porte: 8, cache_host: true, dispositivi: vec![] });
         }
-        // con «multitocco» il driver vioinput non parte (vuole anche gli assi X e Y semplici)
-        vm.sistema.puntamento = "Tavoletta USB".into();
+        vm.sistema.puntamento = "Tavoletta USB multitocco".into();
         vm.sistema.memoria_mb = 4096;
         vm.archiviazione.iter_mut().filter(|c| c.bus == TipoBus::Sata).for_each(|c| c.porte = 12);
         vm.audio.abilitato = true;
@@ -1107,7 +1106,53 @@ pub mod test {
         aspetta_agente();
         assert_eq!((segno().as_str(), ps("(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.Ticks")), ("ciao SAT", prima));
         println!("stato salvato e ripreso");
-        println!("cartelle: {}", ps("Get-Service VirtioFsSvc,WinFsp.Launcher -ea 0 | ft Name,Status,StartType -h; Get-PSDrive -PSProvider FileSystem | % { \"$($_.Root) $($_.DisplayRoot)\" }; Get-ChildItem Z:\\ -ea 0 | % Name; Get-Content Z:\\file.txt -ea 0"));
+        // cartelle condivise: WinFsp come nell'installazione non presidiata, poi montate da Bisarca
+        let cd = dir.join("winfsp.iso");
+        crate::iso9660::crea(&cd, "BISARCA", &[("winfsp.msi", &fs::read(crate::motore::winfsp().unwrap()).unwrap())]).unwrap();
+        let mut v5 = v4.clone();
+        v5.archiviazione[sata].dispositivi.push(nuovo(11, TipoDispositivo::LettoreOttico, Some(cd.to_string_lossy().into_owned())));
+        fs::create_dir(dir.join("due")).unwrap();
+        fs::write(dir.join("due/file.txt"), "sola lettura").unwrap();
+        v5.cartelle_condivise[0].montaggio_automatico = true;
+        v5.cartelle_condivise.push(CartellaCondivisa {
+            nome: "L'altra è".into(),
+            percorso: dir.join("due").to_string_lossy().into_owned(),
+            sola_lettura: true,
+            montaggio_automatico: true,
+            punto_di_montaggio: "X:".into(),
+            ..Default::default()
+        });
+        println!("seconda cartella a caldo: {:?}", applica(&v4, &v5, &v5.cartelle_condivise, &percorso));
+        let script = script_montaggio_windows(&v5.cartelle_condivise).unwrap();
+        assert!(!monta_cartelle_windows(&qga, &script, 2), "senza WinFsp");
+        std::thread::sleep(Duration::from_secs(5));
+        let installa = crate::non_presidiata::INSTALLA_WINFSP.strip_prefix("cmd.exe /c ").unwrap();
+        println!("WinFsp: {}", ps(&format!("cmd.exe /c '{installa}'; (Get-Service WinFsp.Launcher).Status")));
+        let monta = || {
+            let inizio = Instant::now();
+            while !monta_cartelle_windows(&qga, &script, 2) {
+                assert!(inizio.elapsed() < Duration::from_secs(150), "cartelle non montate: {}", ps("& 'C:\\Program Files (x86)\\WinFsp\\bin\\launchctl-x64.exe' list; Get-PSDrive -PSProvider FileSystem | % Root"));
+                std::thread::sleep(Duration::from_secs(3));
+            }
+            println!("montate dopo {:.0} s", inizio.elapsed().as_secs_f32());
+            assert_eq!(ps("Get-Content Z:\\file.txt; Get-Content X:\\file.txt"), "dal computer\nsola lettura");
+        };
+        monta();
+        let inizio = Instant::now();
+        assert!(monta_cartelle_windows(&qga, &script, 2));
+        println!("controllo ripetuto in {} ms", inizio.elapsed().as_millis());
+        ps("'da Windows' | out-file -encoding ascii Z:\\scritto.txt; New-Item -ItemType Directory Z:\\nuova | out-null");
+        assert_eq!(fs::read_to_string(dir.join("cartella è").join("scritto.txt")).unwrap().trim(), "da Windows");
+        assert!(dir.join("cartella è").join("nuova").is_dir());
+        ps("'no' | out-file X:\\no.txt");
+        assert!(!dir.join("due/no.txt").exists(), "sola lettura");
+        // le vede anche l'utente collegato, non solo il sistema
+        println!("unità: {}", ps("Get-CimInstance Win32_LogicalDisk | % { \"$($_.DeviceID) $($_.VolumeName)\" }"));
+        // dopo un riavvio tornano al loro posto
+        ps("Restart-Computer -Force");
+        std::thread::sleep(Duration::from_secs(25));
+        aspetta_agente();
+        monta();
         if let Ok(f) = std::env::var("BISARCA_FUORI") {
             // resta accesa per altre prove, finché non compare il file «basta»
             println!("PRONTA");

@@ -341,6 +341,9 @@ fn base64(b: &[u8]) -> String {
     s
 }
 
+/// WinFsp dal CD di risposta, al primo accesso (prova: `caldo::test::windows_vero`).
+pub const INSTALLA_WINFSP: &str = "cmd.exe /c for %d in (D E F G H I J) do if exist %d:\\winfsp.msi start /wait msiexec.exe /i %d:\\winfsp.msi /qn /norestart";
+
 /// Autounattend.xml per Windows 10, 11, Server 2019 e 2022.
 pub fn autounattend(np: &NonPresidiata, loc: &Locale, efi: bool, lingua_iso: &str, server: bool) -> String {
     let a = r#"processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance""#;
@@ -415,7 +418,11 @@ pub fn autounattend(np: &NonPresidiata, loc: &Locale, efi: bool, lingua_iso: &st
     // CD virtio-win, al primo accesso (che ha i permessi di amministratore).
     let strumenti = if np.strumenti_ospite && !np.iso_driver.is_empty() {
         let c = "cmd.exe /c for %d in (D E F G H I J) do if exist %d:\\virtio-win-guest-tools.exe start /wait %d:\\virtio-win-guest-tools.exe /install /quiet /norestart";
-        format!("\n        <SynchronousCommand wcm:action=\"add\"><Order>2</Order><Description>Driver e strumenti per la macchina virtuale</Description><CommandLine>{}</CommandLine></SynchronousCommand>", xml(c))
+        [("Driver e strumenti per la macchina virtuale", c), ("WinFsp, per le cartelle condivise", INSTALLA_WINFSP)]
+            .iter()
+            .enumerate()
+            .map(|(i, (d, c))| format!("\n        <SynchronousCommand wcm:action=\"add\"><Order>{}</Order><Description>{d}</Description><CommandLine>{}</CommandLine></SynchronousCommand>", i + 2, xml(c)))
+            .collect()
     } else {
         String::new()
     };
@@ -749,7 +756,10 @@ pub fn prepara(vm: &Vm, percorso_vm: &Path) -> Result<Preparazione, String> {
             let cd = dir.join("autounattend.iso");
             let np = &NonPresidiata { edizione: edizione_windows(np, server, &edizioni_windows(iso_p)), ..np.clone() };
             let x = autounattend(np, &loc, efi, &lingua, server);
-            iso9660::crea(&cd, "BISARCA", &[("Autounattend.xml", x.as_bytes())]).map_err(|e| e.to_string())?;
+            let winfsp = crate::motore::winfsp().filter(|_| np.strumenti_ospite).and_then(|p| fs::read(p).ok());
+            let mut file = vec![("Autounattend.xml", x.as_bytes())];
+            file.extend(winfsp.as_ref().map(|w| ("winfsp.msi", w.as_slice())));
+            iso9660::crea(&cd, "BISARCA", &file).map_err(|e| e.to_string())?;
             inst.cd.push(cd);
         }
     }
@@ -909,6 +919,7 @@ mod test {
         assert!(!x.contains("guest-tools"));
         let con = autounattend(&NonPresidiata { iso_driver: "/v.iso".into(), strumenti_ospite: true, ..np() }, &loc(), true, "it-IT", false);
         assert!(con.contains("<Order>2</Order>") && con.contains("virtio-win-guest-tools.exe /install /quiet /norestart</CommandLine>"));
+        assert!(con.contains("<Order>3</Order>") && con.contains("%d:\\winfsp.msi /qn /norestart</CommandLine>"));
         let (casa, valut) = ([(1, "Windows 11 Home".to_string()), (5, "Windows 11 Pro".into())], [(1, "Windows 11 Enterprise LTSC Evaluation".to_string())]);
         let senza = NonPresidiata { edizione: 0, product_key: String::new(), ..np() };
         assert_eq!((edizione_windows(&senza, false, &casa), edizione_windows(&senza, false, &valut), edizione_windows(&senza, true, &valut)), (0, 1, 0));
