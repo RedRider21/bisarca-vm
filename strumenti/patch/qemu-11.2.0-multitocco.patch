@@ -19,11 +19,26 @@ Applicata da strumenti/costruisci-motore.sh.
      .event = virtio_input_handle_event,
      .sync  = virtio_input_handle_sync,
  };
-@@ -471,6 +472,19 @@
+@@ -471,6 +472,34 @@
              .version = const_le16(0x0001),
          },
      },{
-+        /* Bisarca VM: the Windows driver (vioinput) refuses to start without */
++        /*
++         * Bisarca VM: as real touch screens, ABS_X and ABS_Y too, or the Windows
++         * driver (vioinput) does not start. Not with virtio_input_extend_config():
++         * it skips code 0, which is ABS_X.
++         */
++        .select    = VIRTIO_INPUT_CFG_EV_BITS,
++        .subsel    = EV_ABS,
++        .size      = ABS_MT_TRACKING_ID / 8 + 1,
++        .u.bitmap  = {
++            [ABS_X / 8] = (1 << ABS_X) | (1 << ABS_Y),
++            [ABS_MT_SLOT / 8] = 1 << (ABS_MT_SLOT % 8),
++            [ABS_MT_POSITION_X / 8] = (1 << (ABS_MT_POSITION_X % 8)) |
++                                      (1 << (ABS_MT_POSITION_Y % 8)),
++            [ABS_MT_TRACKING_ID / 8] = 1 << (ABS_MT_TRACKING_ID % 8),
++        },
++    },{
 +        .select    = VIRTIO_INPUT_CFG_ABS_INFO,
 +        .subsel    = ABS_X,
 +        .size      = sizeof(virtio_input_absinfo),
@@ -39,21 +54,19 @@ Applicata da strumenti/costruisci-motore.sh.
          .select    = VIRTIO_INPUT_CFG_ABS_INFO,
          .subsel    = ABS_MT_SLOT,
          .size      = sizeof(virtio_input_absinfo),
-@@ -505,7 +519,13 @@
+@@ -505,24 +534,19 @@
      unsigned short abs_props[] = {
          INPUT_PROP_DIRECT,
      };
+-    unsigned short abs_bits[] = {
+-        ABS_MT_SLOT,
+-        ABS_MT_TRACKING_ID,
+-        ABS_MT_POSITION_X,
+-        ABS_MT_POSITION_Y,
 +    /* with mouse buttons vioinput would take ABS_X and ABS_Y for a mouse */
 +    unsigned short touch_bits[] = {
 +        BTN_TOUCH,
-+    };
-     unsigned short abs_bits[] = {
-+        ABS_X,
-+        ABS_Y,
-         ABS_MT_SLOT,
-         ABS_MT_TRACKING_ID,
-         ABS_MT_POSITION_X,
-@@ -514,8 +534,8 @@
+     };
  
      vhid->handler = &virtio_multitouch_handler;
      virtio_input_init_config(vinput, virtio_multitouch_config);
@@ -64,3 +77,10 @@ Applicata da strumenti/costruisci-motore.sh.
                                 VIRTIO_INPUT_CFG_EV_BITS, EV_KEY);
      virtio_input_extend_config(vinput, abs_props,
                                 ARRAY_SIZE(abs_props),
+                                VIRTIO_INPUT_CFG_PROP_BITS, 0);
+-    virtio_input_extend_config(vinput, abs_bits,
+-                               ARRAY_SIZE(abs_bits),
+-                               VIRTIO_INPUT_CFG_EV_BITS, EV_ABS);
+ }
+ 
+ static const TypeInfo virtio_multitouch_info = {

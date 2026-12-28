@@ -514,8 +514,10 @@ Hugepages: quelle trasparenti sono già usate da QEMU (madvise), nulla da config
   copia della patch in `licenze/modifiche-qemu/`. Misurato: 75→79%, 50→54%, 20→26%, 5→12% (il resto è il lavoro di
   QEMU), ancora attivo dopo pausa e Salva lo stato.
 - **Multitocco**: `virtio-multitouch-pci` (QEMU ≥ 8.0) accanto alla tavoletta USB; Linux lo riconosce, Windows
-  richiede vioinput, che però non parte (errore 10): vuole ABS_X e ABS_Y, che QEMU non dichiara. La finestra inoltra
-  i tocchi (`ui/schermo.rs::dito`, D-Bus `MultiTouch.SendEvent`); l'annullamento va mandato come fine, altrimenti QEMU
+  con vioinput e la sesta modifica in C (`qemu-11.2.0-multitocco.patch`). vioinput vuole ABS_X e ABS_Y e nessun tasto
+  del mouse, altrimenti si presenta come mouse e poi rinuncia (errore 10). Trappola: `virtio_input_extend_config` di
+  QEMU scarta il codice 0, che è proprio ABS_X: gli assi stanno nella configurazione statica. La finestra inoltra i
+  tocchi (`ui/schermo.rs::dito`, D-Bus `MultiTouch.SendEvent`); l'annullamento va mandato come fine, altrimenti QEMU
   lascia il dito appoggiato. Non provato con uno schermo a tocco vero.
 - **Password VNC**: `-object secret,file=` + `password-secret`; il file (0600) sta nella cartella di runtime, mai
   nella riga di comando o nel registro. VNC usa al massimo 8 caratteri. Metodo «Password» senza password: la
@@ -540,6 +542,12 @@ con la sessione. QEMU: `-object memory-backend-memfd,share=on` + `-machine memor
 montaggio automatico). Provato con Alpine dichiarata Windows 10: montaggio virtiofs, scrittura (file
 dell'utente), sola lettura; con QEMU 7.0 la migrazione è bloccata da vhost-user-fs, quindi «Salva lo stato»
 riprende la macchina e spiega il limite.
+
+**Windows vero (29/12/2026)**: il servizio VirtioFsSvc monta una sola cartella, perciò `script_montaggio_windows`
+registra «BisarcaVM» nel lanciatore di WinFsp e avvia un `virtiofs.exe -t NOME -m LETTERA` per cartella. Il lanciatore
+mette da sé le virgolette agli argomenti. Dopo il primo montaggio il controllo ogni 15 s è solo `launchctl-x64 list`
+(circa 80 ms). WinFsp (GPLv3, installatore ufficiale) sta in `motore/share/ospite/winfsp.msi`, va nel CD di risposta
+e si installa al primo accesso. Prova: `caldo::test::windows_vero` (`BISARCA_SOLO_CARTELLE=1` per la sola parte cartelle).
 
 ## Finestra della macchina e trascinamento (26/12/2026)
 - Processo separato `bisarca --finestra <file.bvm>` (uno per macchina): se si chiude il gestore resta viva

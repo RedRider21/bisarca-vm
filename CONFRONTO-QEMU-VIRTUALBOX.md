@@ -37,7 +37,7 @@ quando il programma gira su Linux o su Windows.
 | Audio | PulseAudio/PipeWire/ALSA su Linux, WASAPI/DirectSound su Windows | ✅ | ✅ |
 | Porte seriali (pipe, socket, file, porta reale) | `chardev` di QEMU | ✅ | ✅ |
 | USB dal computer alla VM e filtri | `usb-host` (libusb) / usbredir | ✅ permessi | ⚠️ driver WinUSB |
-| Cartelle condivise | virtiofs / 9p / SMB | ✅ | ⚠️ solo condivisione di rete Windows |
+| Cartelle condivise | virtio-9p (ospiti Linux), virtiofs + WinFsp (ospiti Windows), montate da sole in tutti e due | ✅ | ⚠️ solo condivisione di rete Windows |
 | **Schermo e integrazione** | | | |
 | Schede grafiche (VMSVGA, VGA, VirtIO…) | `virtio-vga` (anche per VMSVGA: la `vmware-svga` di QEMU si blocca coi kernel recenti), `std`, `qxl`, `cirrus` | ✅ | ✅ |
 | Accelerazione 3D | virgl (solo con VirtIO GPU) | ✅ | ❌ |

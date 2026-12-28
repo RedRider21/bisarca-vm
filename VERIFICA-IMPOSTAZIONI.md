@@ -45,7 +45,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Ordine di avvio (floppy, ottico, disco, rete) | sì | `bootindex` sui dispositivi; per il floppy sul controller | ✅ (floppy corretto in questa versione) |
 | Chipset PIIX3 / ICH9 | sì | macchina `pc` / `q35` | ✅ entrambi |
 | TPM nessuno / 1.2 / 2.0 | sì | swtpm + `tpm-tis` / `tpm-crb` | ✅ (con 1.2 QEMU a volte non si chiude da solo: Bisarca lo termina dopo 10 s) |
-| Dispositivo di puntamento | sì | `usb-tablet` o mouse PS/2; multitocco: anche `virtio-multitouch-pci` ; i tocchi della finestra passano alla macchina, senza multitocco il primo dito fa da tasto sinistro | ✅ Linux; ❌ Windows 11: vioinput non parte (errore 10), vuole anche gli assi ABS_X e ABS_Y che QEMU non dichiara. Schermo a tocco vero mai provato |
+| Dispositivo di puntamento | sì | `usb-tablet` o mouse PS/2; multitocco: anche `virtio-multitouch-pci`; i tocchi della finestra passano alla macchina, senza multitocco il primo dito fa da tasto sinistro | ✅ Linux e Windows 11 (driver vioinput; serve il QEMU incluso, sesta modifica in C). Schermo a tocco vero mai provato |
 | I/O APIC | sì | `-cpu …,-apic,-x2apic` se disattivato: l'ospite usa il PIC | ✅ provato con Linux, BIOS e UEFI, anche con stato salvato; come in VirtualBox si riaccende da solo con ICH9 o più CPU. Con USB 3.0 serve il QEMU incluso (correzione nostra). ⚠️ resta attivo su Windows |
 | Orologio in UTC | sì | `-rtc base=utc/localtime` | ✅ |
 | UEFI | sì | OVMF + NVRAM per macchina | ✅ |
@@ -148,7 +148,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Voce | Bisarca | In QEMU | Stato |
 |---|---|---|---|
 | Percorso, nome, sola lettura | sì | `virtio-9p` (`mount_tag` = nome) | ✅ |
-| Montaggio automatico, punto di montaggio | sì | — | ⚙️ l'ospite Linux monta con `mount -t 9p`; per Windows serve virtiofs (da fare) |
+| Montaggio automatico, punto di montaggio | sì | — | ⚙️ l'ospite Linux monta con `mount -t 9p` o il punto scelto; ✅ Windows 11: unità da `Z:` a scendere o la lettera scelta, anche a caldo, dopo un riavvio e con lo stato salvato (virtiofs + WinFsp) |
 
 ## Interfaccia utente
 

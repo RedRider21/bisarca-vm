@@ -29,7 +29,7 @@ Versione portatile per Linux x86_64 (non serve installarla):
    Dopo la 0.7.0 `installa.sh` lascia anche scegliere fra QEMU incluso, quello già presente nel sistema e quello della distribuzione da scaricare (con TPM, UEFI e virtiofsd a scelta), e installa le librerie mancanti con apt, dnf, pacman o zypper, chiedendo prima.
 
 **Non serve installare altro**: lo zip (23 MB) contiene nella cartella `motore/` QEMU 11.2.0, swtpm 0.10.2 con
-libtpms 0.10.3 (TPM 2.0 per Windows 11), virtiofsd 1.15.0 (cartelle condivise di Windows), spice-server 0.16.0 (appunti condivisi e scheda QXL), il firmware UEFI
+libtpms 0.10.3 (TPM 2.0 per Windows 11), virtiofsd 1.15.0 e WinFsp 2.2 (cartelle condivise di Windows), spice-server 0.16.0 (appunti condivisi e scheda QXL), il firmware UEFI
 edk2 2026.11 con Secure Boot e le librerie meno diffuse che servono, con le loro licenze. I sorgenti dei componenti
 compilati da noi sono allegati a ogni release, gli altri sono elencati in `motore/licenze/SORGENTI.txt`. Se `motore/` manca,
 Bisarca usa il QEMU installato nel sistema. I dischi usano io_uring quando il sistema lo permette (misurato:
@@ -88,8 +88,8 @@ Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
 | Controller di archiviazione come VirtualBox 7.2: menu «Aggiungi controller» con le 11 voci nello stesso ordine (AHCI, PIIX4, PIIX3, ICH6, LsiLogic, BusLogic, I82078, LsiLogic SAS, USB, NVMe, virtio-scsi; grigie quelle di un bus già presente), nome del modello al controller nuovo, menu «Tipo» che converte il controller in un altro bus tenendo i dischi. LsiLogic SAS = `mptsas1068`, lo stesso chip LSI SAS 1068 (dischi con WWN, senza il quale Linux non li vede); BusLogic non esiste in QEMU: diventa LSI 53C895A con un avviso | ✅ |
 | Lettore ottico del computer come VirtualBox: le unità (`/dev/sr*`) compaiono nel menu del lettore come «Host Drive MODELLO (sr0)», con la casella «Passthrough» per masterizzare (in QEMU richiede un controller SCSI o USB: `scsi-block`; su IDE/SATA il lettore funziona senza masterizzazione, con un avviso). Non ancora provato con un lettore vero | ✅ |
 | Lettori ottici sul controller USB (dopo la 0.7.0): avvio con BIOS e UEFI, cambio del disco, aggiunta e rimozione a macchina accesa. Ogni dispositivo USB ha una porta fissa, così lo stato salvato si riapre anche dopo averne tolti o aggiunti | ✅ Linux |
-| Cartelle condivise come VirtualBox 7.2 (virtio-9p): con «Montaggio automatico» l'ospite Linux le trova montate in `/media/sf_NOME` o nel punto scelto, in sola lettura se richiesto, e rimontate dopo un riavvio; serve `qemu-guest-agent` nell'ospite (il corrispettivo delle Guest Additions; l'installazione non presidiata lo mette da sola). Provato con Alpine 3.25. Ospiti Windows: virtiofs con `virtiofsd` (Rust, senza root) avviato da Bisarca e incluso nel pacchetto; in Windows servono i driver virtio-win (VirtIO-FS + WinFsp). Provato il lato QEMU/virtiofsd (lettura, scrittura, sola lettura); prova con un Windows vero insieme alle prove non presidiate di Windows. Con QEMU ≤ 8.1 «Salva lo stato» non è possibile con virtiofs: messaggio chiaro, la macchina continua. Ospiti Linux: prima di salvare lo stato Bisarca smonta le cartelle 9p con l'agente ospite (QEMU non salva con 9p montato) e alla ripresa il montaggio automatico le rimonta | ✅ |
-| Limite di esecuzione della CPU (con il QEMU incluso, che ha un comando aggiunto da Bisarca: `strumenti/patch/`), puntatori multitocco, password dello schermo remoto (VNC) | ✅ |
+| Cartelle condivise come VirtualBox 7.2 (virtio-9p): con «Montaggio automatico» l'ospite Linux le trova montate in `/media/sf_NOME` o nel punto scelto, in sola lettura se richiesto, e rimontate dopo un riavvio; serve `qemu-guest-agent` nell'ospite (il corrispettivo delle Guest Additions; l'installazione non presidiata lo mette da sola). Provato con Alpine 3.25. Ospiti Windows: virtiofs con `virtiofsd` (Rust, senza root) avviato da Bisarca e incluso nel pacchetto; con «Montaggio automatico» Windows le trova come unità (da `Z:` a scendere, o la lettera scelta), anche dopo un riavvio; servono i driver virtio-win e WinFsp, che l'installazione non presidiata mette da sola. Provato con Windows 11: due cartelle, scrittura, sola lettura, cartella aggiunta a macchina accesa, riavvio, stato salvato. Con QEMU ≤ 8.1 «Salva lo stato» non è possibile con virtiofs: messaggio chiaro, la macchina continua. Ospiti Linux: prima di salvare lo stato Bisarca smonta le cartelle 9p con l'agente ospite (QEMU non salva con 9p montato) e alla ripresa il montaggio automatico le rimonta | ✅ |
+| Limite di esecuzione della CPU (con il QEMU incluso, che ha un comando aggiunto da Bisarca: `strumenti/patch/`), puntatori multitocco (Linux e Windows; provati con tocchi simulati, non con uno schermo a tocco vero), password dello schermo remoto (VNC) | ✅ |
 | Rete con NAT condivisa e Rete interna fra più macchine: uno switch scritto in Rust, senza permessi di amministratore; nella rete con NAT ci sono DHCP, DNS e uscita verso Internet | ✅ Linux |
 | Strumento Rete, come il gestore di rete di VirtualBox: crea, modifica e rimuove reti con NAT e solo host, indirizzi IPv4 e IPv6 a scelta, server DHCP, inoltro delle porte IPv4 e IPv6 che si cambia anche a macchine accese, nessun limite di 16 macchine per rete | ✅ Linux |
 | Scheda con bridge (cavo e Wi-Fi) e Scheda solo host con DHCP: al primo avvio Bisarca chiede la password per installare `bisarca-rete`, un piccolo programma che apre soltanto la scheda di rete; il resto gira senza permessi | ✅ Linux |
@@ -127,7 +127,7 @@ Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
 ## Scritto ex novo per Bisarca
 
 QEMU è il motore, ma da solo non offre tutto quello che chi viene da VirtualBox si aspetta. Queste parti le abbiamo
-scritte noi: tutto in Rust, tranne quattro piccole aggiunte in C dentro QEMU, per il limite della CPU, per l'audio, per il traffico di rete e per i dischi SATA a macchina accesa, più la correzione di un errore di QEMU con l'USB 3.0.
+scritte noi: tutto in Rust, tranne quattro piccole aggiunte in C dentro QEMU, per il limite della CPU, per l'audio, per il traffico di rete e per i dischi SATA a macchina accesa, più due correzioni a QEMU: l'USB 3.0 senza APIC e il multitocco, che con Windows non funzionava.
 
 | Parte | Che cosa aggiunge a QEMU |
 |---|---|
@@ -146,7 +146,7 @@ scritte noi: tutto in Rust, tranne quattro piccole aggiunte in C dentro QEMU, pe
 | **Registri della macchina** | Il visualizzatore e il registro degli eventi: QEMU li scrive in JSON, Bisarca li traduce in frasi (pausa, riavvii, spegnimenti, errori dei dischi). |
 | **Utilizzo delle risorse** | Grafici, tabella ed esportazione. I numeri grezzi vengono dal sistema e da QEMU, che però non contava il traffico di rete: il contatore è nostro. Bisarca li legge ogni secondo e calcola percentuali e velocità. |
 | **Appunti con le immagini** | Testo e immagini, con la direzione a scelta. Nella macchina serve spice-vdagent, che esisteva già. |
-| **Cartelle condivise automatiche** | Montate da sole negli ospiti Linux, smontate e rimontate quando si salva e si riprende lo stato. Il trasporto (virtio-9p e virtiofs) è di QEMU. |
+| **Cartelle condivise automatiche** | Montate da sole negli ospiti Linux e Windows (in Windows come unità, da `Z:` a scendere), smontate e rimontate quando si salva e si riprende lo stato. Il trasporto (virtio-9p e virtiofs) è di QEMU. |
 | **Filtri USB** | I dispositivi che corrispondono a un filtro passano da soli alla macchina e poi tornano al computer. |
 | **Installazione non presidiata** | File di risposta per Ubuntu, Debian, Fedora e Windows, con lettori ISO 9660 e UDF scritti da noi e la ISO originale mai modificata. |
 | **Cifratura completa** | La cifratura LUKS è di QEMU; di Bisarca sono la conversione dei dischi, il cambio di password e la gestione dei cloni collegati. |
@@ -156,7 +156,7 @@ scritte noi: tutto in Rust, tranne quattro piccole aggiunte in C dentro QEMU, pe
 | **Esportazione OVA e OVF** | QEMU converte i dischi ma non conosce questi pacchetti. Nostri sono la descrizione della macchina nelle tre versioni del formato, con la configurazione completa per VirtualBox, e l'archivio, in cui i dischi si scrivono compressi direttamente al loro posto, senza copie provvisorie. |
 | **Gestore delle macchine** | Impostazioni, procedura «Nuova», Clona, Sposta, Gruppi, strumento Rete, guida e controllo degli aggiornamenti. |
 
-**Non sono nostri**, e li ringraziamo: QEMU, KVM, libslirp, SPICE e spice-vdagent, swtpm e libtpms, virtiofsd, il firmware
+**Non sono nostri**, e li ringraziamo: QEMU, KVM, libslirp, SPICE e spice-vdagent, swtpm e libtpms, virtiofsd, WinFsp, i driver virtio-win, il firmware
 edk2, GTK, rav1e e opus-rs.
 
 ## Differenze rispetto a VirtualBox

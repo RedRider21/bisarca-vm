@@ -1054,58 +1054,64 @@ pub mod test {
         v2.archiviazione[sata].dispositivi.push(nuovo(9, TipoDispositivo::LettoreOttico, Some(iso.clone())));
         v2.archiviazione[scsi].dispositivi.push(nuovo(1, TipoDispositivo::DiscoFisso, Some(file("scsi.qcow2"))));
         v2.archiviazione[usb].dispositivi.push(nuovo(1, TipoDispositivo::DiscoFisso, Some(file("usb.qcow2"))));
-        println!("a caldo: {:?}", applica(&vm, &v2, &v2.cartelle_condivise, &percorso));
-        let dischi = || ps("Get-Disk | sort Number | % { \"$($_.BusType) $([int]($_.Size/1MB))\" }; Get-CimInstance Win32_CDROMDrive | % { \"CD $($_.VolumeName)\" }");
-        let aspetta = |che: &str, si: &dyn Fn(&str) -> bool| {
-            let inizio = Instant::now();
-            loop {
-                let d = dischi();
-                if si(&d) {
-                    println!("{che} dopo {:.0} s: {}", inizio.elapsed().as_secs_f32(), d.replace('\n', ", "));
-                    return;
+        // BISARCA_SOLO_CARTELLE: salta dischi e stato salvato
+        let (mut s, v4) = if std::env::var_os("BISARCA_SOLO_CARTELLE").is_some() {
+            (s, vm.clone())
+        } else {
+            println!("a caldo: {:?}", applica(&vm, &v2, &v2.cartelle_condivise, &percorso));
+            let dischi = || ps("Get-Disk | sort Number | % { \"$($_.BusType) $([int]($_.Size/1MB))\" }; Get-CimInstance Win32_CDROMDrive | % { \"CD $($_.VolumeName)\" }");
+            let aspetta = |che: &str, si: &dyn Fn(&str) -> bool| {
+                let inizio = Instant::now();
+                loop {
+                    let d = dischi();
+                    if si(&d) {
+                        println!("{che} dopo {:.0} s: {}", inizio.elapsed().as_secs_f32(), d.replace('\n', ", "));
+                        return;
+                    }
+                    assert!(inizio.elapsed() < Duration::from_secs(60), "{che}: {d}");
+                    std::thread::sleep(Duration::from_secs(1));
                 }
-                assert!(inizio.elapsed() < Duration::from_secs(60), "{che}: {d}");
-                std::thread::sleep(Duration::from_secs(1));
-            }
-        };
-        aspetta("collegati", &|d| d.matches(" 256").count() == 3 && d.contains("SATA 256") && d.contains("USB 256"));
-        std::thread::sleep(Duration::from_secs(3));
-        let volumi = ps("Get-Disk | ? { $_.Size -lt 1GB } | % { $n=$_.Number; if ($_.IsOffline) { Set-Disk $n -IsOffline $false }; $l=\"$($_.BusType)\".Substring(0,3); for ($i=0; $i -lt 10; $i++) { try { Initialize-Disk $n -PartitionStyle MBR; break } catch { if ($i -eq 9) { throw }; Start-Sleep 1 } }; $p=New-Partition $n -UseMaximumSize -AssignDriveLetter; Format-Volume -Partition $p -NewFileSystemLabel $l -Confirm:$false | out-null; \"ciao $l\" | out-file \"$($p.DriveLetter):\\segno.txt\" }; Start-Sleep 1; Get-Volume | ? DriveLetter | sort FileSystemLabel | % { \"$($_.DriveLetter) $($_.FileSystemLabel) $($_.DriveType)\" }");
-        println!("{volumi}");
-        assert!(["SAT", "SAS", "USB"].iter().all(|v| volumi.contains(v)) && !volumi.contains("ERRORE"));
-        // via tutti i dischi, poi il SATA torna su un'altra porta con i suoi dati
-        ps("Get-Volume | ? DriveLetter | % { Write-VolumeCache $_.DriveLetter -ea 0 }");
-        let mut v3 = v2.clone();
-        v3.archiviazione[sata].dispositivi.retain(|d| d.porta < 8);
-        v3.archiviazione[scsi].dispositivi.clear();
-        v3.archiviazione[usb].dispositivi.clear();
-        println!("tolti: {:?}", applica(&v2, &v3, &v3.cartelle_condivise, &percorso));
-        aspetta("tolti", &|d| !d.contains(" 256"));
-        let mut v4 = v3.clone();
-        v4.archiviazione[sata].dispositivi.push(nuovo(10, TipoDispositivo::DiscoFisso, Some(file("sata.qcow2"))));
-        println!("di nuovo: {:?}", applica(&v3, &v4, &v4.cartelle_condivise, &percorso));
-        aspetta("SATA su un'altra porta", &|d| d.contains("SATA 256"));
-        std::thread::sleep(Duration::from_secs(2));
-        let segno = || ps("Get-Volume -FileSystemLabel SAT | % { Get-Content \"$($_.DriveLetter):\\segno.txt\" }");
-        assert_eq!(segno(), "ciao SAT");
+            };
+            aspetta("collegati", &|d| d.matches(" 256").count() == 3 && d.contains("SATA 256") && d.contains("USB 256"));
+            std::thread::sleep(Duration::from_secs(3));
+            let volumi = ps("Get-Disk | ? { $_.Size -lt 1GB } | % { $n=$_.Number; if ($_.IsOffline) { Set-Disk $n -IsOffline $false }; $l=\"$($_.BusType)\".Substring(0,3); for ($i=0; $i -lt 10; $i++) { try { Initialize-Disk $n -PartitionStyle MBR; break } catch { if ($i -eq 9) { throw }; Start-Sleep 1 } }; $p=New-Partition $n -UseMaximumSize -AssignDriveLetter; Format-Volume -Partition $p -NewFileSystemLabel $l -Confirm:$false | out-null; \"ciao $l\" | out-file \"$($p.DriveLetter):\\segno.txt\" }; Start-Sleep 1; Get-Volume | ? DriveLetter | sort FileSystemLabel | % { \"$($_.DriveLetter) $($_.FileSystemLabel) $($_.DriveType)\" }");
+            println!("{volumi}");
+            assert!(["SAT", "SAS", "USB"].iter().all(|v| volumi.contains(v)) && !volumi.contains("ERRORE"));
+            // via tutti i dischi, poi il SATA torna su un'altra porta con i suoi dati
+            ps("Get-Volume | ? DriveLetter | % { Write-VolumeCache $_.DriveLetter -ea 0 }");
+            let mut v3 = v2.clone();
+            v3.archiviazione[sata].dispositivi.retain(|d| d.porta < 8);
+            v3.archiviazione[scsi].dispositivi.clear();
+            v3.archiviazione[usb].dispositivi.clear();
+            println!("tolti: {:?}", applica(&v2, &v3, &v3.cartelle_condivise, &percorso));
+            aspetta("tolti", &|d| !d.contains(" 256"));
+            let mut v4 = v3.clone();
+            v4.archiviazione[sata].dispositivi.push(nuovo(10, TipoDispositivo::DiscoFisso, Some(file("sata.qcow2"))));
+            println!("di nuovo: {:?}", applica(&v3, &v4, &v4.cartelle_condivise, &percorso));
+            aspetta("SATA su un'altra porta", &|d| d.contains("SATA 256"));
+            std::thread::sleep(Duration::from_secs(2));
+            let segno = || ps("Get-Volume -FileSystemLabel SAT | % { Get-Content \"$($_.DriveLetter):\\segno.txt\" }");
+            assert_eq!(segno(), "ciao SAT");
 
-        // stato salvato e ripreso
-        ps("'memoria' | out-file C:\\Windows\\Temp\\segno.txt");
-        let prima = ps("(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.Ticks");
-        salva_stato(&s.qmp, &file_stato(&percorso)).unwrap_or_else(|e| panic!("{e}"));
-        let inizio = Instant::now();
-        while s.viva() && inizio.elapsed() < Duration::from_secs(20) {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        s.chiudi();
-        let (mut s, _) = avvia(&v4, &percorso, crate::qemu::Schermata::Nessuna, &Default::default()).unwrap();
-        while !s.qmp.exists() {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        completa_ripristino(&s.qmp, &file_stato(&percorso)).unwrap_or_else(|e| panic!("{e}\n{}", coda_registro(&percorso, 9)));
-        aspetta_agente();
-        assert_eq!((segno().as_str(), ps("(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.Ticks")), ("ciao SAT", prima));
-        println!("stato salvato e ripreso");
+            // stato salvato e ripreso
+            ps("'memoria' | out-file C:\\Windows\\Temp\\segno.txt");
+            let prima = ps("(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.Ticks");
+            salva_stato(&s.qmp, &file_stato(&percorso)).unwrap_or_else(|e| panic!("{e}"));
+            let inizio = Instant::now();
+            while s.viva() && inizio.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            s.chiudi();
+            let (s, _) = avvia(&v4, &percorso, crate::qemu::Schermata::Nessuna, &Default::default()).unwrap();
+            while !s.qmp.exists() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            completa_ripristino(&s.qmp, &file_stato(&percorso)).unwrap_or_else(|e| panic!("{e}\n{}", coda_registro(&percorso, 9)));
+            aspetta_agente();
+            assert_eq!((segno().as_str(), ps("(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.Ticks")), ("ciao SAT", prima));
+            println!("stato salvato e ripreso");
+            (s, v4)
+        };
         // cartelle condivise: WinFsp come nell'installazione non presidiata, poi montate da Bisarca
         let cd = dir.join("winfsp.iso");
         crate::iso9660::crea(&cd, "BISARCA", &[("winfsp.msi", &fs::read(crate::motore::winfsp().unwrap()).unwrap())]).unwrap();
@@ -1153,6 +1159,23 @@ pub mod test {
         std::thread::sleep(Duration::from_secs(25));
         aspetta_agente();
         monta();
+        // stato salvato con le cartelle montate
+        let prima = ps("(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.Ticks");
+        salva_stato(&s.qmp, &file_stato(&percorso)).unwrap_or_else(|e| panic!("{e}"));
+        let inizio = Instant::now();
+        while s.viva() && inizio.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        s.chiudi();
+        let (mut s, _) = avvia(&v5, &percorso, crate::qemu::Schermata::Nessuna, &Default::default()).unwrap();
+        while !s.qmp.exists() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        completa_ripristino(&s.qmp, &file_stato(&percorso)).unwrap_or_else(|e| panic!("{e}\n{}", coda_registro(&percorso, 9)));
+        aspetta_agente();
+        assert_eq!(ps("(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.Ticks"), prima);
+        monta();
+        println!("stato ripreso con le cartelle");
         if let Ok(f) = std::env::var("BISARCA_FUORI") {
             // resta accesa per altre prove, finché non compare il file «basta»
             println!("PRONTA");

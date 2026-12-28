@@ -29,6 +29,8 @@ COSA C'È DENTRO (motore/, elenco esatto in motore/VERSIONI.txt)
   - swtpm 0.10.2 e libtpms 0.10.3: il TPM 2.0 (Windows 11)
   - spice-server 0.16.0: appunti condivisi e scheda grafica QXL
   - virtiofsd 1.15.0: le cartelle condivise degli ospiti Windows
+  - WinFsp 2.2 (share/ospite/winfsp.msi): serve dentro Windows alle cartelle
+    condivise; l'installazione non presidiata lo mette da sola
   - firmware UEFI edk2 2026.11 con Secure Boot
   - le librerie meno diffuse che servono a questi programmi
   Licenze di ciascun componente in motore/licenze/ (sorgenti: SORGENTI.txt nella
@@ -84,7 +86,9 @@ REGISTRAZIONE DELLO SCHERMO
 CARTELLE CONDIVISE
   Ospiti Linux: virtio-9p, montate da sole in /media/sf_NOME se nell'ospite c'è
   qemu-guest-agent. Ospiti Windows: virtiofs con il virtiofsd incluso nel
-  motore; in Windows vanno installati i driver virtio-win (VirtIO-FS e WinFsp).
+  motore, montate da sole come unità (Z:, Y:, ...). In un Windows già installato
+  servono virtio-win-guest-tools.exe (dal CD virtio-win) e
+  motore/share/ospite/winfsp.msi.
 
 IMPORTARE DA VIRTUALBOX O VMWARE
   File -> Importa applicazione virtuale, oppure ./bisarca macchina.ova
