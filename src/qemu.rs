@@ -143,6 +143,8 @@ pub struct Avvio {
     /// Posti per le cartelle condivise a caldo (cartella con i collegamenti);
     /// None con uno stato salvato da una versione che non li aveva.
     pub posti: Option<PathBuf>,
+    /// Porte USB fisse; no con uno stato salvato da una versione che non le aveva.
+    pub porte_usb: bool,
     /// Lo stato salvato aveva la memoria condivisa per virtiofs.
     pub memoria_condivisa: bool,
     /// Cartella dei socket delle reti condivise; None se il QEMU in uso è
@@ -208,6 +210,46 @@ pub fn nome_unita(controller: usize, d: &crate::vm::Collegamento) -> String {
 /// I bus che QEMU sa collegare e scollegare a macchina accesa.
 pub fn bus_a_caldo(bus: TipoBus) -> bool {
     matches!(bus, TipoBus::Usb | TipoBus::VirtioScsi)
+}
+
+/// Il controller USB che la macchina avrà davvero: senza quello delle
+/// Impostazioni, chi ne ha bisogno (tavoletta, dischi, rete) usa un xHCI.
+fn controller_usb(vm: &Vm) -> ControllerUsb {
+    if vm.usb.abilitato { vm.usb.controller } else { ControllerUsb::Xhci }
+}
+
+/// Porte USB fisse. Se le sceglie QEMU dipendono dall'ordine di collegamento e
+/// dalla quinta in poi compare un hub: uno stato salvato dopo aver tolto o
+/// aggiunto un dispositivo a macchina accesa non si riaprirebbe.
+///
+/// xHCI e OHCI (15 porte): 1 tavoletta, 2-9 dischi, 10-15 rete e dispositivi
+/// del computer. EHCI ne ha 6 e basta: 1 tavoletta, 2-4 rete e dispositivi del
+/// computer; i dischi stanno su un secondo EHCI (`usb2`), gli ultimi due su 5 e 6.
+pub const PORTA_TAVOLETTA: &str = "bus=usb.0,port=1";
+
+/// Dove si collega il disco o lettore della porta `porta` del controller `ci`.
+pub fn porta_disco_usb(vm: &Vm, ci: usize, porta: u32, fisse: bool) -> String {
+    let primo = vm.archiviazione.iter().position(|c| c.bus == TipoBus::Usb) == Some(ci);
+    match controller_usb(vm) {
+        _ if !fisse || !primo || porta > 7 => "bus=usb.0".into(),
+        ControllerUsb::Ehci if porta < 6 => format!("bus=usb2.0,port={}", porta + 1),
+        ControllerUsb::Ehci => format!("bus=usb.0,port={}", porta - 1),
+        _ => format!("bus=usb.0,port={}", porta + 2),
+    }
+}
+
+/// La porta della scheda di rete USB `i`; None se finiscono (sceglie QEMU).
+fn porta_rete_usb(vm: &Vm, i: usize) -> Option<usize> {
+    let (prima, quante) = if controller_usb(vm) == ControllerUsb::Ehci { (2, 3) } else { (10, 6) };
+    let k = vm.rete.iter().take(i).filter(|n| n.abilitata && n.modello == ModelloScheda::Usb).count();
+    (k < quante).then_some(prima + k)
+}
+
+/// Le porte per i dispositivi del computer: dall'ultima, saltando la rete.
+pub fn porte_host_usb(vm: &Vm) -> Vec<usize> {
+    let tutte = if controller_usb(vm) == ControllerUsb::Ehci { 2..=4 } else { 10..=15 };
+    let rete: Vec<usize> = (0..vm.rete.len()).filter(|&i| vm.rete[i].abilitata && vm.rete[i].modello == ModelloScheda::Usb).filter_map(|i| porta_rete_usb(vm, i)).collect();
+    tutte.rev().filter(|p| !rete.contains(p)).collect()
 }
 
 /// Dove sta la cartella condivisa del posto `k` sul bus PCI della macchina.
@@ -607,19 +649,23 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         avvisi.push("Il dispositivo di puntamento, un disco USB o la scheda di rete USB richiedono un controller USB: ne viene aggiunto uno (xHCI).".into());
     }
     if usb {
-        let controller = if vm.usb.abilitato { vm.usb.controller } else { ControllerUsb::Xhci };
-        match controller {
-            ControllerUsb::Xhci => arg(&["-device", "qemu-xhci,id=usb"]),
-            ControllerUsb::Ohci => arg(&["-device", "pci-ohci,id=usb"]),
+        let fisse = avvio.porte_usb;
+        match controller_usb(vm) {
+            ControllerUsb::Xhci => arg(&["-device", if fisse { "qemu-xhci,id=usb,p2=15,p3=15" } else { "qemu-xhci,id=usb" }]),
+            ControllerUsb::Ohci => arg(&["-device", if fisse { "pci-ohci,id=usb,num-ports=15" } else { "pci-ohci,id=usb" }]),
             ControllerUsb::Ehci => {
                 arg(&["-device", "ich9-usb-ehci1,id=usb,addr=1d.7,multifunction=on"]);
                 arg(&["-device", "ich9-usb-uhci1,masterbus=usb.0,firstport=0,addr=1d.0,multifunction=on"]);
                 arg(&["-device", "ich9-usb-uhci2,masterbus=usb.0,firstport=2,addr=1d.1"]);
                 arg(&["-device", "ich9-usb-uhci3,masterbus=usb.0,firstport=4,addr=1d.2"]);
+                // anche senza dischi: potrebbero arrivare a macchina accesa
+                if fisse && vm.archiviazione.iter().any(|c| c.bus == TipoBus::Usb) {
+                    arg(&["-device", "usb-ehci,id=usb2,addr=1d.3"]);
+                }
             }
         }
         if tavoletta {
-            arg(&["-device", "usb-tablet,bus=usb.0"]);
+            arg(&["-device", &format!("usb-tablet,{}", if fisse { PORTA_TAVOLETTA } else { "bus=usb.0" })]);
         }
         if s.puntamento.to_lowercase().contains("multito") || s.puntamento.contains("Multi-Touch") {
             if avvio.multitocco {
@@ -636,9 +682,11 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             // collegati che corrispondono ai filtri (quelli inseriti dopo li
             // aggiunge il gestore, a macchina accesa)
             let mut senza_permesso = Vec::new();
+            let mut porte = if fisse { porte_host_usb(vm) } else { Vec::new() }.into_iter();
             for d in crate::usb::scelti(&vm.usb.filtri, &amb.usb) {
                 if d.accessibile {
-                    arg(&["-device", &format!("usb-host,bus=usb.0,hostbus={},hostaddr={},id={}", d.bus, d.indirizzo, d.id_qemu())]);
+                    let porta = porte.next().map(|p| format!(",port={p}")).unwrap_or_default();
+                    arg(&["-device", &format!("usb-host,bus=usb.0{porta},hostbus={},hostaddr={},id={}", d.bus, d.indirizzo, d.id_qemu())]);
                 } else {
                     senza_permesso.push(d.descrizione());
                 }
@@ -710,11 +758,11 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                     } else {
                         spec.push_str(&format!(",file={},driver=host_cdrom", esc(dev)));
                         if d.passthrough {
-                            if matches!(c.bus, TipoBus::Scsi | TipoBus::Sas | TipoBus::VirtioScsi) {
+                            if matches!(c.bus, TipoBus::Scsi | TipoBus::Sas | TipoBus::VirtioScsi | TipoBus::Usb) {
                                 passa = true;
                             } else {
                                 avvisi.push(format!(
-                                    "Il «Passthrough» del lettore {dev} richiede in QEMU un controller SCSI (LsiLogic, LsiLogic SAS o virtio-scsi): su {} il lettore funziona, ma senza masterizzazione.",
+                                    "Il «Passthrough» del lettore {dev} richiede in QEMU un controller SCSI o USB (LsiLogic, LsiLogic SAS, virtio-scsi, USB): su {} il lettore funziona, ma senza masterizzazione.",
                                     c.nome
                                 ));
                             }
@@ -788,11 +836,14 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                 }
                 TipoBus::Nvme => format!("nvme,drive={drive},serial=BISARCA{ci}{}", d.porta),
                 TipoBus::Floppy => format!("floppy,drive={drive},unit={}", d.porta.min(1)),
-                TipoBus::Usb if ottico => {
-                    avvisi.push("I lettori ottici USB non sono ancora disponibili: ignorato.".into());
-                    continue;
+                // usb-storage non sa passare i comandi al lettore vero: serve
+                // l'adattatore USB-SCSI con il lettore collegato dietro
+                TipoBus::Usb if passa => {
+                    arg(&["-device", &format!("usb-bot,id=x{drive},{}", porta_disco_usb(vm, ci, d.porta, avvio.porte_usb))]);
+                    format!("{scsi},drive={drive},bus=x{drive}.0,scsi-id=0,lun=0")
                 }
-                TipoBus::Usb => format!("usb-storage,drive={drive},bus=usb.0"),
+                // con «media=cdrom» l'ospite vede un lettore ottico, anche vuoto
+                TipoBus::Usb => format!("usb-storage,drive={drive},{}", porta_disco_usb(vm, ci, d.porta, avvio.porte_usb)),
             };
             if c.bus == TipoBus::Floppy {
                 // l'ordine di avvio del floppy sta sul controller
@@ -803,7 +854,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                 }
             } else {
                 // il nome serve a toglierlo a macchina accesa
-                let nome = if bus_a_caldo(c.bus) { format!(",id=x{drive}") } else { String::new() };
+                let nome = if bus_a_caldo(c.bus) && !(passa && c.bus == TipoBus::Usb) { format!(",id=x{drive}") } else { String::new() };
                 arg(&["-device", &format!("{dev}{}{bi}{nome}", condiviso(d))]);
             }
             if d.collegabile_a_caldo && c.bus == TipoBus::Sata {
@@ -858,6 +909,9 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         }
         if n.modello == ModelloScheda::Usb {
             dev.push_str(",bus=usb.0");
+            if let Some(p) = porta_rete_usb(vm, i).filter(|_| avvio.porte_usb) {
+                dev.push_str(&format!(",port={p}"));
+            }
         } else {
             dev.push_str(&bootindex("rete"));
         }
@@ -1039,7 +1093,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, registro_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, audio_vivo: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, memoria_condivisa: false, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, registro_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, audio_vivo: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, porte_usb: true, memoria_condivisa: false, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -1048,6 +1102,43 @@ mod test {
 
     fn contiene(c: &Comando, pezzo: &str) -> bool {
         c.argomenti.iter().any(|a| a.contains(pezzo))
+    }
+
+    /// Mai due dispositivi sulla stessa porta, e le porte non cambiano se se ne
+    /// toglie uno.
+    #[test]
+    fn porte_usb_fisse() {
+        for controller in [ControllerUsb::Xhci, ControllerUsb::Ehci, ControllerUsb::Ohci] {
+            let mut vm = Vm::default();
+            vm.usb.abilitato = true;
+            vm.usb.controller = controller;
+            for n in vm.rete.iter_mut().take(2) {
+                n.abilitata = true;
+                n.modello = ModelloScheda::Usb;
+            }
+            let lettore = |porta| Collegamento { porta, dispositivo: 0, tipo: TipoDispositivo::LettoreOttico, supporto: None, ssd: false, collegabile_a_caldo: false, live_cd: false, passthrough: false };
+            vm.archiviazione = vec![Controller { nome: "USB".into(), bus: TipoBus::Usb, modello: "USB".into(), porte: 8, cache_host: true, dispositivi: (0..8).map(lettore).collect() }];
+            let porte = |vm: &Vm, av: &Avvio| -> Vec<String> {
+                let c = comando(vm, &amb(), av).unwrap();
+                c.argomenti.iter().filter(|a| a.contains(",bus=usb")).map(|a| a.split(',').filter(|p| p.starts_with("bus=") || p.starts_with("port=")).collect::<Vec<_>>().join(",")).collect()
+            };
+            let mut p = porte(&vm, &avvio());
+            let host = porte_host_usb(&vm);
+            assert_eq!(host.len(), if controller == ControllerUsb::Ehci { 1 } else { 4 });
+            p.extend(host.iter().map(|h| format!("bus=usb.0,port={h}")));
+            let quante = p.len();
+            assert!(p.iter().all(|x| x.contains(",port=")), "{p:?}");
+            p.sort();
+            p.dedup();
+            assert_eq!(p.len(), quante, "{controller:?}: {p:?}");
+            let ultima = porta_disco_usb(&vm, 0, 7, true);
+            vm.archiviazione[0].dispositivi.remove(0);
+            assert!(porte(&vm, &avvio()).contains(&ultima));
+            // uno stato salvato da una versione precedente: come prima
+            let vecchio = Avvio { porte_usb: false, ..avvio() };
+            assert!(porte(&vm, &vecchio).iter().all(|x| x == "bus=usb.0"));
+            assert!(!contiene(&comando(&vm, &amb(), &vecchio).unwrap(), "usb2"));
+        }
     }
 
     #[test]
@@ -1063,7 +1154,7 @@ mod test {
         assert!(ha(&c, ("-accel", "kvm")));
         assert!(ha(&c, ("-cpu", "host,-vmx,-svm")));
         assert!(ha(&c, ("-rtc", "base=utc")));
-        assert!(ha(&c, ("-device", "usb-tablet,bus=usb.0")));
+        assert!(ha(&c, ("-device", "usb-tablet,bus=usb.0,port=1")));
     }
 
     #[test]
@@ -1213,6 +1304,10 @@ mod test {
             });
         }
         vm.archiviazione[0].dispositivi.push(coll(1, TipoDispositivo::LettoreOttico, None));
+        vm.archiviazione[6].dispositivi.push(coll(1, TipoDispositivo::LettoreOttico, None));
+        // /dev/null fa da lettore del computer: qui conta solo la riga di comando
+        let vero = format!("{}/dev/null", crate::vm::PREFISSO_UNITA_HOST);
+        vm.archiviazione[6].dispositivi.push(Collegamento { passthrough: true, ..coll(2, TipoDispositivo::LettoreOttico, Some(vero)) });
         vm.archiviazione.push(Controller { nome: "LsiLogic SAS".into(), bus: TipoBus::Sas, modello: "LsiLogic SAS".into(), porte: 8, cache_host: false, dispositivi: vec![coll(2, TipoDispositivo::DiscoFisso, Some(d.clone()))] });
         vm.archiviazione.push(Controller { nome: "BusLogic".into(), bus: TipoBus::Scsi, modello: "BusLogic".into(), porte: 16, cache_host: false, dispositivi: vec![] });
         let c = comando(&vm, &amb(), &avvio()).unwrap();
@@ -1234,6 +1329,11 @@ mod test {
         assert!(contiene(&c, "virtio-scsi-pci,id=ctl4,iothread=io4"));
         assert!(contiene(&c, "floppy,drive=d5_0_0"));
         assert!(contiene(&c, "usb-storage,drive=d6_0_0"));
+        assert!(ha(&c, ("-drive", "if=none,id=d6_1_0,media=cdrom,readonly=on")));
+        assert!(contiene(&c, "usb-storage,drive=d6_1_0,bus=usb.0,port=3") && contiene(&c, ",id=xd6_1_0"));
+        assert!(ha(&c, ("-device", "usb-bot,id=xd6_2_0,bus=usb.0,port=4")));
+        assert!(contiene(&c, "scsi-block,drive=d6_2_0,bus=xd6_2_0.0,scsi-id=0,lun=0") && !contiene(&c, ",id=xd6_2_0,id="));
+        assert_eq!(c.argomenti.iter().filter(|a| a.contains("id=xd6_2_0")).count(), 1);
         assert!(ha(&c, ("-device", "mptsas1068,id=ctl7")));
         assert!(contiene(&c, "drive=d7_2_0,bus=ctl7.0,scsi-id=2,wwn=0x5"));
         assert_eq!(wwn("a", 1, 2), wwn("a", 1, 2));
@@ -1288,7 +1388,7 @@ mod test {
         a.usb.push(crate::usb::Dispositivo { id_produttore: "046d".into(), id_prodotto: "c52b".into(), bus: 3, indirizzo: 9, accessibile: true, ..Default::default() });
         a.usb.push(crate::usb::Dispositivo { id_produttore: "1234".into(), id_prodotto: "5678".into(), bus: 3, indirizzo: 10, accessibile: true, ..Default::default() });
         let c2 = comando(&vm, &a, &avvio()).unwrap();
-        assert!(ha(&c2, ("-device", "usb-host,bus=usb.0,hostbus=3,hostaddr=9,id=usbh-3-9")));
+        assert!(ha(&c2, ("-device", "usb-host,bus=usb.0,port=4,hostbus=3,hostaddr=9,id=usbh-3-9")));
         assert!(!contiene(&c2, "hostaddr=10"));
         a.usb[0].accessibile = false;
         let c3 = comando(&vm, &a, &avvio()).unwrap();

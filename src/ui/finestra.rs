@@ -2835,9 +2835,10 @@ impl Gestore {
             }
             passati.insert(uuid.clone(), id);
             let da_aggiungere: Vec<(String, u32, u32)> = voluti.iter().map(|d| (d.id_qemu(), d.bus, d.indirizzo)).collect();
+            let porte = if crate::caldo::accesa(&uuid).is_some_and(|a| a.porte_usb) { crate::qemu::porte_host_usb(&vm) } else { Vec::new() };
             let registro = std::sync::Arc::clone(&self.usb_passati);
             std::thread::spawn(move || {
-                let esito = esecuzione::allinea_usb(&qmp, &da_aggiungere);
+                let esito = esecuzione::allinea_usb(&qmp, &da_aggiungere, &porte);
                 if let Err(e) = esito {
                     // si riprova al prossimo giro (QMP occupato o macchina che parte)
                     eprintln!("bisarca: USB a caldo: {e}");

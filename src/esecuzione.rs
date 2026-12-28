@@ -389,6 +389,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
     let mut accesa = ripresa.clone().unwrap_or_else(|| crate::caldo::Accesa {
         cartelle: crate::caldo::con_posti(vm.cartelle_condivise.clone()),
         posti: cfg!(unix),
+        porte_usb: true,
         audio_vivo: crate::motore::audio_vivo(),
         ..caldo_vecchio(vm)
     });
@@ -452,6 +453,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         chiavi: file_chiavi,
         vnc: cfg!(unix).then(|| run.clone()),
         posti: accesa.posti.then(|| run.join("posti")),
+        porte_usb: accesa.porte_usb,
         memoria_condivisa: accesa.memoria_condivisa,
         // «reconnect-ms» esiste dalla 9.2
         reti: (crate::motore::versione_qemu() >= (9, 2)).then(crate::rete::cartella),
@@ -748,9 +750,10 @@ pub fn comando(sock: &Path, nome: &str, argomenti: Value) -> Result<Value, Strin
 }
 
 /// Porta i dispositivi USB passati alla macchina a essere esattamente
-/// `voluti` (id QEMU, bus, indirizzo): toglie quelli in più, aggiunge i nuovi.
+/// `voluti` (id QEMU, bus, indirizzo): toglie quelli in più, aggiunge i nuovi
+/// sulla prima libera di `porte` (`qemu::porte_host_usb`; finite quelle sceglie QEMU).
 #[cfg(unix)]
-pub fn allinea_usb(sock: &Path, voluti: &[(String, u32, u32)]) -> Result<(), String> {
+pub fn allinea_usb(sock: &Path, voluti: &[(String, u32, u32)], porte: &[usize]) -> Result<(), String> {
     let mut q = Qmp::connetti(sock)?;
     let presenti: Vec<String> = q
         .esegui("qom-list", json!({"path": "/machine/peripheral"}))?
@@ -764,14 +767,29 @@ pub fn allinea_usb(sock: &Path, voluti: &[(String, u32, u32)]) -> Result<(), Str
     }
     for (i, bus, ind) in voluti {
         if !presenti.contains(i) {
-            q.esegui("device_add", json!({"driver": "usb-host", "bus": "usb.0", "hostbus": bus, "hostaddr": ind, "id": i}))?;
+            let base = json!({"driver": "usb-host", "bus": "usb.0", "hostbus": bus, "hostaddr": ind, "id": i});
+            let mut fatto = false;
+            for p in porte {
+                let mut a = base.clone();
+                a["port"] = json!(p.to_string());
+                match q.esegui("device_add", a) {
+                    Ok(_) => fatto = true,
+                    // «usb port 15 (bus usb.0) not found (in use?)»
+                    Err(e) if e.contains("in use") => continue,
+                    Err(e) => return Err(e),
+                }
+                break;
+            }
+            if !fatto {
+                q.esegui("device_add", base)?;
+            }
         }
     }
     Ok(())
 }
 
 #[cfg(not(unix))]
-pub fn allinea_usb(_sock: &Path, _voluti: &[(String, u32, u32)]) -> Result<(), String> {
+pub fn allinea_usb(_sock: &Path, _voluti: &[(String, u32, u32)], _porte: &[usize]) -> Result<(), String> {
     Err("USB a caldo su Windows non ancora disponibile".into())
 }
 
@@ -1185,6 +1203,11 @@ mod test {
                     dispositivi: vec![coll(0, TipoDispositivo::DiscoFisso, Some(copia.to_string_lossy().into_owned()))],
                 });
             }
+            // lettori ottici USB, vuoto e col disco, su USB 2.0 e 3.0
+            v.usb.abilitato = true;
+            v.usb.controller = if chipset == "ICH9" { ControllerUsb::Ehci } else { ControllerUsb::Xhci };
+            let iso = v.archiviazione.iter().flat_map(|c| &c.dispositivi).find(|d| d.tipo == TipoDispositivo::LettoreOttico).and_then(|d| d.supporto.clone());
+            v.archiviazione.last_mut().unwrap().dispositivi.extend([coll(1, TipoDispositivo::LettoreOttico, None), coll(2, TipoDispositivo::LettoreOttico, iso)]);
             v.archiviazione.push(Controller {
                 nome: "Floppy".into(),
                 bus: TipoBus::Floppy,
@@ -1436,6 +1459,7 @@ mod test {
             password_vnc: None,
             vnc: None,
             posti: None,
+            porte_usb: true,
             memoria_condivisa: false,
             reti: None,
         };

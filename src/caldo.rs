@@ -133,6 +133,8 @@ pub struct Accesa {
     pub posti: bool,
     /// Uscita e ingresso si cambiano subito (`esecuzione::applica_audio`).
     pub audio_vivo: bool,
+    /// Dispositivi USB su porte fisse (`qemu::porta_disco_usb`).
+    pub porte_usb: bool,
     /// Memoria condivisa per virtiofs (ospiti Windows).
     pub memoria_condivisa: bool,
 }
@@ -382,7 +384,7 @@ fn unita(sock: &Path, prima: &Vm, dopo: &Vm) -> Vec<String> {
             let r = match trova(&a.dispositivi, d) {
                 Some(v) if v.supporto != d.supporto && d.tipo != TipoDispositivo::DiscoFisso => cambia_supporto(sock, &qemu::nome_unita(ci, d), d.supporto.as_deref()),
                 Some(_) => Ok(()),
-                None => aggiungi_unita(sock, ci, b, d),
+                None => aggiungi_unita(sock, dopo, ci, b, d),
             };
             if let Err(e) = r {
                 errori.push(format!("{} ({}): {e}", b.nome, b.nome_posizione(d.porta, d.dispositivo)));
@@ -408,7 +410,7 @@ pub fn cambia_supporto(sock: &Path, unita: &str, supporto: Option<&str>) -> Resu
     .map(drop)
 }
 
-fn aggiungi_unita(sock: &Path, ci: usize, c: &crate::vm::Controller, d: &Collegamento) -> Result<(), String> {
+fn aggiungi_unita(sock: &Path, vm: &Vm, ci: usize, c: &crate::vm::Controller, d: &Collegamento) -> Result<(), String> {
     let nome = qemu::nome_unita(ci, d);
     let ottico = d.tipo == TipoDispositivo::LettoreOttico;
     let mut spec = format!("if=none,id={nome}");
@@ -440,9 +442,8 @@ fn aggiungi_unita(sock: &Path, ci: usize, c: &crate::vm::Controller, d: &Collega
     let dev = match c.bus {
         TipoBus::VirtioScsi if ottico => format!("scsi-cd,drive={nome},bus=ctl{ci}.0,scsi-id={}", d.porta),
         TipoBus::VirtioScsi => format!("scsi-hd{ssd}{insieme},drive={nome},bus=ctl{ci}.0,scsi-id={}", d.porta),
-        TipoBus::Usb if !ottico => format!("usb-storage{insieme},drive={nome},bus=usb.0"),
-        TipoBus::Usb => return Err("i lettori ottici USB non sono ancora disponibili.".into()),
-        _ => return Err("QEMU collega a macchina accesa solo dischi USB e virtio-scsi: sarà collegato dal prossimo avvio.".into()),
+        TipoBus::Usb => format!("usb-storage{insieme},drive={nome},{}", qemu::porta_disco_usb(vm, ci, d.porta, accesa(&vm.uuid).is_some_and(|a| a.porte_usb))),
+        _ => return Err("QEMU collega a macchina accesa solo dischi e lettori USB e virtio-scsi: sarà collegato dal prossimo avvio.".into()),
     };
     // «drive_add» dice OK, oppure il motivo
     monitor(sock, &format!("drive_add 0 {}", fra_virgolette(&spec)))?;
@@ -756,7 +757,12 @@ pub mod test {
         vm.sistema.secure_boot = false;
         vm.sistema.ordine_avvio = vec![(DispositivoAvvio::Ottico, true)];
         vm.usb.abilitato = true;
-        vm.usb.controller = ControllerUsb::Xhci;
+        // un controller USB diverso per prova
+        vm.usb.controller = match base {
+            27900 => ControllerUsb::Ehci,
+            27920 => ControllerUsb::Ohci,
+            _ => ControllerUsb::Xhci,
+        };
         vm.audio.driver = "Audio Null".into();
         vm.rete[0].modello = ModelloScheda::Virtio;
         vm.porte_seriali[0].abilitata = true;
@@ -792,6 +798,9 @@ pub mod test {
         v2.archiviazione[vs].dispositivi.push(nuovo(2, TipoDispositivo::DiscoFisso, Some(percorso_disco("a b.qcow2"))));
         v2.archiviazione[vs].dispositivi.push(nuovo(3, TipoDispositivo::LettoreOttico, Some(iso.clone())));
         v2.archiviazione[usb].dispositivi.push(nuovo(0, TipoDispositivo::DiscoFisso, Some(percorso_disco("c,d.qcow2"))));
+        // due lettori USB: uno col disco, uno vuoto
+        v2.archiviazione[usb].dispositivi.push(nuovo(1, TipoDispositivo::LettoreOttico, Some(iso.clone())));
+        v2.archiviazione[usb].dispositivi.push(nuovo(2, TipoDispositivo::LettoreOttico, None));
         v2.cartelle_condivise = vec![c("seconda, \"x", "due ,\"x"), CartellaCondivisa { sola_lettura: true, ..c("terza", "tre") }];
         let regola = |p: u16| InoltroPorta { nome: "web".into(), protocollo: "TCP".into(), ip_host: "127.0.0.1".into(), porta_host: p, ip_ospite: String::new(), porta_ospite: 80 };
         v2.rete[0].inoltro_porte = vec![regola(base)];
@@ -812,6 +821,19 @@ pub mod test {
         assert!(!monta("prima").contains("uno"), "la prima non c'è più");
         let d = dentro("cat /proc/partitions; ls /sys/class/block");
         assert!(d.contains("sda") && d.contains("sdb") && d.contains("sr1"), "{d}");
+        // sr0 dell'avvio, sr1 su virtio-scsi, poi i due USB
+        let usb_ottici = |dentro: &dyn Fn(&str) -> String| dentro("for s in /sys/class/block/sr*; do readlink -f $s | grep -q usb && echo ${s##*/}; done; true").split_whitespace().map(String::from).collect::<Vec<_>>();
+        // con USB 1.1 il riconoscimento è più lento
+        let inizio = Instant::now();
+        while usb_ottici(&dentro).len() < 2 && inizio.elapsed() < Duration::from_secs(12) {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let lettori = usb_ottici(&dentro);
+        assert_eq!(lettori.len(), 2, "{d}");
+        let firma = |l: &str| dentro(&format!("dd if=/dev/{l} bs=2048 skip=16 count=1 2>/dev/null | dd bs=1 skip=1 count=5 2>/dev/null; true"));
+        let mut lette: Vec<String> = lettori.iter().map(|l| firma(l)).collect();
+        lette.sort();
+        assert_eq!(lette, ["", "CD001"]);
         assert!(pagina(base).contains("ciao-dalla-macchina"), "inoltro");
         let vnc = |p: u16| {
             use std::io::Read;
@@ -826,6 +848,9 @@ pub mod test {
         v3.rete[0].nome = format!("prova{base}");
         v3.archiviazione[vs].dispositivi.retain(|d| d.porta != 2);
         v3.archiviazione[vs].dispositivi.iter_mut().find(|d| d.porta == 3).unwrap().supporto = None;
+        // nei lettori USB: via il disco dal primo, dentro nel secondo
+        v3.archiviazione[usb].dispositivi.iter_mut().find(|d| d.porta == 1).unwrap().supporto = None;
+        v3.archiviazione[usb].dispositivi.iter_mut().find(|d| d.porta == 2).unwrap().supporto = Some(iso.clone());
         v3.schermo.desktop_remoto = false;
         v3.schermo.registrazione = false;
         dentro("umount '/mnt/terza'");
@@ -833,6 +858,9 @@ pub mod test {
         let v3 = fondi(&v2, &v3, Accesso::Accesa);
         assert_eq!(applica(&v2, &v3, &v3.cartelle_condivise, &percorso), Vec::<String>::new());
         assert!(!pagina(base).contains("ciao") && !vnc(base - 2000));
+        std::thread::sleep(Duration::from_secs(1));
+        let dopo: Vec<String> = lettori.iter().map(|l| firma(l)).collect();
+        assert!(dopo.iter().any(|x| x == "CD001") && dopo.iter().any(|x| x.is_empty()) && firma(&lettori[0]) == dopo[0], "{dopo:?}");
         let filmati = || fs::read_dir(&dir).unwrap().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "webm")).map(|f| f.metadata().unwrap().len()).collect::<Vec<_>>();
         assert!(filmati().len() == 1 && filmati()[0] > 500, "{:?}", filmati());
         let ip = dentro("udhcpc -i eth0 -n -q -s /bin/dhcp -t 5 -T 1 | grep IP");
@@ -842,10 +870,12 @@ pub mod test {
         // e di nuovo NAT, con un'altra regola
         let mut v4 = v3.clone();
         v4.rete[0].connessione = Connessione::Nat;
+        v4.archiviazione[usb].dispositivi.retain(|d| d.porta != 1);
         v4.rete[0].inoltro_porte = vec![regola(base + 1)];
         assert_eq!(applica(&v3, &v4, &v4.cartelle_condivise, &percorso), Vec::<String>::new());
         dentro("udhcpc -i eth0 -n -q -s /bin/dhcp -t 5 -T 1");
         assert!(pagina(base + 1).contains("ciao-dalla-macchina"));
+        assert_eq!(usb_ottici(&dentro).len(), 1);
 
         // lo stato si salva e si riprende con i dispositivi di adesso
         dentro("umount '/mnt/seconda, \"x'; echo memoria > /tmp/segno");
@@ -871,6 +901,7 @@ pub mod test {
         assert!(!file_dello_stato(&percorso).exists());
         assert_eq!(applica(&v5, &v5, &v5.cartelle_condivise, &percorso), Vec::<String>::new());
         assert_eq!(dentro("cat /tmp/segno"), "memoria", "{}", coda_registro(&percorso, 9));
+        assert_eq!(firma(&usb_ottici(&dentro)[0]), "CD001", "lettore USB dopo il ripristino");
         std::thread::sleep(Duration::from_secs(1));
         assert_eq!((monta("seconda, \"x"), monta("quarta")), ("due".into(), "tre".into()));
         let _ = comando(&s.qmp, "quit", json!({}));
