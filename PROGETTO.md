@@ -213,6 +213,11 @@ comprese le schede nascoste.
   spazio, TPM) anche nel sistema installato, primo accesso automatico, niente richiesta sulla rete.
 - Allineato ai modelli di VirtualBox (`/usr/share/virtualbox/UnattendedTemplates`): Debian con
   `passwd/user-default-groups sudo`, Ubuntu con `apt: fallback: offline-install`.
+- Ubuntu 26.04.1 (subiquity), trovato nel collaudo del 28/12/2026: l'installatore riapplica la rete, aspetta l'indirizzo ma non la
+  rotta predefinita, e si crede senza rete («Skipping mirror check since network is not available»): archivi solo dal CD e
+  `packages: qemu-guest-agent` che fallisce e ferma tutto. Rimedi: `early-commands` con una rotta su un'interfaccia `dummy`
+  (metrica 19999: subiquity ignora quelle da 20000 in su) e componenti per l'ospite in `late-commands` con `|| true`.
+  Prova: `riferimenti/strumenti/reale.sh NOME ISO Ubuntu_64 [BISARCA_EFI=1 BISARCA_SB=1 | BISARCA_SENZA_RETE=1]`.
 - Lingua: dal computer (LC_ALL/LC_MESSAGES/LANG, poi le lingue di glib), es. it_IT → tastiera «it».
   Debian 13: servono anche layoutcode/modelcode/variantcode, altrimenti col desktop si ferma a chiedere
   la variante della tastiera (trovato nel collaudo).

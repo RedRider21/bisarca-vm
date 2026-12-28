@@ -212,8 +212,14 @@ pub fn ubuntu_user_data(np: &NonPresidiata, loc: &Locale, hash: &str) -> String 
     // come VirtualBox: senza rete installa quello che c'è sul disco
     s += "  apt:\n    fallback: offline-install\n";
     s += "  storage:\n    layout:\n      name: direct\n";
+    // L'installatore riapplica la rete, aspetta l'indirizzo ma non la rotta, e quasi
+    // sempre si crede senza rete (26.04.1): questa rotta finta vive solo durante
+    // l'installazione. Se la rete manca davvero, il controllo degli archivi fallisce
+    // e «fallback» fa installare dal disco. Sopra 20000 le rotte non contano.
+    s += "  early-commands:\n    - \"ip link add bisarca0 type dummy && ip link set bisarca0 up && ip route add default dev bisarca0 metric 19999 || true\"\n";
     if np.strumenti_ospite {
-        s += "  packages:\n    - qemu-guest-agent\n    - spice-vdagent\n";
+        // non in «packages»: lì un pacchetto che non si scarica ferma l'installazione
+        s += "  late-commands:\n    - \"curtin in-target --target=/target -- sh -c 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y qemu-guest-agent spice-vdagent' || true\"\n";
     }
     s += "  shutdown: reboot\n";
     s
@@ -857,7 +863,10 @@ mod test {
     fn file_linux() {
         let u = ubuntu_user_data(&np(), &loc(), "$6$s$h");
         assert!(u.starts_with("#cloud-config\nautoinstall:") || u.contains("\nautoinstall:\n  version: 1"));
-        assert!(u.contains("username: \"mario\"") && u.contains("password: \"$6$s$h\"") && u.contains("- spice-vdagent"));
+        assert!(u.contains("username: \"mario\"") && u.contains("password: \"$6$s$h\""));
+        // i componenti per l'ospite non devono poter fermare l'installazione
+        assert!(!u.contains("  packages:") && u.contains("qemu-guest-agent spice-vdagent' || true\"\n"));
+        assert!(u.contains("  early-commands:\n    - \"ip link add bisarca0 type dummy"));
         assert!(!u.contains("segreta"), "la password in chiaro non deve esserci");
         let d = debian_preseed(&np(), &loc(), "$6$s$h");
         assert!(d.contains("d-i passwd/user-password-crypted password $6$s$h") && d.contains("xkb-keymap select it"));

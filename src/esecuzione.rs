@@ -1552,10 +1552,14 @@ mod test {
         crate::supporti::crea_disco(&disco, "qcow2", 40 << 30, false, false).unwrap();
         let iso_s = iso.to_string_lossy().into_owned();
         let mut vm = Vm::nuova("reale", &tipo, 4096, 2, efi, Some(iso_s.clone()), Some(disco.to_string_lossy().into_owned()));
-        vm.uuid = "00000000-0000-4000-8000-0000000reale".replace("reale", "e0a1e");
         vm.audio.abilitato = false;
         // BISARCA_SB=1: con Secure Boot (passa dal grub firmato della ISO)
         vm.sistema.secure_boot = efi && std::env::var("BISARCA_SB").is_ok();
+        // diverso per ogni variante: si possono provare insieme
+        // BISARCA_SENZA_RETE=1: nessuna scheda di rete
+        let senza_rete = std::env::var("BISARCA_SENZA_RETE").is_ok();
+        vm.rete[0].abilitata = !senza_rete;
+        vm.uuid = format!("00000000-0000-4000-8000-0000000e{:x}a{}{}", senza_rete as u8, efi as u8, vm.sistema.secure_boot as u8);
         vm.non_presidiata = Some(NonPresidiata {
             iso: iso_s,
             utente: "prova".into(),
@@ -1629,8 +1633,17 @@ mod test {
             }
             String::new()
         };
+        // Ubuntu finisce di configurarsi (lingua, fuso) al primo avvio
+        for _ in 0..60 {
+            let c = esegui("/bin/sh", &["-c", "command -v cloud-init >/dev/null || echo done; cloud-init status 2>&1"]);
+            if ["done", "disabled", "error"].iter().any(|x| c.contains(x)) {
+                println!("--- cloud-init\n{c}");
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
         println!("--- /etc/default/keyboard\n{}", esegui("/bin/cat", &["/etc/default/keyboard"]));
-        println!("--- /etc/default/locale\n{}", esegui("/bin/cat", &["/etc/default/locale"]));
+        println!("--- /etc/default/locale\n{}", esegui("/bin/sh", &["-c", "cat /etc/default/locale /etc/locale.conf; locale -a | tr '\\n' ' '"]));
         println!("--- timedatectl\n{}", esegui("/bin/readlink", &["/etc/localtime"]));
         println!("--- gruppi\n{}", esegui("/usr/bin/id", &["prova"]));
         if vm2.sistema.secure_boot {
