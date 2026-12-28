@@ -66,7 +66,7 @@ Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
 
 > **Già pronte nel codice, arrivano con la 0.8.0** (lo zip 0.7.0 non le contiene): finestra della macchina come
 > VirtualBox, istantanee, registri, risorse, strumenti Rete e Supporti, Gestore file, appunti condivisi con le immagini, trascinamento di file,
-> impostazioni a macchina accesa, modalità Base/Esperto per tutto il programma, selezione di più macchine.
+> impostazioni a macchina accesa, importazione OVA/OVF, modalità Base/Esperto per tutto il programma, selezione di più macchine.
 > Nella tabella le funzioni più grandi hanno la nota «dopo la 0.7.0».
 
 | Funzione | Stato |
@@ -119,7 +119,8 @@ Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
 | Scheda Registri come VirtualBox 7.2 (dopo la 0.7.0): i registri dell'ultimo avvio e dei tre precedenti, anche di più macchine insieme; Trova, Filtro, Segnalibri, Preferenze, Salva, Aggiorna, Ricarica; si sgancia in una finestra e si apre anche da Macchina → Mostra log. Col filtro restano i numeri di riga originali (VirtualBox rinumera) | ✅ Linux |
 | Utilizzo delle risorse come VirtualBox 7.2 (dopo la 0.7.0): scheda con i grafici degli ultimi due minuti (processore, RAM, rete, disco), anche di più macchine; colori a scelta, esportazione in un file di testo; strumento Risorse con il computer e la tabella di tutte le macchine (ordine e colonne a scelta); gli stessi grafici in Macchina → Informazioni di sessione. La RAM ha bisogno del driver balloon nell'ospite (in Linux c'è già, in Windows è in virtio-win); la rete si vede in tutte le macchine col QEMU incluso, con un altro QEMU serve `qemu-guest-agent` | ✅ Linux |
 | Strumento Estensioni (dopo la 0.7.0): i componenti che Bisarca usa (QEMU, KVM, TPM, UEFI, cartelle condivise, permessi USB e di rete), con versione, provenienza e che cosa fare per quelli che mancano. Strumento Cloud: spiega che le macchine restano sul computer | ✅ Linux |
-| Importazione/esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |
+| Importa applicazione virtuale come VirtualBox 7.2 (dopo la 0.7.0): file OVA e OVF 0.9, 1.0 e 2.0, anche con più macchine; impostazioni modificabili prima di importare, licenza, indirizzi MAC, dischi convertiti in QCOW2 o lasciati nel loro formato, controllo delle impronte. Provata con file esportati da VirtualBox 7.2.24 (dischi identici all'originale, macchina avviata); i file di VMware sono provati solo con un esempio ricostruito. La firma digitale non viene verificata | ✅ Linux |
+| Esportazione OVA-OVF e importazione diretta delle VM VirtualBox (.vbox + VDI) | tappa 3 |
 
 ## Scritto ex novo per Bisarca
 
@@ -147,6 +148,7 @@ scritte noi: tutto in Rust, tranne tre comandi in C dentro QEMU, per il limite d
 | **Installazione non presidiata** | File di risposta per Ubuntu, Debian, Fedora e Windows, con lettori ISO 9660 e UDF scritti da noi e la ISO originale mai modificata. |
 | **Cifratura completa** | La cifratura LUKS è di QEMU; di Bisarca sono la conversione dei dischi, il cambio di password e la gestione dei cloni collegati. |
 | **Finestra della macchina** | Menu, barra di stato, tasto Host, schermo intero, modalità scalata e più schermi. QEMU passa le immagini, anche 3D; tutto il resto è di Bisarca. |
+| **Importazione OVA/OVF** | QEMU converte i dischi ma non legge le macchine. Di Bisarca sono il lettore degli archivi OVA, quello delle descrizioni OVF e delle impostazioni di VirtualBox, e il controllo delle impronte SHA. I dischi si convertono direttamente dall'archivio, senza estrarli prima. |
 | **Gestore delle macchine** | Impostazioni, procedura «Nuova», Clona, Sposta, Gruppi, strumento Rete, guida e controllo degli aggiornamenti. |
 
 **Non sono nostri**, e li ringraziamo: QEMU, KVM, libslirp, SPICE e spice-vdagent, swtpm e libtpms, virtiofsd, il firmware

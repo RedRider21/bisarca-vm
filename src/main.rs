@@ -35,6 +35,9 @@ mod risorse;
 mod ritocco;
 mod media;
 mod motore;
+mod ovf;
+mod vbox;
+mod xml;
 #[cfg(unix)]
 mod puntatore_x11;
 #[cfg(unix)]
@@ -74,7 +77,7 @@ fn main() -> glib::ExitCode {
             }
             "--help" | "-h" => {
                 println!(
-                    "Bisarca VM {}\n\nUso:\n  bisarca                         apre il gestore\n  bisarca --startvm <nome|uuid>   avvia solo quella macchina (come VirtualBoxVM --startvm)\n  bisarca --version               mostra la versione\n\nGuida: {}",
+                    "Bisarca VM {}\n\nUso:\n  bisarca                         apre il gestore\n  bisarca <file.ova|file.ovf>     importa un'applicazione virtuale\n  bisarca --startvm <nome|uuid>   avvia solo quella macchina (come VirtualBoxVM --startvm)\n  bisarca --version               mostra la versione\n\nGuida: {}",
                     env!("CARGO_PKG_VERSION"),
                     ui::finestra::SITO_GUIDA
                 );
@@ -147,6 +150,7 @@ fn main() -> glib::ExitCode {
     app.connect_command_line(|app, riga| {
         let argomenti: Vec<String> = riga.arguments().iter().map(|a| a.to_string_lossy().into_owned()).collect();
         let mut startvm = None;
+        let mut applicazione = None;
         let mut i = 1;
         while i < argomenti.len() {
             match argomenti[i].as_str() {
@@ -156,13 +160,22 @@ fn main() -> glib::ExitCode {
                 }
                 a if a.starts_with("--startvm=") => startvm = Some(a["--startvm=".len()..].to_string()),
                 "--comment" | "-comment" => i += 1,
+                // un file .ova o .ovf aperto dal gestore dei file
+                a if [".ova", ".ovf"].iter().any(|e| a.to_lowercase().ends_with(e)) => {
+                    applicazione = riga.create_file_for_arg(a).path();
+                }
                 _ => {}
             }
             i += 1;
         }
         match startvm {
             Some(chiave) => ui::finestra::avvia_da_riga(app, &scorciatoia::chiave_startvm(&chiave)),
-            None => app.activate(),
+            None => {
+                app.activate();
+                if let Some(f) = applicazione {
+                    ui::finestra::importa_file(app, Some(f));
+                }
+            }
         }
         glib::ExitCode::SUCCESS
     });

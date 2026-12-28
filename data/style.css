@@ -415,6 +415,28 @@ expander-widget.sezione-procedura > box > title > expander {
 .riga-riepilogo.pari {
   background-color: #eeedeb;
 }
+/* tabella della procedura Importa */
+.tabella-importa {
+  border: 1px solid #c9c8c6;
+  background-color: #ffffff;
+}
+.tabella-importa list {
+  background-color: transparent;
+}
+.tabella-importa row {
+  padding: 1px 6px;
+  min-height: 22px;
+}
+.tabella-importa row.pari:not(:selected) {
+  background-color: #eeedeb;
+}
+.tabella-importa entry,
+.tabella-importa spinbutton,
+.tabella-importa dropdown > button {
+  min-height: 20px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
 .fondo-procedura button {
   min-width: 64px;
 }

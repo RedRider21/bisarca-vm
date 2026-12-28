@@ -1635,6 +1635,17 @@ pub fn mostra(app: &gtk::Application) {
     }
 }
 
+/// Apre la procedura Importa, con un file già scelto se arriva dalla riga di
+/// comando o dal gestore dei file.
+pub fn importa_file(app: &gtk::Application, file: Option<PathBuf>) {
+    let g = match GESTORE.with(|g| g.borrow().upgrade()) {
+        Some(g) => g,
+        None => costruisci(app, true),
+    };
+    let g2 = g.clone();
+    super::importa::apri(&g.finestra(), file, Rc::new(move |uuid| g2.ricarica_e_seleziona(&uuid)));
+}
+
 /// `bisarca --startvm <uuid o nome>`: avvia la macchina. Con il gestore già
 /// aperto la avvia lui; altrimenti il gestore resta nascosto (come
 /// VirtualBoxVM, che apre solo la macchina) e il programma finisce quando la
@@ -2394,10 +2405,14 @@ pub fn installa_azioni_app(app: &gtk::Application) {
     }
     app.add_action(&info);
 
-    for (nome, testo) in [
-        ("importa", "Importa applicazione virtuale"),
-        ("esporta", "Esporta applicazione virtuale"),
-    ] {
+    let importa = gio::SimpleAction::new("importa", None);
+    {
+        let app = app.clone();
+        importa.connect_activate(move |_, _| importa_file(&app, None));
+    }
+    app.add_action(&importa);
+
+    for (nome, testo) in [("esporta", "Esporta applicazione virtuale")] {
         let a = gio::SimpleAction::new(nome, None);
         let app2 = app.clone();
         a.connect_activate(move |_, _| super::util::non_disponibile(finestra_attiva(&app2).as_ref(), &tr(testo)));

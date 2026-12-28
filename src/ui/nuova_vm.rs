@@ -167,7 +167,7 @@ struct Pagine {
     riepilogo: gtk::Box,
 }
 
-fn pagina(titolo: &str, spiegazione: &str, contenuto: &impl IsA<gtk::Widget>) -> gtk::Box {
+pub(super) fn pagina(titolo: &str, spiegazione: &str, contenuto: &impl IsA<gtk::Widget>) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Vertical, 10);
     b.set_margin_start(8);
     b.set_margin_end(10);

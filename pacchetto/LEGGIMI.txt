@@ -86,6 +86,10 @@ CARTELLE CONDIVISE
   qemu-guest-agent. Ospiti Windows: virtiofs con il virtiofsd incluso nel
   motore; in Windows vanno installati i driver virtio-win (VirtIO-FS e WinFsp).
 
+IMPORTARE DA VIRTUALBOX O VMWARE
+  File -> Importa applicazione virtuale, oppure ./bisarca macchina.ova
+  Legge i file OVA e OVF; il file originale non viene modificato.
+
 RIMUOVERE
   ./installa.sh --rimuovi   toglie la voce dal menu; poi si cancella la cartella.
 

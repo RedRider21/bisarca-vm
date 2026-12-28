@@ -907,7 +907,7 @@ mod test {
     #[test]
     fn argomenti_della_guida() {
         let guida = include_str!("../../docs/guida.html");
-        let sorgenti = [include_str!("clona.rs"), include_str!("nuova_vm.rs"), include_str!("impostazioni/mod.rs"), include_str!("preferenze.rs")];
+        let sorgenti = [include_str!("clona.rs"), include_str!("importa.rs"), include_str!("nuova_vm.rs"), include_str!("impostazioni/mod.rs"), include_str!("preferenze.rs")];
         assert!(guida.contains("<h2 id=\"istantanee\"")); // ui/istantanee.rs
         assert!(guida.contains("<h2 id=\"registri\"")); // ui/registri.rs
         assert!(guida.contains("<h2 id=\"risorse\"")); // ui/risorse.rs

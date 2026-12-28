@@ -661,7 +661,18 @@ riprende la macchina e spiega il limite.
 - Cloud: solo una spiegazione, senza pulsanti né menu. In QEMU non c'è un equivalente di Oracle Cloud.
 
 ## Importazione / esportazione (tappa 3, confermata con l'utente il 15/12/2026)
-- Importa .ova/.ovf (VirtualBox, VMware...) con la stessa procedura guidata di VirtualBox.
+- Importa .ova/.ovf (VirtualBox, VMware...) con la stessa procedura guidata di VirtualBox: **fatta** (punto 21, 28/12/2026).
+  - `src/xml.rs` (lettore XML, senza DTD), `src/vbox.rs` (elemento `Machine` di VirtualBox → `Vm`, da riusare per i .vbox),
+    `src/ovf.rs` (tar, OVF 0.9/1.0/2.0, manifesto SHA1/256/384/512, piani e importazione), `src/ui/importa.rs` (procedura Base ed Esperto).
+  - Con un OVF di VirtualBox le impostazioni vengono da `vbox:Machine`; negli altri dagli elementi CIM e dal tipo di sistema
+    (tabella dei codici CIM ricavata da VirtualBox stesso).
+  - I dischi nell'OVA si convertono sul posto: `qemu-img convert` con `json:` e `offset`/`size` nel file. Nessuna copia temporanea.
+  - Sicurezza: nomi che escono dalla cartella, dischi con basi o file esterni e DTD sono rifiutati; cartelle condivise, porte seriali,
+    desktop remoto e filtri USB attivi non si importano (avviso). In caso di errore o annullamento la cartella creata si cancella.
+  - Diverso da VirtualBox: la casella dice QCOW2 al posto di VDI; il sistema si sceglie con tre tendine; una scheda in bridge
+    su un'interfaccia che qui non c'è passa alla prima disponibile. Non fatto: verifica della firma (.cert), dischi differenziali (parentRef).
+  - VirtualBox non esporta le variabili UEFI né il TPM: non c'è nulla da importare.
+  - Prova: `BISARCA_OVA=<file> [BISARCA_OVA_GREZZO=<raw>] cargo test -- --ignored --nocapture ova_vera`.
 - Importazione diretta delle VM VirtualBox esistenti: lettura .vbox + dischi VDI (usati così o convertiti in qcow2).
 - Esporta .ova/.ovf standard, reimportabili in VirtualBox/VMware.
 

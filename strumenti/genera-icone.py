@@ -435,6 +435,30 @@ def icone():
         '<path d="M52 192 C52 222 70 232 86 222" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>'
         '<path d="M82 214 L92 220 L82 228 Z" fill="#ffffff"/>'
         '</svg>\n')
+    # --- procedura Importa ---
+    I["ram"] = svg(
+        '<rect x="2" y="9" width="28" height="13" rx="1.5" fill="url(#g)" stroke="#2a6e0c"/>'
+        '<g fill="#1e3550"><rect x="5" y="12" width="5" height="6"/><rect x="13.5" y="12" width="5" height="6"/><rect x="22" y="12" width="5" height="6"/></g>'
+        '<path d="M5 22v3M8 22v3M11 22v3M14 22v3M18 22v3M21 22v3M24 22v3M27 22v3" stroke="#8f7208" stroke-width="1.6"/>',
+        grad("g", "verde"))
+    I["importa-illustrazione"] = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="145" height="500" viewBox="0 0 145 500">'
+        '<defs><linearGradient id="mare" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0" stop-color="#7fb8d8"/><stop offset="1" stop-color="#2f6c96"/></linearGradient></defs>'
+        '<rect width="145" height="500" fill="url(#mare)"/>'
+        '<g fill="none" stroke="#ffffff" stroke-opacity=".2" stroke-width="2">'
+        '<path d="M-10 60 Q20 45 50 60 T110 60 T170 60 M-10 78 Q20 63 50 78 T110 78 T170 78"/>'
+        '<path d="M-10 420 Q20 405 50 420 T110 420 T170 420 M-10 438 Q20 423 50 438 T110 438 T170 438"/></g>'
+        # la macchina che scende nella cassa
+        '<g transform="translate(37 105)" stroke="#14508f" stroke-width="2">'
+        '<rect x="0" y="0" width="70" height="52" rx="4" fill="#5aa9ee"/>'
+        '<rect x="6" y="6" width="58" height="34" fill="#1e3550"/>'
+        '<path d="M24 52 V62 M46 52 V62 M14 62 H56" stroke-linecap="round"/></g>'
+        '<path d="M60 185 H84 V215 H100 L72 246 L44 215 H60 Z" fill="#f7b944" stroke="#9a5208" stroke-width="2" stroke-linejoin="round"/>'
+        '<g stroke="#7a4a12" stroke-width="2" stroke-linejoin="round"><path d="M22 262 L38 252 M122 262 L106 252" fill="none"/>'
+        '<rect x="22" y="262" width="100" height="62" fill="#d99a4e"/><path d="M22 280 H122 M22 302 H122" fill="none"/>'
+        '<path d="M34 262 V324 M110 262 V324" fill="none"/></g>'
+        '</svg>\n')
     # --- sezioni delle Preferenze ---
     I["pref-input"] = svg(
         '<g transform="rotate(-35 16 16)"><rect x="2" y="10" width="28" height="12" rx="2" fill="url(#g)" stroke="#14508f"/>'

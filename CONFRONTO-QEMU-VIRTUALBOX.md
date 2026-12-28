@@ -51,7 +51,8 @@ quando il programma gira su Linux o su Windows.
 | Gestore file del sistema ospite | qemu-guest-agent + aiutante in Rust (ospiti Linux, coi permessi dell'utente scelto) o PowerShell (ospiti Windows, da provare); non chiede la password dell'utente | ✅ | ⚠️ da verificare |
 | Installazione non presidiata | CD di risposta generato da Bisarca (cloud-init autoinstall, preseed nell'initrd, kickstart, Autounattend.xml) + kernel della ISO avviato direttamente; con Secure Boot il grub firmato della ISO con grub.cfg ritoccato (come la ISO ausiliaria di VirtualBox) | ✅ collaudata con ISO vere: Debian 13.8 (BIOS e UEFI+Secure Boot), Fedora 45 Server; Ubuntu e Windows da collaudare | ✅ |
 | **Import / export e strumenti** | | | |
-| Importa/esporta OVA-OVF | lettore OVF nostro + `qemu-img` | ✅ | ✅ |
+| Importa OVA-OVF | lettore OVF/OVA in Rust dentro Bisarca + `qemu-img`, che converte i dischi direttamente dall'archivio; impronte SHA controllate, firma digitale no | ✅ | ⚠️ da verificare |
+| Esporta OVA-OVF | da fare: scrittore OVF nostro + `qemu-img` | ✅ | ✅ |
 | **Importa le VM VirtualBox (.vbox)** | lettura dell'XML + dischi VDI | ✅ | ✅ |
 | VBoxManage (riga di comando) | comando nostro equivalente (tappa 4) | ✅ | ✅ |
 | Strumento Estensioni | elenco dei componenti usati da Bisarca, con versione e rimedio per quelli che mancano: non servono pacchetti di estensione | ✅ | ✅ |

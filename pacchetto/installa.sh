@@ -305,10 +305,11 @@ Type=Application
 Name=Bisarca VM
 GenericName=Macchine virtuali
 Comment=Gestore di macchine virtuali con QEMU, interfaccia come VirtualBox
-Exec="$QUI/bisarca"
+Exec="$QUI/bisarca" %f
 Icon=bisarca-vm
 Terminal=false
 Categories=System;Emulator;
+MimeType=application/x-virtualbox-ova;application/x-virtualbox-ovf;application/ovf;
 StartupWMClass=bisarca
 FINE
 command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
