@@ -9,6 +9,10 @@ use crate::xml::Nodo;
 /// Un disco o un'immagine citati per UUID: la configurazione non dice il file.
 pub const PREFISSO_UUID: &str = "uuid:";
 
+/// Dati aggiuntivi nostri: modelli che VirtualBox non ha e che ignora.
+pub const EXTRA_SCHERMO: &str = "Bisarca/SchedaGrafica";
+pub const EXTRA_RETE: &str = "Bisarca/SchedaRete";
+
 /// UUID senza graffe e in minuscolo, per confrontarli.
 pub fn uuid(s: &str) -> String {
     s.trim().trim_matches(['{', '}']).to_lowercase()
@@ -54,6 +58,8 @@ pub fn scheda_rete(tipo: &str) -> ModelloScheda {
         "82574L" | "82583V" => ModelloScheda::E1000e,
         "virtio" => ModelloScheda::Virtio,
         "usbnet" => ModelloScheda::Usb,
+        // VirtualBox non scrive il modello che considera predefinito
+        "" => ModelloScheda::PcnetFast,
         _ => ModelloScheda::E1000,
     }
 }
@@ -369,6 +375,15 @@ pub fn macchina(m: &Nodo) -> Vm {
         .collect();
     vm.appunti_condivisi = condivisione(di("Clipboard").attr("mode"));
     vm.trascinamento = condivisione(di("DragAndDrop").attr("mode"));
+    for d in m.figlio("ExtraData").iter().flat_map(|e| e.tutti("ExtraDataItem")) {
+        let (Some(k), Some(v)) = (d.attr("name"), d.attr("value")) else { continue };
+        let v = serde_json::Value::from(v);
+        if k == EXTRA_SCHERMO {
+            vm.schermo.scheda = serde_json::from_value(v).unwrap_or(vm.schermo.scheda);
+        } else if let Some(s) = k.strip_prefix(EXTRA_RETE).and_then(|n| n.parse::<usize>().ok()).and_then(|n| vm.rete.get_mut(n)) {
+            s.modello = serde_json::from_value(v).unwrap_or(s.modello);
+        }
+    }
     vm.separa_mac();
     vm
 }

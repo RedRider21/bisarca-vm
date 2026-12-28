@@ -343,7 +343,7 @@ fn sistemi<'a>(n: &'a Nodo, v: &mut Vec<&'a Nodo>) {
 }
 
 /// Codici CIM dei sistemi operativi, come li scrive VirtualBox 7.2.
-const CIM: [(u32, &str); 54] = [
+pub const CIM: [(u32, &str); 54] = [
     (2, "MacOS_64"), (12, "OS2"), (14, "DOS"), (15, "Windows31"), (16, "Windows95"), (17, "Windows98"), (18, "WindowsNT4"),
     (21, "Netware"), (29, "Solaris"), (36, "Linux"), (42, "FreeBSD"), (43, "NetBSD"), (48, "QNX"), (58, "Windows2000"),
     (63, "WindowsMe"), (65, "OpenBSD"), (67, "WindowsXP"), (69, "Windows2003"), (70, "Windows2003_64"), (71, "WindowsXP_64"),
@@ -691,7 +691,7 @@ fn leggi_manifesto(t: &str) -> Vec<(String, glib::ChecksumType, String)> {
 }
 
 /// Nome che può diventare una cartella.
-fn nome_pulito(n: &str) -> String {
+pub fn nome_pulito(n: &str) -> String {
     let n: String = n.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '_' } else { c }).collect();
     let n = n.trim().trim_matches('.').trim().to_string();
     if n.is_empty() { "Macchina importata".into() } else { n }
@@ -1248,7 +1248,7 @@ pub fn registra(glob: &mut Globale, piani: &[Piano], app: &Applicazione) {
 }
 
 #[cfg(test)]
-mod test {
+pub mod test {
     use super::*;
 
     /// Archivio tar minimo; `lungo` = nome messo con l'estensione GNU.
@@ -1280,24 +1280,24 @@ mod test {
         t
     }
 
-    fn cartella(nome: &str) -> PathBuf {
+    pub fn cartella(nome: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("bisarca-ovf-{nome}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
     }
 
-    fn globale(d: &Path) -> Globale {
+    pub fn globale(d: &Path) -> Globale {
         Globale { cartella_macchine: d.join("VM"), ..Default::default() }
     }
 
-    fn qemu_img(a: &[&str]) {
+    pub fn qemu_img(a: &[&str]) {
         let o = Command::new(supporti::qemu_img()).args(a).output().unwrap();
         assert!(o.status.success(), "{a:?}: {}", String::from_utf8_lossy(&o.stderr));
     }
 
     /// Un disco grezzo con dati riconoscibili e lo stesso in VMDK compresso.
-    fn dischi(d: &Path) -> (PathBuf, Vec<u8>) {
+    pub fn dischi(d: &Path) -> (PathBuf, Vec<u8>) {
         let grezzo = d.join("d.raw");
         let mut b = vec![0u8; 4 << 20];
         for (i, x) in b.iter_mut().enumerate().take(300_000) {

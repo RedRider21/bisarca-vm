@@ -35,6 +35,7 @@ mod risorse;
 mod ritocco;
 mod media;
 mod motore;
+mod esporta;
 mod ovf;
 mod vbox;
 mod vbox_file;

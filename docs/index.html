@@ -249,6 +249,8 @@
             <td><span lang="it">QEMU converte i dischi ma non legge le macchine. Di Bisarca sono il lettore degli archivi OVA, quello delle descrizioni OVF e delle impostazioni di VirtualBox, e il controllo delle impronte SHA. I dischi si convertono direttamente dall'archivio, senza estrarli prima.</span><span lang="en">QEMU converts disks but cannot read machines. Bisarca adds the reader for OVA archives, the one for OVF descriptions and VirtualBox settings, and the SHA checksum check. Disks are converted straight from the archive, without extracting them first.</span></td></tr>
         <tr><td><b><span lang="it">Istantanee di VirtualBox</span><span lang="en">VirtualBox snapshots</span></b></td>
             <td><span lang="it">QEMU non sa leggere i dischi differenziali di VirtualBox: rifiuta VDI e VHD, e legge male i VMDK. Un convertitore in Rust li trasforma in differenziali QCOW2 con lo stesso contenuto. Nostri sono anche il lettore dei file .vbox e il passaggio delle variabili UEFI e del TPM.</span><span lang="en">QEMU cannot read VirtualBox differencing disks: it refuses VDI and VHD, and misreads VMDK. A Rust converter turns them into QCOW2 overlays with the same content. The .vbox reader and the transfer of UEFI variables and TPM are ours too.</span></td></tr>
+        <tr><td><b><span lang="it">Esportazione OVA e OVF</span><span lang="en">OVA and OVF export</span></b></td>
+            <td><span lang="it">QEMU converte i dischi ma non conosce questi pacchetti. Nostri sono la descrizione della macchina nelle tre versioni del formato, con la configurazione completa per VirtualBox, e l'archivio, in cui i dischi si scrivono compressi direttamente al loro posto.</span><span lang="en">QEMU converts disks but knows nothing about these packages. The machine description in the three versions of the format, with the full configuration for VirtualBox, is ours, and so is the archive, where disks are written compressed straight into place.</span></td></tr>
         <tr><td><b><span lang="it">Gestore delle macchine</span><span lang="en">Machine manager</span></b></td>
             <td><span lang="it">Impostazioni, procedura «Nuova», Clona, Sposta, Gruppi, strumento Rete, guida e controllo degli aggiornamenti.</span><span lang="en">Settings, the “New” wizard, Clone, Move, Groups, the Network tool, the guide and the update check.</span></td></tr>
       </table>
@@ -317,8 +319,8 @@
                 <span lang="en">Machine window, snapshots, logs, resource use, network and media managers (ready, coming with 0.8.0)</span></td>
             <td class="si"><span lang="it">in corso</span><span lang="en">in progress</span></td></tr>
         <tr><td>3</td>
-            <td><span lang="it">Importazione di OVA/OVF e delle macchine di VirtualBox (già pronta, arriva con la 0.8.0), esportazione, versione per Windows con QEMU incluso</span>
-                <span lang="en">Import of OVA/OVF and of VirtualBox machines (ready, coming with 0.8.0), export, Windows version with QEMU included</span></td>
+            <td><span lang="it">Importazione di OVA/OVF e delle macchine di VirtualBox ed esportazione in OVA/OVF (già pronte, arrivano con la 0.8.0), versione per Windows con QEMU incluso</span>
+                <span lang="en">Import of OVA/OVF and of VirtualBox machines, and OVA/OVF export (ready, coming with 0.8.0), Windows version with QEMU included</span></td>
             <td class="si"><span lang="it">in corso</span><span lang="en">in progress</span></td></tr>
         <tr><td>4</td>
             <td><span lang="it">Traduzioni, riga di comando, rifiniture</span>

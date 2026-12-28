@@ -11,6 +11,7 @@ pub mod generatore_iso;
 pub mod icone;
 pub mod icone_menu;
 pub mod importa;
+pub mod esporta;
 pub mod impostazioni;
 #[cfg(unix)]
 pub mod macchina;

@@ -145,6 +145,7 @@
 <a href="#organizzare"><span lang="it">Gruppi, Ordina, Cerca</span><span lang="en">Groups, Sort, Search</span></a>
 <a href="#file"><span lang="it">Clona, Sposta, Rimuovi, Apri</span><span lang="en">Clone, Move, Remove, Add</span></a>
 <a href="#importa"><span lang="it">Importare da VirtualBox e VMware</span><span lang="en">Importing from VirtualBox and VMware</span></a>
+<a href="#esporta"><span lang="it">Esportare in OVA o OVF</span><span lang="en">Exporting to OVA or OVF</span></a>
 <a href="#istantanee"><span lang="it">Istantanee</span><span lang="en">Snapshots</span></a>
 <a href="#supporti"><span lang="it">Supporti</span><span lang="en">Media</span></a>
 <a href="#registri"><span lang="it">Registri</span><span lang="en">Logs</span></a>
@@ -360,6 +361,26 @@
 <li>A machine from this computer keeps its shared folders and connections. If the <code>.vbox</code> file comes from another computer, the same precautions as for OVA files apply.</li>
 <li>Do not run the original and the copy together on the same network: they have the same addresses. You can generate new ones with <b>MAC address policy</b>.</li>
 <li>In Windows, uninstall the Guest Additions before importing. If it uses BitLocker, keep the recovery key at hand: the virtual computer changes.</li></ul></div>
+<h2 id="esporta"><span lang="it">Esportare in OVA o OVF</span><span lang="en">Exporting to OVA or OVF</span></h2>
+<div lang="it"><p><b>File → Esporta applicazione virtuale</b> (<kbd>Ctrl+E</kbd>) mette una o più macchine in un pacchetto da portare su un altro computer: si apre con Bisarca e con VirtualBox. Il formato è quello standard, che leggono anche VMware e altri programmi.</p>
+<ol><li><b>Macchine virtuali</b>: scegli le macchine, spente. Con <kbd>Ctrl</kbd> ne selezioni più di una.</li>
+<li><b>Impostazioni di formato</b>: scegli il file. Con <code>.ova</code> ottieni un file solo, con <code>.ovf</code> la descrizione e i dischi separati. La versione 1.0 è quella più compatibile. Puoi includere le immagini ISO inserite nei lettori e decidere quali indirizzi MAC conservare.</li>
+<li><b>Impostazioni dell'applicazione virtuale</b>: nome, prodotto, venditore, versione, descrizione e licenza. Doppio clic per cambiarli. Chi importa dovrà accettare la licenza, se la scrivi.</li></ol>
+<ul><li>Si esporta la macchina com'è adesso, <b>senza istantanee</b>, come in VirtualBox. Uno stato salvato non viene incluso.</li>
+<li>Non entrano nel pacchetto le variabili UEFI e il contenuto del TPM (anche questo come in VirtualBox): un sistema con BitLocker chiederà la chiave di ripristino.</li>
+<li>Restano fuori le cartelle condivise e i collegamenti delle porte seriali, che valgono solo su questo computer.</li>
+<li>I dischi cifrati si esportano <b>in chiaro</b>, dopo aver chiesto la password: custodisci bene il pacchetto.</li>
+<li>I dischi del controller USB, e quelli SAS se c'è anche un controller SCSI, passano al controller SATA. Un avviso te lo dice prima di cominciare.</li></ul></div>
+<div lang="en"><p><b>File → Export Appliance</b> (<kbd>Ctrl+E</kbd>) puts one or more machines in a package you can take to another computer: Bisarca and VirtualBox both open it. The format is the standard one, which VMware and other programs read too.</p>
+<ol><li><b>Virtual machines</b>: choose the machines, powered off. Hold <kbd>Ctrl</kbd> to select more than one.</li>
+<li><b>Format settings</b>: choose the file. <code>.ova</code> gives a single file, <code>.ovf</code> keeps the description and the disks separate. Version 1.0 is the most compatible. You can include the ISO images in the drives and decide which MAC addresses to keep.</li>
+<li><b>Appliance settings</b>: name, product, vendor, version, description and licence. Double-click to change them. Whoever imports the package must accept the licence, if you write one.</li></ol>
+<ul><li>The machine is exported as it is now, <b>without snapshots</b>, as in VirtualBox. A saved state is not included.</li>
+<li>UEFI variables and TPM contents do not go into the package (again as in VirtualBox): a system with BitLocker will ask for its recovery key.</li>
+<li>Shared folders and serial port connections are left out, since they only make sense on this computer.</li>
+<li>Encrypted disks are exported <b>unencrypted</b>, after asking for the password: keep the package safe.</li>
+<li>Disks on the USB controller, and SAS ones if there is also a SCSI controller, move to the SATA controller. A message tells you before starting.</li></ul></div>
+
 <h2 id="istantanee"><span lang="it">Istantanee</span><span lang="en">Snapshots</span></h2>
 <div lang="it"><p>Un'istantanea conserva la macchina com'è in quel momento: impostazioni, dischi e, se è accesa, anche la memoria. Puoi tornarci quando vuoi, per esempio se un aggiornamento va male.</p>
 <p>Apri la scheda <b>Istantanee</b> della macchina. <b>Crea</b> (<kbd>Ctrl+Maiusc+T</kbd>) chiede un nome e una descrizione; dalla finestra della macchina accesa è <b>Macchina → Crea istantanea</b> (<kbd>Host+T</kbd>), e la macchina continua a lavorare. L'albero mostra da quale istantanea nasce ciascuna; quella in grassetto è la corrente, e sotto c'è lo <b>Stato attuale</b>.</p>

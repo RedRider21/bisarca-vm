@@ -92,6 +92,10 @@ IMPORTARE DA VIRTUALBOX O VMWARE
   istantanee: si scelgono anche da un elenco (Origine -> VirtualBox su questo
   computer). Gli originali non vengono modificati. Prima spegni la macchina.
 
+ESPORTARE UNA MACCHINA
+  File -> Esporta applicazione virtuale. Crea un file OVA (o OVF) che si apre
+  con Bisarca e con VirtualBox. Le istantanee non entrano nel pacchetto.
+
 RIMUOVERE
   ./installa.sh --rimuovi   toglie la voce dal menu; poi si cancella la cartella.
 

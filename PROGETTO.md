@@ -686,7 +686,19 @@ riprende la macchina e spiega il limite.
     a stare nella loro cartella.
   - Rifiutati con un messaggio: macchina accesa (`/proc`), cifrata, dischi mancanti. Avvisi: stato salvato, istantanee con memoria, immagini assenti.
   - Prova: `BISARCA_VBOX=<file.vbox> [BISARCA_VBOX_RIF=<cartella con i .raw>] cargo test -- --ignored --nocapture vbox_vera`.
-- Esporta .ova/.ovf standard, reimportabili in VirtualBox/VMware.
+- Esporta .ova/.ovf: **fatta** (punto 23, 28/12/2026). `src/esporta.rs` (motore) e `src/ui/esporta.rs` (procedura).
+  - La descrizione ricalca quella di VirtualBox 7.2 nelle tre versioni, con l'elemento `vbox:Machine` completo. I modelli che VirtualBox
+    non ha (VirtIO GPU, QXL, Cirrus, e1000e, RTL8139) diventano il più vicino e restano annotati in `ExtraData` («Bisarca/...») per il ritorno.
+  - Dischi: si crea un VMDK streamOptimized vuoto, si copia nell'archivio e `qemu-img convert -n --target-is-zero` lo riempie lì
+    (`driver=raw,offset=N`); poi si scrive la misura nell'intestazione tar. Nessuna copia provvisoria. Tutto nasce in una cartella
+    nascosta accanto alla destinazione e si rinomina alla fine.
+  - In una cartella non si sovrascrive mai un disco che c'è già: potrebbe essere quello di una macchina.
+  - VirtualBox 7.2.24 non reimporta SCSI e SAS insieme (nemmeno esportati da lui) e non esporta i dischi USB: passano al SATA, dopo
+    l'ultimo disco, perché il suo BIOS avvia solo il primo.
+  - Fuori dal pacchetto: istantanee, UEFI, TPM (come VirtualBox), cartelle condivise e percorsi delle seriali (dati di questo computer).
+  - Un file .vbox senza `type` nella scheda di rete vuol dire Am79C973: corretto anche nell'importazione.
+  - VirtualBox si blocca spegnendo una macchina con una scheda virtio «Non connesso»: succede anche con quelle create da lui.
+  - Prova: `BISARCA_BVM=<file.bvm> BISARCA_FUORI=<file.ova> [BISARCA_OVF=0.9|2.0] cargo test -- --ignored --nocapture esporta_vera`.
 
 ## Ambiente di sviluppo
 - Rust 1.98.1, GTK 4.6.9 (`libgtk-4-dev`), QEMU 7.0 di sistema (usato solo se manca il motore), quickemu/quickget in /usr/local/bin.

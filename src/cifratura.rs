@@ -156,6 +156,17 @@ pub fn unisci(da: &str, a: &Path, chiavi: &Chiavi, password: &str, bit: u32, ava
     })
 }
 
+/// Copia un disco con le sue basi, cifrati o no, in chiaro dentro un'immagine
+/// vuota che esiste già (`a` è nel formato di `--target-image-opts`).
+pub fn converti_in(da: &str, formato: &str, chiavi: &Chiavi, a: &str, avanzamento: &dyn Fn(f64), annulla: &AtomicBool) -> Result<(), String> {
+    let s = Segreti::nuovi()?;
+    let mut c = Command::new(supporti::qemu_img());
+    c.args(["convert", "-p", "-n", "--target-is-zero"]);
+    let origine = con_basi(da, formato, &mut con_segreti(&mut c, &s, chiavi))?;
+    c.args(["--target-image-opts", "--image-opts", &origine, a]);
+    crate::clonazione::con_avanzamento(c, avanzamento, Some(annulla))
+}
+
 /// Ingrandisce un disco cifrato, o un differenziale con una base cifrata.
 pub fn ridimensiona(disco: &str, byte: u64, chiavi: &Chiavi) -> Result<(), String> {
     let s = Segreti::nuovi()?;

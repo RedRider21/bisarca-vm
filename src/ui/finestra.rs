@@ -2412,12 +2412,13 @@ pub fn installa_azioni_app(app: &gtk::Application) {
     }
     app.add_action(&importa);
 
-    for (nome, testo) in [("esporta", "Esporta applicazione virtuale")] {
-        let a = gio::SimpleAction::new(nome, None);
-        let app2 = app.clone();
-        a.connect_activate(move |_, _| super::util::non_disponibile(finestra_attiva(&app2).as_ref(), &tr(testo)));
-        app.add_action(&a);
-    }
+    let esporta = gio::SimpleAction::new("esporta", None);
+    esporta.connect_activate(|_, _| {
+        let Some(g) = GESTORE.with(|g| g.borrow().upgrade()) else { return };
+        let scelte: Vec<String> = g.selezionata_vm().map(|(_, vm)| vm.uuid).into_iter().collect();
+        super::esporta::apri(&g.finestra(), &scelte);
+    });
+    app.add_action(&esporta);
 
     let ripristina = gio::SimpleAction::new("ripristina-avvisi", None);
     {

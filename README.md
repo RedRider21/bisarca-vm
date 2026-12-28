@@ -66,7 +66,7 @@ Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
 
 > **Già pronte nel codice, arrivano con la 0.8.0** (lo zip 0.7.0 non le contiene): finestra della macchina come
 > VirtualBox, istantanee, registri, risorse, strumenti Rete e Supporti, Gestore file, appunti condivisi con le immagini, trascinamento di file,
-> impostazioni a macchina accesa, importazione da VirtualBox e OVA/OVF, modalità Base/Esperto per tutto il programma, selezione di più macchine.
+> impostazioni a macchina accesa, importazione da VirtualBox e OVA/OVF, esportazione in OVA/OVF, modalità Base/Esperto per tutto il programma, selezione di più macchine.
 > Nella tabella le funzioni più grandi hanno la nota «dopo la 0.7.0».
 
 | Funzione | Stato |
@@ -121,7 +121,7 @@ Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
 | Strumento Estensioni (dopo la 0.7.0): i componenti che Bisarca usa (QEMU, KVM, TPM, UEFI, cartelle condivise, permessi USB e di rete), con versione, provenienza e che cosa fare per quelli che mancano. Strumento Cloud: spiega che le macchine restano sul computer | ✅ Linux |
 | Importa applicazione virtuale come VirtualBox 7.2 (dopo la 0.7.0): file OVA e OVF 0.9, 1.0 e 2.0, anche con più macchine; impostazioni modificabili prima di importare, licenza, indirizzi MAC, dischi convertiti in QCOW2 o lasciati nel loro formato, controllo delle impronte. Provata con file esportati da VirtualBox 7.2.24 (dischi identici all'originale, macchina avviata); i file di VMware sono provati solo con un esempio ricostruito. La firma digitale non viene verificata | ✅ Linux |
 | Importazione diretta delle macchine di VirtualBox (dopo la 0.7.0): si scelgono da un elenco o dal file `.vbox`, e l'originale non viene toccato. Passano impostazioni, dischi VDI, VMDK e VHD, albero delle istantanee, cloni collegati, variabili UEFI, TPM, indirizzi MAC e UUID. Provata con macchine di VirtualBox 7.2.24: ogni disco e ogni istantanea identici all'originale. Non passano gli stati salvati, la memoria delle istantanee fatte a macchina accesa e i dischi cifrati. Con un Windows vero è da provare | ✅ Linux |
-| Esportazione OVA-OVF | tappa 3 |
+| Esporta applicazione virtuale come VirtualBox 7.2 (dopo la 0.7.0): file OVA e OVF 0.9, 1.0 e 2.0, anche con più macchine; indirizzi MAC, manifesto, immagini ISO, descrizione e licenza. Provata reimportando i pacchetti in VirtualBox 7.2.24: dischi identici nei tre formati e macchina avviata. Come in VirtualBox restano fuori istantanee, variabili UEFI e TPM. Con VMware è da provare | ✅ Linux |
 
 ## Scritto ex novo per Bisarca
 
@@ -151,6 +151,7 @@ scritte noi: tutto in Rust, tranne tre comandi in C dentro QEMU, per il limite d
 | **Finestra della macchina** | Menu, barra di stato, tasto Host, schermo intero, modalità scalata e più schermi. QEMU passa le immagini, anche 3D; tutto il resto è di Bisarca. |
 | **Importazione OVA/OVF** | QEMU converte i dischi ma non legge le macchine. Di Bisarca sono il lettore degli archivi OVA, quello delle descrizioni OVF e delle impostazioni di VirtualBox, e il controllo delle impronte SHA. I dischi si convertono direttamente dall'archivio, senza estrarli prima. |
 | **Istantanee di VirtualBox** | QEMU non sa leggere i dischi differenziali di VirtualBox: rifiuta VDI e VHD, e legge male i VMDK. Un convertitore in Rust li trasforma in differenziali QCOW2 con lo stesso contenuto. Nostri sono anche il lettore dei file `.vbox` e il passaggio delle variabili UEFI e del TPM. |
+| **Esportazione OVA e OVF** | QEMU converte i dischi ma non conosce questi pacchetti. Nostri sono la descrizione della macchina nelle tre versioni del formato, con la configurazione completa per VirtualBox, e l'archivio, in cui i dischi si scrivono compressi direttamente al loro posto, senza copie provvisorie. |
 | **Gestore delle macchine** | Impostazioni, procedura «Nuova», Clona, Sposta, Gruppi, strumento Rete, guida e controllo degli aggiornamenti. |
 
 **Non sono nostri**, e li ringraziamo: QEMU, KVM, libslirp, SPICE e spice-vdagent, swtpm e libtpms, virtiofsd, il firmware

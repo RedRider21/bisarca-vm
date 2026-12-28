@@ -1021,7 +1021,7 @@ impl Procedura {
 
 type Spunta = Option<(bool, Rc<dyn Fn(&Rc<Procedura>, bool)>)>;
 
-fn maiuscola(s: &str) -> String {
+pub(super) fn maiuscola(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|x| x.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
@@ -1094,7 +1094,7 @@ fn stampa_testo(padre: &gtk::Window, testo: &str) {
     }
 }
 
-fn errore(padre: &gtk::Window, testo: &str) {
+pub(super) fn errore(padre: &gtk::Window, testo: &str) {
     let d = gtk::MessageDialog::new(Some(padre), gtk::DialogFlags::MODAL, gtk::MessageType::Error, gtk::ButtonsType::Ok, testo);
     d.connect_response(|d, _| d.close());
     d.present();

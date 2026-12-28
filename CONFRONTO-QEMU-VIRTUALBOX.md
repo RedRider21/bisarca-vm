@@ -52,7 +52,7 @@ quando il programma gira su Linux o su Windows.
 | Installazione non presidiata | CD di risposta generato da Bisarca (cloud-init autoinstall, preseed nell'initrd, kickstart, Autounattend.xml) + kernel della ISO avviato direttamente; con Secure Boot il grub firmato della ISO con grub.cfg ritoccato (come la ISO ausiliaria di VirtualBox) | ✅ collaudata con ISO vere: Debian 13.8 (BIOS e UEFI+Secure Boot), Fedora 45 Server; Ubuntu e Windows da collaudare | ✅ |
 | **Import / export e strumenti** | | | |
 | Importa OVA-OVF | lettore OVF/OVA in Rust dentro Bisarca + `qemu-img`, che converte i dischi direttamente dall'archivio; impronte SHA controllate, firma digitale no | ✅ | ⚠️ da verificare |
-| Esporta OVA-OVF | da fare: scrittore OVF nostro + `qemu-img` | ✅ | ✅ |
+| Esporta OVA-OVF | scrittore OVF/OVA in Rust dentro Bisarca + `qemu-img`, che comprime i dischi direttamente nell'archivio; OVF 0.9, 1.0 e 2.0, reimportati in VirtualBox; VMware da provare | ✅ | ⚠️ da verificare |
 | **Importa le VM VirtualBox (.vbox)** | lettore in Rust dentro Bisarca; dischi convertiti con `qemu-img`, istantanee VDI/VMDK/VHD con un convertitore nostro; passano anche variabili UEFI e TPM. Non passano gli stati salvati e i dischi cifrati | ✅ | ⚠️ da verificare |
 | VBoxManage (riga di comando) | comando nostro equivalente (tappa 4) | ✅ | ✅ |
 | Strumento Estensioni | elenco dei componenti usati da Bisarca, con versione e rimedio per quelli che mancano: non servono pacchetti di estensione | ✅ | ✅ |
