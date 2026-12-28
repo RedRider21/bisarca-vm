@@ -434,7 +434,8 @@ sviluppo non ha un lettore: verificati solo argomenti e interfaccia.
   Con ICH9 o più processori serve (`apic_necessaria`): stesso avviso di VirtualBox, e OK la riaccende.
   `Accesa::senza_apic`: gli stati salvati prima, fatti con l'APIC, si riaprono come sono nati.
 - Senza APIC non ci sono MSI/MSI-X. `xhci_pci_vmstate_post_load` (QEMU 11.2, `hw/usb/hcd-xhci-pci.c`) chiama `msix_vector_unuse`
-  anche allora e QEMU cade alla ripresa: con USB 3.0 l'APIC resta acceso, finché non si corregge QEMU.
+  anche allora e QEMU cadeva alla ripresa: corretto con `strumenti/patch/qemu-11.2.0-xhci.patch`. Con un QEMU senza la
+  correzione e l'USB 3.0 l'APIC resta acceso (`motore::xhci_senza_apic`).
 - Paginazione nidificata: `kvm_intel.ept` / `kvm_amd.npt` sono di sola lettura e valgono per tutte le macchine; nessun comando di KVM
   la cambia per una sola. Se il computer l'ha spenta, niente avviso.
 - Uscita e ingresso audio sono indipendenti col comando `bisarca-audio`. Prova: `riferimenti/strumenti/suono.py`.

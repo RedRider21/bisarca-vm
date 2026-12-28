@@ -392,7 +392,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         porte_usb: true,
         porte_sata: if crate::motore::sata() { qemu::porte_sata(vm) } else { 0 },
         audio_vivo: crate::motore::audio_vivo(),
-        senza_apic: qemu::senza_apic(vm),
+        senza_apic: qemu::senza_apic(vm, crate::motore::xhci_senza_apic()),
         ..caldo_vecchio(vm)
     });
     let vm = &Vm {
@@ -1247,7 +1247,7 @@ mod test {
             let mut v = base(nome);
             v.sistema.io_apic = false;
             v.sistema.paginazione_nidificata = false;
-            v.usb.controller = crate::vm::ControllerUsb::Ehci;
+            v.usb.controller = if efi { crate::vm::ControllerUsb::Xhci } else { crate::vm::ControllerUsb::Ehci };
             v.sistema.firmware = if efi { Firmware::Efi } else { Firmware::Bios };
             v.sistema.paravirtualizzazione = pv.into();
             varianti.push(v);

@@ -1,0 +1,22 @@
+Bisarca VM: ripresa di uno stato salvato con il controller USB 3.0 (xHCI) e
+senza I/O APIC.
+SPDX-License-Identifier: GPL-2.0-or-later
+Copyright (C) 2026 RedRider21
+
+Senza APIC QEMU non attiva MSI-X, ma alla ripresa il controller ne liberava lo
+stesso i vettori e QEMU si chiudeva (msix_vector_unuse: Assertion failed).
+Applicata da strumenti/costruisci-motore.sh.
+
+--- a/hw/usb/hcd-xhci-pci.c
++++ b/hw/usb/hcd-xhci-pci.c
+@@ -110,6 +110,10 @@
+     PCIDevice *pci_dev = PCI_DEVICE(s);
+     int intr;
+ 
++    /* Bisarca VM: without an APIC there is no MSI-X, hence no vectors */
++    if (!msix_present(pci_dev)) {
++        return 0;
++    }
+     for (intr = 0; intr < s->xhci.numintrs; intr++) {
+         if (s->xhci.intr[intr].msix_used) {
+             msix_vector_use(pci_dev, intr);

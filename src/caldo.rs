@@ -798,7 +798,7 @@ pub mod test {
         vm.usb.abilitato = true;
         // un controller USB diverso per prova
         vm.usb.controller = match base {
-            27900 | 27930 => ControllerUsb::Ehci,
+            27900 => ControllerUsb::Ehci,
             27920 => ControllerUsb::Ohci,
             _ => ControllerUsb::Xhci,
         };

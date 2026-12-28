@@ -127,7 +127,7 @@ Versione da scaricare: **0.7.0**. In sviluppo: **0.8.0** (tappa 2 di 4).
 ## Scritto ex novo per Bisarca
 
 QEMU è il motore, ma da solo non offre tutto quello che chi viene da VirtualBox si aspetta. Queste parti le abbiamo
-scritte noi: tutto in Rust, tranne quattro piccole modifiche in C dentro QEMU, per il limite della CPU, per l'audio, per il traffico di rete e per i dischi SATA a macchina accesa.
+scritte noi: tutto in Rust, tranne quattro piccole aggiunte in C dentro QEMU, per il limite della CPU, per l'audio, per il traffico di rete e per i dischi SATA a macchina accesa, più la correzione di un errore di QEMU con l'USB 3.0.
 
 | Parte | Che cosa aggiunge a QEMU |
 |---|---|

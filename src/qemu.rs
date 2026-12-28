@@ -341,10 +341,10 @@ pub fn apic_necessaria(vm: &Vm) -> bool {
 }
 
 /// La macchina parte senza APIC, con il vecchio controller degli interrupt (PIC).
-/// Su Windows (WHPX) resta accesa, e così con l'USB 3.0: senza APIC niente
-/// MSI-X, e `xhci_pci_vmstate_post_load` di QEMU 11.2 cade alla ripresa di uno stato.
-pub fn senza_apic(vm: &Vm) -> bool {
-    !vm.sistema.io_apic && !apic_necessaria(vm) && !cfg!(windows) && !(usa_usb(vm) && controller_usb(vm) == ControllerUsb::Xhci)
+/// Su Windows (WHPX) resta accesa, e così con l'USB 3.0 se a QEMU manca la nostra
+/// correzione (`usb3` = `motore::xhci_senza_apic`): cadrebbe alla ripresa di uno stato.
+pub fn senza_apic(vm: &Vm, usb3: bool) -> bool {
+    !vm.sistema.io_apic && !apic_necessaria(vm) && !cfg!(windows) && (usb3 || !usa_usb(vm) || controller_usb(vm) != ControllerUsb::Xhci)
 }
 
 /// Il controller USB c'è: scelto, o richiesto da un dispositivo.
@@ -553,7 +553,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         avvisi.push(if amb.windows {
             "Su Windows l'I/O APIC resta sempre attivo.".into()
         } else {
-            "L'I/O APIC resta attivo: per spegnerlo, abilita il controller USB e scegli USB 1.1 o 2.0.".into()
+            "L'I/O APIC resta attivo: con l'USB 3.0 si spegne solo con il QEMU incluso nel pacchetto di Bisarca. Con quello del sistema abilita il controller USB e scegli USB 1.1 o 2.0.".into()
         });
     }
     if !s.paginazione_nidificata && acceleratore == "kvm" && paginazione_dell_host() {
@@ -1529,21 +1529,22 @@ mod test {
     fn senza_apic_solo_quando_si_puo() {
         let mut vm = Vm::nuova("a", "Ubuntu_64", 256, 1, false, None, None);
         (vm.sistema.chipset, vm.sistema.firmware, vm.sistema.secure_boot) = ("PIIX3".into(), Firmware::Bios, false);
-        assert!(!senza_apic(&vm));
+        assert!(!senza_apic(&vm, true));
         vm.sistema.io_apic = false;
         vm.usb.abilitato = true;
         vm.usb.controller = ControllerUsb::Xhci;
-        assert!(!senza_apic(&vm));
+        assert_eq!(senza_apic(&vm, true), !cfg!(windows));
+        assert!(!senza_apic(&vm, false));
         assert!(comando(&vm, &amb(), &avvio()).unwrap().avvisi.iter().any(|a| a.contains("APIC")));
         let mut vecchia = vm.clone();
         (vecchia.usb.abilitato, vecchia.sistema.puntamento) = (false, "Mouse PS/2".into());
-        assert_eq!(senza_apic(&vecchia), !cfg!(windows));
+        assert_eq!(senza_apic(&vecchia, false), !cfg!(windows));
         vm.usb.controller = ControllerUsb::Ehci;
-        assert_eq!(senza_apic(&vm), !cfg!(windows));
+        assert_eq!(senza_apic(&vm, false), !cfg!(windows));
         for f in [|v: &mut Vm| v.sistema.cpu = 2, |v: &mut Vm| v.sistema.chipset = "ICH9".into()] {
             let mut v = vm.clone();
             f(&mut v);
-            assert!(!senza_apic(&v));
+            assert!(!senza_apic(&v, true));
         }
         vm.sistema.paravirtualizzazione = "Hyper-V".into();
         let cpu = |senza_apic| {

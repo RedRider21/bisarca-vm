@@ -64,7 +64,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 **F. Periferiche con limiti**
 - [x] 24. Lettori ottici su controller USB (avvio BIOS e UEFI, cambio disco, a caldo, stato salvato; porte USB fisse). Passthrough da provare con un lettore vero
 - [x] 25. Dischi e lettori SATA collegabili a caldo, fino a 30 porte (quarta modifica in C a QEMU; provata anche togliendo il disco durante le scritture). Windows con il punto 28
-- [x] 26. Interruttori: I/O APIC si spegne davvero (tranne con USB 3.0: serve una correzione in C a QEMU, da chiedere); uscita audio senza ingresso e viceversa, misurata; paginazione nidificata impossibile per una sola macchina (è del kernel), detto nella finestra
+- [x] 26. Interruttori: I/O APIC si spegne davvero (con USB 3.0 grazie alla quinta modifica in C a QEMU, `qemu-11.2.0-xhci.patch`); uscita audio senza ingresso e viceversa, misurata; paginazione nidificata impossibile per una sola macchina (è del kernel), detto nella finestra
 
 **G. Prove da fare**
 - [ ] 27. Installazione non presidiata di Ubuntu
@@ -123,6 +123,12 @@ Obiettivo: lo zip su GitHub contiene tutto, chi lo scarica non deve installare a
 
 ## A progetto completato
 - [ ] Copia del repository su thecloners21 (deciso il 27/12/2026: non prima)
+- [ ] Notizia alla comunità di QEMU e proposta delle nostre modifiche (richiesto il 28/12/2026: solo a lavoro finito e pubblicato). Regole di QEMU
+  11.2 (`docs/devel/llm-usage.rst`, `AGENTS.md`), da rileggere aggiornate prima di procedere:
+  - messaggi, segnalazioni e risposte li scrive e li invia una persona; niente pubblicazione automatica;
+  - `xhci` (4 righe): ammessa come piccola correzione, dichiarando `AI-used-for: code`; chi firma deve saperla spiegare;
+  - `limite-cpu`, `audio`, `rete`, `sata`: codice scritto in gran parte con un'IA, oggi non ammesso. Si può raccontare la funzione e indicare il
+    repository, oppure qualcuno le riscrive. Verificare prima che l'errore ci sia ancora nella versione corrente di QEMU.
 
 ## Fatto (dal 20/12/2026)
 - [x] Gruppi, Ordina, Cerca, Crea scorciatoia sul desktop (`--startvm`) — 0.4.2

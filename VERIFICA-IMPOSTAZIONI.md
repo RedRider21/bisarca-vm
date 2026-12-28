@@ -46,7 +46,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Chipset PIIX3 / ICH9 | sì | macchina `pc` / `q35` | ✅ entrambi |
 | TPM nessuno / 1.2 / 2.0 | sì | swtpm + `tpm-tis` / `tpm-crb` | ✅ (con 1.2 QEMU a volte non si chiude da solo: Bisarca lo termina dopo 10 s) |
 | Dispositivo di puntamento | sì | `usb-tablet` o mouse PS/2; multitocco: anche `virtio-multitouch-pci` (in Windows serve il driver vioinput di virtio-win) | ✅ |
-| I/O APIC | sì | `-cpu …,-apic,-x2apic` se disattivato: l'ospite usa il PIC | ✅ provato con Linux, BIOS e UEFI, anche con stato salvato; come in VirtualBox si riaccende da solo con ICH9 o più CPU. ⚠️ resta attivo con USB 3.0 (QEMU cade alla ripresa dello stato) e su Windows |
+| I/O APIC | sì | `-cpu …,-apic,-x2apic` se disattivato: l'ospite usa il PIC | ✅ provato con Linux, BIOS e UEFI, anche con stato salvato; come in VirtualBox si riaccende da solo con ICH9 o più CPU. Con USB 3.0 serve il QEMU incluso (correzione nostra). ⚠️ resta attivo su Windows |
 | Orologio in UTC | sì | `-rtc base=utc/localtime` | ✅ |
 | UEFI | sì | OVMF + NVRAM per macchina | ✅ |
 | Secure Boot | sì | OVMF secboot + chiavi Microsoft | ✅ |
