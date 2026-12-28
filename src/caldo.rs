@@ -152,6 +152,8 @@ pub struct Accesa {
     /// Porte di ogni controller SATA, che allora si usano anche a caldo
     /// (`motore::sata`); 0 = no.
     pub porte_sata: u32,
+    /// Processore senza APIC (`qemu::senza_apic`).
+    pub senza_apic: bool,
     /// Dispositivi USB su porte fisse (`qemu::porta_disco_usb`).
     pub porte_usb: bool,
     /// Memoria condivisa per virtiofs (ospiti Windows).
@@ -484,13 +486,23 @@ fn togli_dispositivo(sock: &Path, id: &str) -> Result<(), String> {
     loop {
         let c_e = comando(sock, "qom-list", json!({ "path": "/machine/peripheral" }))?.as_array().is_some_and(|v| v.iter().any(|x| x["name"] == id));
         if !c_e {
-            return Ok(());
+            break;
         }
         if inizio.elapsed() > Duration::from_secs(8) {
             return Err("il sistema ospite non lo ha ancora lasciato (in pausa, non ancora avviato o in uso): sparirà appena lo lascia, al più tardi allo spegnimento.".into());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+    // l'immagine si chiude un attimo dopo: prima di allora non si può ricollegare
+    if let Some(unita) = id.strip_prefix('x') {
+        while comando(sock, "query-block", json!({}))?.as_array().is_some_and(|v| v.iter().any(|b| b["device"] == unita)) {
+            if inizio.elapsed() > Duration::from_secs(12) {
+                return Err("il dispositivo è stato tolto, ma il suo file è ancora in uso.".into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------- cartelle condivise
@@ -777,6 +789,8 @@ pub mod test {
         let mut vm = Vm::nuova(nome, so, 512, 1, false, Some(iso.clone()), None);
         vm.uuid = format!("00000000-0000-4000-8000-0000ca1d{base:04x}");
         vm.sistema.chipset = chipset.into();
+        let senza_apic = nome.contains("apic");
+        vm.sistema.io_apic = !senza_apic;
         vm.sistema.tpm = "Nessuno".into();
         vm.sistema.firmware = Firmware::Bios;
         vm.sistema.secure_boot = false;
@@ -784,7 +798,7 @@ pub mod test {
         vm.usb.abilitato = true;
         // un controller USB diverso per prova
         vm.usb.controller = match base {
-            27900 => ControllerUsb::Ehci,
+            27900 | 27930 => ControllerUsb::Ehci,
             27920 => ControllerUsb::Ohci,
             _ => ControllerUsb::Xhci,
         };
@@ -811,6 +825,7 @@ pub mod test {
         while !(seriale.exists() && dentro("echo ci sono").contains("ci sono")) {
             assert!(inizio.elapsed() < Duration::from_secs(60), "{}", coda_registro(&percorso, 9));
         }
+        assert_eq!(dentro("grep -c XT-PIC /proc/interrupts").trim() != "0", senza_apic, "controller degli interrupt");
         let monta = |tag: &str| {
             let tipo = if windows { "virtiofs" } else { "9p" };
             let o = if windows { "" } else { "-o trans=virtio,version=9p2000.L" };
@@ -955,6 +970,7 @@ pub mod test {
         assert_eq!(applica(&v5, &v5, &v5.cartelle_condivise, &percorso), Vec::<String>::new());
         assert_eq!(dentro("cat /tmp/segno"), "memoria", "{}", coda_registro(&percorso, 9));
         assert_eq!(firma(&usb_ottici(&dentro)[0]), "CD001", "lettore USB dopo il ripristino");
+        assert_eq!(dentro("grep -c XT-PIC /proc/interrupts").trim() != "0", senza_apic, "controller degli interrupt");
         aspetta_sata(1);
         let mut v6 = v5.clone();
         v6.archiviazione[sata].dispositivi.retain(|d| d.porta != 3);
@@ -972,6 +988,13 @@ pub mod test {
     #[cfg(unix)]
     fn a_caldo_piix() {
         a_caldo("piix", "PIIX3", "Ubuntu_64", 27900);
+    }
+
+    #[test]
+    #[ignore]
+    #[cfg(unix)]
+    fn a_caldo_senza_apic() {
+        a_caldo("senza apic", "PIIX3", "Ubuntu_64", 27930);
     }
 
     #[test]

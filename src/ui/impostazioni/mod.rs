@@ -20,6 +20,7 @@ use gtk::prelude::*;
 
 use crate::caldo::{self, Accesso};
 use crate::config::{self, Globale};
+use crate::qemu;
 use crate::ui::icone;
 use crate::ui::util::tr;
 use crate::vm::{Firmware, Vm};
@@ -48,6 +49,12 @@ fn verifica(vm: &Vm) -> (Vec<String>, Vec<String>) {
         } else if nuova.is_empty() && crate::cifratura::cifrati(vm).is_empty() {
             errori.push(tr("Scrivi la password di cifratura dei dischi."));
         }
+    }
+    // testi di VirtualBox
+    if !vm.sistema.io_apic && qemu::usa_q35(vm) {
+        avvisi.push(tr("La funzionalità I/O APIC non è attualmente abilitata nella sezione Scheda madre della pagina Sistema. Questa funzionalità è necessaria per supportare un chipset di tipo ICH9. Sarà abilitata automaticamente se confermi le modifiche."));
+    } else if !vm.sistema.io_apic && qemu::apic_necessaria(vm) {
+        avvisi.push(tr("La funzionalità I/O APIC non è attualmente abilitata nella sezione Scheda madre della pagina Sistema. Questa funzionalità è richiesta per supportare più di un processore virtuale. Sarà attivata automaticamente se confermi le modifiche."));
     }
     let tipo = vm.tipo();
     if tipo.tpm && vm.sistema.tpm != "2.0" {
@@ -158,6 +165,7 @@ pub fn apri(padre: &gtk::Window, percorso: PathBuf, mut vm: Vm, a: Accesso, glob
             let mut vm = m.borrow().clone();
             vm.nome = vm.nome.trim().to_string();
             let mut prima = None;
+            vm.sistema.io_apic |= a.pieno() && qemu::apic_necessaria(&vm);
             if !a.pieno() {
                 // solo i cambi permessi, sopra quello che c'è adesso nel file
                 if let Ok(disco) = config::carica_vm(&percorso) {

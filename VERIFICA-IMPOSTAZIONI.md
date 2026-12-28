@@ -46,7 +46,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Chipset PIIX3 / ICH9 | sì | macchina `pc` / `q35` | ✅ entrambi |
 | TPM nessuno / 1.2 / 2.0 | sì | swtpm + `tpm-tis` / `tpm-crb` | ✅ (con 1.2 QEMU a volte non si chiude da solo: Bisarca lo termina dopo 10 s) |
 | Dispositivo di puntamento | sì | `usb-tablet` o mouse PS/2; multitocco: anche `virtio-multitouch-pci` (in Windows serve il driver vioinput di virtio-win) | ✅ |
-| I/O APIC | sì | sempre attivo | ⚠️ non disattivabile |
+| I/O APIC | sì | `-cpu …,-apic,-x2apic` se disattivato: l'ospite usa il PIC | ✅ provato con Linux, BIOS e UEFI, anche con stato salvato; come in VirtualBox si riaccende da solo con ICH9 o più CPU. ⚠️ resta attivo con USB 3.0 (QEMU cade alla ripresa dello stato) e su Windows |
 | Orologio in UTC | sì | `-rtc base=utc/localtime` | ✅ |
 | UEFI | sì | OVMF + NVRAM per macchina | ✅ |
 | Secure Boot | sì | OVMF secboot + chiavi Microsoft | ✅ |
@@ -56,7 +56,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | PAE/NX | sì | `-cpu …,-nx` se disattivato | ⚙️ |
 | VT-x/AMD-V nidificata | sì | `-cpu host` con/senza `vmx`/`svm` | ✅ |
 | Paravirtualizzazione (Nessuna, Predefinita, Legacy, Minimale, Hyper-V, KVM) | sì | `kvm=off` / estensioni `hv_*` | ✅ tutte |
-| Paginazione nidificata | sì | sempre attiva con KVM | ⚠️ non disattivabile |
+| Paginazione nidificata | sì | la decide il modulo KVM del kernel (`ept`/`npt`), per tutto il computer | ⚠️ non disattivabile per una sola macchina; la scelta si conserva e passa a VirtualBox con l'esportazione |
 | Accelerazione (KVM, WHPX, emulazione) | sì (voce in più) | `-accel` | ✅ KVM ed emulazione; WHPX da provare su Windows |
 
 ## Schermo
@@ -103,7 +103,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Abilita audio | sì | `-audiodev` | ✅ |
 | Driver dell'host (Predefinito, PulseAudio, ALSA, OSS, Nullo) | sì | `pa`, `alsa`, `oss`, `none`; `dsound` su Windows | ✅ se l'audio del computer manca la macchina parte lo stesso, muta e con un avviso (provato in Debian 13 senza server audio) |
 | Controller (Intel HD Audio, ICH AC97, SoundBlaster 16) | sì | `intel-hda`, `AC97`, `sb16` | ✅ tutti |
-| Uscita / ingresso audio | sì | `hda-duplex` / `hda-output` | ✅ ⚠️ l'uscita non si esclude se l'ingresso è attivo |
+| Uscita / ingresso audio | sì | `hda-duplex` / `hda-output` | ✅ anche uscita esclusa con ingresso attivo (misurato con Intel HD e AC97: il tono dell'ospite arriva come silenzio; SB16 usa lo stesso codice, non provata); ⚠️ con un QEMU di sistema l'uscita resta attiva se c'è l'ingresso |
 
 ## Rete (4 schede)
 

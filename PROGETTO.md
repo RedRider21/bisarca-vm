@@ -428,6 +428,18 @@ sviluppo non ha un lettore: verificati solo argomenti e interfaccia.
 - Il menu «Aggiungi collegamento» offre solo ciò che il controller accetta (VirtualBox rifiuta floppy su USB e ottici su NVMe).
 - Prove dal vivo: `a_caldo_q35`, `a_caldo_piix`, `a_caldo_virtiofs` (USB 3.0, 2.0, 1.1).
 
+## Interruttori della pagina Sistema (punto 26, 28/12/2026)
+
+- I/O APIC spento = `-cpu …,-apic,-x2apic` (`qemu::senza_apic`): Linux dice «No local APIC present» e usa il PIC, anche con OVMF.
+  Con ICH9 o più processori serve (`apic_necessaria`): stesso avviso di VirtualBox, e OK la riaccende.
+  `Accesa::senza_apic`: gli stati salvati prima, fatti con l'APIC, si riaprono come sono nati.
+- Senza APIC non ci sono MSI/MSI-X. `xhci_pci_vmstate_post_load` (QEMU 11.2, `hw/usb/hcd-xhci-pci.c`) chiama `msix_vector_unuse`
+  anche allora e QEMU cade alla ripresa: con USB 3.0 l'APIC resta acceso, finché non si corregge QEMU.
+- Paginazione nidificata: `kvm_intel.ept` / `kvm_amd.npt` sono di sola lettura e valgono per tutte le macchine; nessun comando di KVM
+  la cambia per una sola. Se il computer l'ha spenta, niente avviso.
+- Uscita e ingresso audio sono indipendenti col comando `bisarca-audio`. Prova: `riferimenti/strumenti/suono.py`.
+- `togli_dispositivo` aspetta anche la chiusura del file: spostando un disco di porta QEMU poteva averlo ancora aperto.
+
 ## Dischi SATA a caldo (punto 25, 28/12/2026)
 
 - `strumenti/patch/qemu-11.2.0-sata.patch`: `ich9-ahci` diventa il gestore del collegamento a caldo delle sue porte e

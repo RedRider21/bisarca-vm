@@ -280,6 +280,7 @@ pub fn sistema(m: &Modello, a: Accesso) -> Sezione {
 
     riga_titolo(&g, 5, "Funzionalità");
     let ioapic = casella("_I/O APIC", s.io_apic);
+    ioapic.set_tooltip_text(Some(&tr("Controller degli interrupt moderno. Serve a Windows a 64 bit, a più processori e al chipset ICH9. Senza, la macchina usa il vecchio PIC: solo per sistemi molto vecchi.")));
     g.attach(&ioapic, 1, 5, 1, 1);
     esperto.push(ioapic.clone().upcast());
     let utc = casella("Orologio hardware in _UTC", s.orologio_utc);
@@ -382,6 +383,9 @@ pub fn sistema(m: &Modello, a: Accesso) -> Sezione {
     }
     riga_titolo(&g, 1, "Virtualizzazione hardware");
     let pag = casella("Abilita _paginazione nidificata", s.paginazione_nidificata);
+    if cfg!(target_os = "linux") {
+        pag.set_tooltip_text(Some(&tr("Con KVM vale per tutto il computer: se la togli, la macchina la usa comunque. La scelta resta scritta e passa a VirtualBox quando esporti.")));
+    }
     g.attach(&pag, 1, 1, 1, 1);
     {
         let m = m.clone();

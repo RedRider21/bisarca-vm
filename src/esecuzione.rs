@@ -392,6 +392,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         porte_usb: true,
         porte_sata: if crate::motore::sata() { qemu::porte_sata(vm) } else { 0 },
         audio_vivo: crate::motore::audio_vivo(),
+        senza_apic: qemu::senza_apic(vm),
         ..caldo_vecchio(vm)
     });
     let vm = &Vm {
@@ -446,6 +447,7 @@ fn avvia_interno(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &cra
         io_uring: crate::motore::io_uring(),
         limite_cpu: crate::motore::limite_cpu(),
         audio_vivo: accesa.audio_vivo,
+        senza_apic: accesa.senza_apic,
         multitocco: crate::motore::versione_qemu() >= (8, 0),
         audio: (!cfg!(windows) && vm.audio.abilitato && (vm.audio.uscita || vm.audio.ingresso)).then(|| crate::motore::audio(&vm.audio.driver)),
         qxl: vm.schermo.scheda != crate::vm::SchedaGrafica::Qxl || crate::motore::qxl(),
@@ -1241,6 +1243,22 @@ mod test {
             v.sistema.acceleratore = Acceleratore::Tcg;
             varianti.push(v);
         }
+        for (nome, efi, pv) in [("senza apic", false, "KVM"), ("senza apic uefi", true, "Hyper-V")] {
+            let mut v = base(nome);
+            v.sistema.io_apic = false;
+            v.sistema.paginazione_nidificata = false;
+            v.usb.controller = crate::vm::ControllerUsb::Ehci;
+            v.sistema.firmware = if efi { Firmware::Efi } else { Firmware::Bios };
+            v.sistema.paravirtualizzazione = pv.into();
+            varianti.push(v);
+        }
+        {
+            let mut v = base("senza apic né usb");
+            v.sistema.io_apic = false;
+            v.sistema.puntamento = "Mouse PS/2".into();
+            v.usb.abilitato = false;
+            varianti.push(v);
+        }
         for g in SchedaGrafica::TUTTE {
             let mut v = base(&format!("grafica {}", g.etichetta()));
             v.schermo.scheda = g;
@@ -1457,6 +1475,7 @@ mod test {
             io_uring: false,
             limite_cpu: false,
             audio_vivo: false,
+            senza_apic: false,
             multitocco: false,
             password_vnc: None,
             vnc: None,

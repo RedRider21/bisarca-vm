@@ -118,6 +118,8 @@ pub struct Avvio {
     /// Il sistema permette io_uring: I/O dei dischi più veloce (misurato:
     /// scritture +20-35% rispetto ad aio=threads).
     pub io_uring: bool,
+    /// Processore senza APIC (`senza_apic`); no per gli stati salvati prima della 0.8.0.
+    pub senza_apic: bool,
     /// Uscita e ingresso audio si spengono col comando «bisarca-audio»: la scheda
     /// li ha sempre tutti e due, così si cambiano a macchina accesa.
     pub audio_vivo: bool,
@@ -332,6 +334,36 @@ pub fn usa_q35(vm: &Vm) -> bool {
     vm.sistema.chipset == "ICH9" || (vm.sistema.secure_boot && vm.sistema.firmware == Firmware::Efi)
 }
 
+/// L'I/O APIC serve comunque con ICH9 o con più processori: come VirtualBox,
+/// che in quei casi la riaccende da solo.
+pub fn apic_necessaria(vm: &Vm) -> bool {
+    usa_q35(vm) || vm.sistema.cpu > 1
+}
+
+/// La macchina parte senza APIC, con il vecchio controller degli interrupt (PIC).
+/// Su Windows (WHPX) resta accesa, e così con l'USB 3.0: senza APIC niente
+/// MSI-X, e `xhci_pci_vmstate_post_load` di QEMU 11.2 cade alla ripresa di uno stato.
+pub fn senza_apic(vm: &Vm) -> bool {
+    !vm.sistema.io_apic && !apic_necessaria(vm) && !cfg!(windows) && !(usa_usb(vm) && controller_usb(vm) == ControllerUsb::Xhci)
+}
+
+/// Il controller USB c'è: scelto, o richiesto da un dispositivo.
+fn usa_usb(vm: &Vm) -> bool {
+    vm.usb.abilitato
+        || vm.sistema.puntamento != "Mouse PS/2"
+        || vm.archiviazione.iter().any(|c| c.bus == TipoBus::Usb && !c.dispositivi.is_empty())
+        || vm.rete.iter().any(|n| n.abilitata && n.modello == ModelloScheda::Usb)
+}
+
+/// Il computer usa la paginazione nidificata: con KVM è una scelta del modulo
+/// del kernel, uguale per tutte le macchine.
+fn paginazione_dell_host() -> bool {
+    !["kvm_intel/parameters/ept", "kvm_amd/parameters/npt"]
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(Path::new("/sys/module").join(p)).ok())
+        .any(|v| matches!(v.trim(), "N" | "0"))
+}
+
 /// Regola di inoltro come la vuole QEMU: «tcp:ip:porta-ip:porta».
 pub fn regola_inoltro(r: &crate::vm::InoltroPorta) -> String {
     format!("{}-{}:{}", inoltro_host(r), r.ip_ospite.trim(), r.porta_ospite)
@@ -489,7 +521,12 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         }
         match vm.paravirtualizzazione_effettiva().as_deref() {
             None => cpu.push_str(",kvm=off"),
-            Some("Hyper-V") => cpu.push_str(",hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time"),
+            Some("Hyper-V") => {
+                cpu.push_str(",hv_relaxed,hv_spinlocks=0x1fff,hv_time");
+                if !avvio.senza_apic {
+                    cpu.push_str(",hv_vapic");
+                }
+            }
             _ => {}
         }
     } else if s.vt_nidificata {
@@ -497,6 +534,10 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     }
     if !s.pae_nx {
         cpu.push_str(",-nx");
+    }
+    if avvio.senza_apic {
+        // l'ospite trova «No local APIC» e usa il PIC, come in VirtualBox con I/O APIC spento
+        cpu.push_str(",-apic,-x2apic");
     }
     arg(&["-cpu", &cpu]);
     arg(&["-m", &format!("{}M", s.memoria_mb.max(4))]);
@@ -508,11 +549,15 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     if s.cap_esecuzione < 100 && !avvio.limite_cpu {
         avvisi.push(format!("Il limite di esecuzione del processore ({}%) richiede il QEMU incluso nel pacchetto di Bisarca: con quello del sistema la CPU viene usata senza limite.", s.cap_esecuzione));
     }
-    if !s.io_apic {
-        avvisi.push("In QEMU l'I/O APIC è sempre attivo.".into());
+    if !s.io_apic && !apic_necessaria(vm) && !avvio.senza_apic && avvio.stato_salvato.is_none() {
+        avvisi.push(if amb.windows {
+            "Su Windows l'I/O APIC resta sempre attivo.".into()
+        } else {
+            "L'I/O APIC resta attivo: per spegnerlo, abilita il controller USB e scegli USB 1.1 o 2.0.".into()
+        });
     }
-    if !s.paginazione_nidificata && acceleratore == "kvm" {
-        avvisi.push("Con KVM la paginazione nidificata (EPT/RVI) è sempre usata quando il processore la offre.".into());
+    if !s.paginazione_nidificata && acceleratore == "kvm" && paginazione_dell_host() {
+        avvisi.push("La paginazione nidificata resta attiva: con KVM vale per tutto il computer e non si può spegnere per una sola macchina.".into());
     }
     arg(&["-rtc", if s.orologio_utc { "base=utc" } else { "base=localtime" }]);
 
@@ -657,13 +702,10 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     }
 
     // ---------------- USB (prima dei dischi USB, che ci si collegano) ----------------
-    let dischi_usb = vm.archiviazione.iter().any(|c| c.bus == TipoBus::Usb && !c.dispositivi.is_empty());
     let tavoletta = s.puntamento != "Mouse PS/2";
     let filtri: Vec<_> = vm.usb.filtri.iter().filter(|f| f.attivo).collect();
-    let rete_usb = vm.rete.iter().any(|n| n.abilitata && n.modello == ModelloScheda::Usb);
-    let mut usb = vm.usb.abilitato;
-    if !usb && (tavoletta || dischi_usb || rete_usb) {
-        usb = true;
+    let usb = usa_usb(vm);
+    if usb && !vm.usb.abilitato {
         avvisi.push("Il dispositivo di puntamento, un disco USB o la scheda di rete USB richiedono un controller USB: ne viene aggiunto uno (xHCI).".into());
     }
     if usb {
@@ -914,7 +956,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             ControllerAudio::Sb16 => arg(&["-device", "sb16,audiodev=snd0"]),
         }
         if !au.uscita && !avvio.audio_vivo {
-            avvisi.push("Con QEMU l'uscita audio non si può escludere quando l'ingresso è attivo.".into());
+            avvisi.push("Per escludere l'uscita audio lasciando l'ingresso serve il QEMU incluso nel pacchetto di Bisarca.".into());
         }
     }
 
@@ -1119,7 +1161,7 @@ mod test {
     }
 
     fn avvio() -> Avvio {
-        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, registro_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, audio_vivo: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, porte_sata: 6, porte_usb: true, memoria_condivisa: false, reti: Some("/r".into()) }
+        Avvio { schermata: Schermata::Nessuna, qmp: "/run/q.sock".into(), nvram: Some("/v/n.fd".into()), tpm: Some("/run/t.sock".into()), stato_salvato: None, installazione: None, qmp_eventi: None, registro_eventi: None, qga: Some("/run/qga.sock".into()), virtiofsd: false, io_uring: false, limite_cpu: false, audio_vivo: false, senza_apic: false, multitocco: false, audio: None, qxl: true, appunti: Canale::Qemu, password_vnc: None, chiavi: Default::default(), dbus: false, vnc: None, posti: None, porte_sata: 6, porte_usb: true, memoria_condivisa: false, reti: Some("/r".into()) }
     }
 
     fn ha(c: &Comando, coppia: (&str, &str)) -> bool {
@@ -1481,6 +1523,37 @@ mod test {
         assert!(ha(&c2, ("-device", "virtio-vga,max_outputs=2,id=video0")));
         assert!(ha(&c2, ("-vnc", "unix:/run/registra1.sock,id=registra1,share=ignore,display=video0,head=1,audiodev=snd0")));
         assert!(ha(&c, ("-incoming", "exec:cat '/v/it'\\''s.stato'")));
+    }
+
+    #[test]
+    fn senza_apic_solo_quando_si_puo() {
+        let mut vm = Vm::nuova("a", "Ubuntu_64", 256, 1, false, None, None);
+        (vm.sistema.chipset, vm.sistema.firmware, vm.sistema.secure_boot) = ("PIIX3".into(), Firmware::Bios, false);
+        assert!(!senza_apic(&vm));
+        vm.sistema.io_apic = false;
+        vm.usb.abilitato = true;
+        vm.usb.controller = ControllerUsb::Xhci;
+        assert!(!senza_apic(&vm));
+        assert!(comando(&vm, &amb(), &avvio()).unwrap().avvisi.iter().any(|a| a.contains("APIC")));
+        let mut vecchia = vm.clone();
+        (vecchia.usb.abilitato, vecchia.sistema.puntamento) = (false, "Mouse PS/2".into());
+        assert_eq!(senza_apic(&vecchia), !cfg!(windows));
+        vm.usb.controller = ControllerUsb::Ehci;
+        assert_eq!(senza_apic(&vm), !cfg!(windows));
+        for f in [|v: &mut Vm| v.sistema.cpu = 2, |v: &mut Vm| v.sistema.chipset = "ICH9".into()] {
+            let mut v = vm.clone();
+            f(&mut v);
+            assert!(!senza_apic(&v));
+        }
+        vm.sistema.paravirtualizzazione = "Hyper-V".into();
+        let cpu = |senza_apic| {
+            let c = comando(&vm, &amb(), &Avvio { senza_apic, stato_salvato: Some("/s".into()), ..avvio() }).unwrap();
+            assert!(!c.avvisi.iter().any(|a| a.contains("APIC")));
+            c.argomenti[c.argomenti.iter().position(|a| a == "-cpu").unwrap() + 1].clone()
+        };
+        assert!(cpu(true).ends_with(",-apic,-x2apic") && !cpu(true).contains("hv_vapic"));
+        // stato salvato da una versione precedente: resta com'era
+        assert!(!cpu(false).contains("-apic") && cpu(false).contains("hv_vapic"));
     }
 
     #[test]
