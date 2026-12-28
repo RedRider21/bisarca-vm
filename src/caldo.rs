@@ -469,7 +469,7 @@ fn aggiungi_unita(sock: &Path, vm: &Vm, ci: usize, c: &crate::vm::Controller, d:
             let (tipo, ssd) = if ottico { ("ide-cd", "") } else { ("ide-hd", ssd) };
             format!("{tipo}{ssd}{insieme},drive={nome},bus=ctl{ci}.{}{}", d.porta, qemu::SATA_REMOVIBILE)
         }
-        TipoBus::Usb => format!("usb-storage{insieme},drive={nome},{}", qemu::porta_disco_usb(vm, ci, d.porta, accesa(&vm.uuid).is_some_and(|a| a.porte_usb))),
+        TipoBus::Usb => format!("usb-storage{insieme},drive={nome},serial={},{}", qemu::serie_usb(ci, d.porta), qemu::porta_disco_usb(vm, ci, d.porta, accesa(&vm.uuid).is_some_and(|a| a.porte_usb))),
         _ => return Err("QEMU collega a macchina accesa solo dischi e lettori SATA, USB e virtio-scsi: sarà collegato dal prossimo avvio.".into()),
     };
     // «drive_add» dice OK, oppure il motivo
@@ -1033,7 +1033,17 @@ pub mod test {
             }
         };
         aspetta_agente();
-        let ps = |t: &str| crate::gestore_file::powershell(&mut crate::trascina::Agente::collega(&qga).unwrap(), t).unwrap_or_else(|e| format!("ERRORE {e}")).replace('\r', "").trim().to_string();
+        // subito dopo un cambio di dispositivi Windows può metterci qualche secondo a rispondere
+        let ps = |t: &str| {
+            let inizio = Instant::now();
+            let mut a = loop {
+                match crate::trascina::Agente::collega(&qga) {
+                    Ok(a) => break a,
+                    Err(e) => assert!(inizio.elapsed() < Duration::from_secs(60), "{e}"),
+                }
+            };
+            crate::gestore_file::powershell(&mut a, t).unwrap_or_else(|e| format!("ERRORE {e}")).replace('\r', "").trim().to_string()
+        };
         println!("{}", ps("Get-PnpDevice -PresentOnly | ? {$_.Status -ne 'OK' -or $_.FriendlyName -match 'virtio|touch|tocco|xhci|usb.*estens|audio'} | ft Status,Class,FriendlyName -h | out-string -w 150"));
         println!("tocchi: {}", ps("Add-Type -Name U -Namespace W -MemberDefinition '[DllImport(\"user32.dll\")] public static extern int GetSystemMetrics(int i);'; [W.U]::GetSystemMetrics(95)"));
 
@@ -1060,7 +1070,10 @@ pub mod test {
             }
         };
         aspetta("collegati", &|d| d.matches(" 256").count() == 3 && d.contains("SATA 256") && d.contains("USB 256"));
-        println!("{}", ps("Get-Disk | ? { $_.Size -lt 1GB } | % { $n=$_.Number; if ($_.IsOffline) { Set-Disk $n -IsOffline $false }; $l=\"$($_.BusType)\".Substring(0,3); Initialize-Disk $n -PartitionStyle MBR; $p=New-Partition $n -UseMaximumSize -AssignDriveLetter; Format-Volume -Partition $p -NewFileSystemLabel $l -Confirm:$false | out-null; \"ciao $l\" | out-file \"$($p.DriveLetter):\\segno.txt\" }; Start-Sleep 1; Get-Volume | ? DriveLetter | sort FileSystemLabel | % { \"$($_.DriveLetter) $($_.FileSystemLabel) $($_.DriveType)\" }"));
+        std::thread::sleep(Duration::from_secs(3));
+        let volumi = ps("Get-Disk | ? { $_.Size -lt 1GB } | % { $n=$_.Number; if ($_.IsOffline) { Set-Disk $n -IsOffline $false }; $l=\"$($_.BusType)\".Substring(0,3); for ($i=0; $i -lt 10; $i++) { try { Initialize-Disk $n -PartitionStyle MBR; break } catch { if ($i -eq 9) { throw }; Start-Sleep 1 } }; $p=New-Partition $n -UseMaximumSize -AssignDriveLetter; Format-Volume -Partition $p -NewFileSystemLabel $l -Confirm:$false | out-null; \"ciao $l\" | out-file \"$($p.DriveLetter):\\segno.txt\" }; Start-Sleep 1; Get-Volume | ? DriveLetter | sort FileSystemLabel | % { \"$($_.DriveLetter) $($_.FileSystemLabel) $($_.DriveType)\" }");
+        println!("{volumi}");
+        assert!(["SAT", "SAS", "USB"].iter().all(|v| volumi.contains(v)) && !volumi.contains("ERRORE"));
         // via tutti i dischi, poi il SATA torna su un'altra porta con i suoi dati
         ps("Get-Volume | ? DriveLetter | % { Write-VolumeCache $_.DriveLetter -ea 0 }");
         let mut v3 = v2.clone();

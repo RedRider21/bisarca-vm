@@ -45,7 +45,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Ordine di avvio (floppy, ottico, disco, rete) | sì | `bootindex` sui dispositivi; per il floppy sul controller | ✅ (floppy corretto in questa versione) |
 | Chipset PIIX3 / ICH9 | sì | macchina `pc` / `q35` | ✅ entrambi |
 | TPM nessuno / 1.2 / 2.0 | sì | swtpm + `tpm-tis` / `tpm-crb` | ✅ (con 1.2 QEMU a volte non si chiude da solo: Bisarca lo termina dopo 10 s) |
-| Dispositivo di puntamento | sì | `usb-tablet` o mouse PS/2; multitocco: anche `virtio-multitouch-pci` (in Windows serve il driver vioinput di virtio-win) | ✅ |
+| Dispositivo di puntamento | sì | `usb-tablet` o mouse PS/2; multitocco: anche `virtio-multitouch-pci` ; i tocchi della finestra passano alla macchina, senza multitocco il primo dito fa da tasto sinistro | ✅ Linux; ❌ Windows 11: vioinput non parte (errore 10), vuole anche gli assi ABS_X e ABS_Y che QEMU non dichiara. Schermo a tocco vero mai provato |
 | I/O APIC | sì | `-cpu …,-apic,-x2apic` se disattivato: l'ospite usa il PIC | ✅ provato con Linux, BIOS e UEFI, anche con stato salvato; come in VirtualBox si riaccende da solo con ICH9 o più CPU. Con USB 3.0 serve il QEMU incluso (correzione nostra). ⚠️ resta attivo su Windows |
 | Orologio in UTC | sì | `-rtc base=utc/localtime` | ✅ |
 | UEFI | sì | OVMF + NVRAM per macchina | ✅ |
@@ -174,7 +174,8 @@ Campi attivi rilevati su VirtualBox 7.2.24 e riprodotti. Provati con un Linux ac
 virtiofs (`caldo::test::a_caldo_*`): dischi USB e virtio-scsi, disco nel lettore, cartelle condivise
 (anche in sola lettura), rete NAT → rete con NAT → NAT, inoltro delle porte, schermo remoto, registrazione,
 limite della CPU, salvataggio e ripresa dello stato dopo le modifiche. Gli stati salvati dalla versione
-precedente si riprendono. Non provati a caldo: bridge e solo host, Windows vero (virtiofs è provato con Linux).
+precedente si riprendono. Con **Windows 11 vero** (28/12/2026) provati a caldo dischi SATA, virtio-scsi e USB, un lettore SATA, il disco SATA
+spostato di porta con i suoi dati, stato salvato e ripreso. Non provati a caldo: bridge e solo host.
 
 Uscita e ingresso audio: comando `bisarca-audio` del QEMU incluso, provato con un tono riprodotto e uno registrato
 (acceso: suono intatto; spento: silenzio e microfono del computer chiuso). Con un QEMU di sistema valgono dal prossimo avvio.

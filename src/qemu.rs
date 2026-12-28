@@ -340,6 +340,12 @@ pub fn apic_necessaria(vm: &Vm) -> bool {
     usa_q35(vm) || vm.sistema.cpu > 1
 }
 
+/// Numero di serie di un disco USB. Quello che QEMU inventa contiene «:» e
+/// PowerShell, in Windows, non trova più il disco.
+pub fn serie_usb(controller: usize, porta: u32) -> String {
+    format!("BISARCA{controller:02}{porta:02}")
+}
+
 /// Puntatore scelto: uno dei due multitocco?
 pub fn multitocco(vm: &Vm) -> bool {
     let p = vm.sistema.puntamento.to_lowercase();
@@ -737,7 +743,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
             if avvio.multitocco {
                 arg(&["-device", "virtio-multitouch-pci"]);
                 if windows_ospite {
-                    avvisi.push("Il multitocco in Windows richiede il driver «vioinput» di virtio-win: finché non è installato il puntatore funziona come una normale tavoletta.".into());
+                    avvisi.push("In Windows il multitocco per ora non funziona: il puntatore è una normale tavoletta.".into());
                 }
             } else {
                 avvisi.push("Il multitocco richiede QEMU 8.0 o successivo, come quello incluso nel pacchetto di Bisarca: il puntatore funziona come una normale tavoletta.".into());
@@ -915,7 +921,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
                     format!("{scsi},drive={drive},bus=x{drive}.0,scsi-id=0,lun=0")
                 }
                 // con «media=cdrom» l'ospite vede un lettore ottico, anche vuoto
-                TipoBus::Usb => format!("usb-storage,drive={drive},{}", porta_disco_usb(vm, ci, d.porta, avvio.porte_usb)),
+                TipoBus::Usb => format!("usb-storage,drive={drive},{},serial={}", porta_disco_usb(vm, ci, d.porta, avvio.porte_usb), serie_usb(ci, d.porta)),
             };
             if c.bus == TipoBus::Floppy {
                 // l'ordine di avvio del floppy sta sul controller

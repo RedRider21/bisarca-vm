@@ -457,6 +457,10 @@ sviluppo non ha un lettore: verificati solo argomenti e interfaccia.
 - `bisarca-ports` (1-30, 6 se manca): prima un disco oltre la sesta porta non faceva partire la macchina. Il numero sta in
   `Accesa::porte_sata`, perché lo stato si riapre solo con lo stesso; 0 = stato vecchio o QEMU senza modifica, niente a caldo.
 - Nelle Impostazioni il numero di porte cresce da solo quando si aggiunge un disco.
+- PxIS.PCS e PxIS.PRCS rispecchiano PxSERR.DIAG.X e DIAG.N: Windows li spegne scrivendo solo PxSERR (Linux anche PxIS).
+  Senza questo l'interrupt non finiva mai e Windows si bloccava al primo disco collegato (corretto il 28/12/2026).
+- Dischi USB con numero di serie nostro: quello di QEMU contiene «:» e PowerShell non trova il disco.
+- Windows vero: `esecuzione::test::installazione_di_windows` e poi `caldo::test::windows_vero`.
 - Prove: `riferimenti/strumenti/sata.py` e `sata2.py` (solo QEMU), `caldo::test::a_caldo_*` (Bisarca).
 
 ## Salva lo stato e cartelle condivise
@@ -510,7 +514,9 @@ Hugepages: quelle trasparenti sono già usate da QEMU (madvise), nulla da config
   copia della patch in `licenze/modifiche-qemu/`. Misurato: 75→79%, 50→54%, 20→26%, 5→12% (il resto è il lavoro di
   QEMU), ancora attivo dopo pausa e Salva lo stato.
 - **Multitocco**: `virtio-multitouch-pci` (QEMU ≥ 8.0) accanto alla tavoletta USB; Linux lo riconosce, Windows
-  richiede vioinput. Non provato con uno schermo a tocco vero.
+  richiede vioinput, che però non parte (errore 10): vuole ABS_X e ABS_Y, che QEMU non dichiara. La finestra inoltra
+  i tocchi (`ui/schermo.rs::dito`, D-Bus `MultiTouch.SendEvent`); l'annullamento va mandato come fine, altrimenti QEMU
+  lascia il dito appoggiato. Non provato con uno schermo a tocco vero.
 - **Password VNC**: `-object secret,file=` + `password-secret`; il file (0600) sta nella cartella di runtime, mai
   nella riga di comando o nel registro. VNC usa al massimo 8 caratteri. Metodo «Password» senza password: la
   macchina non parte e il messaggio dice dove scriverla.

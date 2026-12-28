@@ -68,7 +68,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 
 **G. Prove da fare**
 - [x] 27. Installazione non presidiata di Ubuntu: Server 26.04.1 con BIOS, UEFI + Secure Boot e senza rete (corretto un blocco dell'installatore); Desktop non provata
-- [ ] 28. Installazione non presidiata di Windows, con cartelle condivise e multitocco
+- [ ] 28. Installazione non presidiata di Windows, con cartelle condivise e multitocco. Fatto: Windows 11 LTSC si installa da solo con driver e agenti; dischi SATA, virtio-scsi e USB a caldo; stato salvato. Mancano: cartelle condivise (serve WinFsp, che non è nel CD virtio-win) e multitocco (il dispositivo di QEMU non dichiara ABS_X e ABS_Y: serve una modifica in C)
 - [ ] 29. Zip su un'altra distribuzione desktop (Fedora o Debian)
 - [ ] 30. Bridge con un cavo vero, lettore ottico vero, schermo a tocco vero (serve l'hardware)
 
