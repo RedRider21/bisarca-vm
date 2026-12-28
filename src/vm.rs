@@ -706,7 +706,7 @@ impl Istantanea {
         std::iter::once(self).chain(self.figli.iter().flat_map(|f| f.tutte())).collect()
     }
 
-    fn per_ogni(&mut self, f: &mut dyn FnMut(&mut Vm)) {
+    pub fn per_ogni(&mut self, f: &mut dyn FnMut(&mut Vm)) {
         if let Some(m) = self.macchina.as_mut() {
             f(m);
         }

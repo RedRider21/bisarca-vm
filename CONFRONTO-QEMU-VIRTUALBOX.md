@@ -53,7 +53,7 @@ quando il programma gira su Linux o su Windows.
 | **Import / export e strumenti** | | | |
 | Importa OVA-OVF | lettore OVF/OVA in Rust dentro Bisarca + `qemu-img`, che converte i dischi direttamente dall'archivio; impronte SHA controllate, firma digitale no | ✅ | ⚠️ da verificare |
 | Esporta OVA-OVF | da fare: scrittore OVF nostro + `qemu-img` | ✅ | ✅ |
-| **Importa le VM VirtualBox (.vbox)** | lettura dell'XML + dischi VDI | ✅ | ✅ |
+| **Importa le VM VirtualBox (.vbox)** | lettore in Rust dentro Bisarca; dischi convertiti con `qemu-img`, istantanee VDI/VMDK/VHD con un convertitore nostro; passano anche variabili UEFI e TPM. Non passano gli stati salvati e i dischi cifrati | ✅ | ⚠️ da verificare |
 | VBoxManage (riga di comando) | comando nostro equivalente (tappa 4) | ✅ | ✅ |
 | Strumento Estensioni | elenco dei componenti usati da Bisarca, con versione e rimedio per quelli che mancano: non servono pacchetti di estensione | ✅ | ✅ |
 | **Non riproducibili** | | | |

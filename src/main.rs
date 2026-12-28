@@ -37,6 +37,8 @@ mod media;
 mod motore;
 mod ovf;
 mod vbox;
+mod vbox_file;
+mod strati;
 mod xml;
 #[cfg(unix)]
 mod puntatore_x11;
@@ -77,7 +79,7 @@ fn main() -> glib::ExitCode {
             }
             "--help" | "-h" => {
                 println!(
-                    "Bisarca VM {}\n\nUso:\n  bisarca                         apre il gestore\n  bisarca <file.ova|file.ovf>     importa un'applicazione virtuale\n  bisarca --startvm <nome|uuid>   avvia solo quella macchina (come VirtualBoxVM --startvm)\n  bisarca --version               mostra la versione\n\nGuida: {}",
+                    "Bisarca VM {}\n\nUso:\n  bisarca                         apre il gestore\n  bisarca <file.ova|.ovf|.vbox>   importa una macchina (OVA, OVF o VirtualBox)\n  bisarca --startvm <nome|uuid>   avvia solo quella macchina (come VirtualBoxVM --startvm)\n  bisarca --version               mostra la versione\n\nGuida: {}",
                     env!("CARGO_PKG_VERSION"),
                     ui::finestra::SITO_GUIDA
                 );
@@ -160,8 +162,8 @@ fn main() -> glib::ExitCode {
                 }
                 a if a.starts_with("--startvm=") => startvm = Some(a["--startvm=".len()..].to_string()),
                 "--comment" | "-comment" => i += 1,
-                // un file .ova o .ovf aperto dal gestore dei file
-                a if [".ova", ".ovf"].iter().any(|e| a.to_lowercase().ends_with(e)) => {
+                // un file .ova, .ovf o .vbox aperto dal gestore dei file
+                a if [".ova", ".ovf", ".vbox"].iter().any(|e| a.to_lowercase().ends_with(e)) => {
                     applicazione = riga.create_file_for_arg(a).path();
                 }
                 _ => {}

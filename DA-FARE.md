@@ -58,7 +58,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 
 **E. Importare ed esportare**
 - [x] 21. Importa OVA/OVF (provata con file OVF 0.9, 1.0 e 2.0 di VirtualBox 7.2.24, due macchine insieme, ISO inclusa, annullamento; macchina importata avviata). VMware solo con un esempio ricostruito; firma digitale non verificata
-- [ ] 22. Importa direttamente le macchine di VirtualBox (.vbox + VDI)
+- [x] 22. Importa direttamente le macchine di VirtualBox (.vbox con dischi VDI, VMDK, VHD, istantanee, cloni collegati, UEFI, TPM); ogni disco confrontato con quello estratto da VirtualBox. Windows vero con il punto 28
 - [ ] 23. Esporta OVA/OVF
 
 **F. Periferiche con limiti**
@@ -85,7 +85,7 @@ Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasport
 ## ▶ RIPARTIRE DA QUI (27/12/2026)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
 Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Fatto il punto 7 (controlla aggiornamenti). Fatto il punto 8 (ripristina tutti gli avvisi). Fatto il punto 9 (Aiuto). Fatto il punto 10 (Base/Esperto). Fatto il punto 11 (icone nei menu, macchine inaccessibili). Fatto il punto 12 (selezione multipla e trascinamento). Fatto il punto 13 (impostazioni a macchina accesa). Fatto il punto 15 (istantanee). Prossimo: **punto 16**, strumento Supporti.
-Fatto il punto 16 (strumento Supporti, selettore, generatore ISO, tipi di disco). Fatto il punto 17 (scheda Registri, finestra sganciata, «Mostra log»). Fatto il punto 18 (Risorse). Fatto il punto 36 (ridisegno inutile). Fatto il punto 19 (Estensioni e Cloud). Fatto il punto 20 (registrazione con puntatore e più schermi). Fatto il punto 21 (importa OVA/OVF). **Prossimo: punto 22, macchine di VirtualBox (.vbox + VDI): riusare `src/vbox.rs`.**
+Fatto il punto 16 (strumento Supporti, selettore, generatore ISO, tipi di disco). Fatto il punto 17 (scheda Registri, finestra sganciata, «Mostra log»). Fatto il punto 18 (Risorse). Fatto il punto 36 (ridisegno inutile). Fatto il punto 19 (Estensioni e Cloud). Fatto il punto 20 (registrazione con puntatore e più schermi). Fatto il punto 21 (importa OVA/OVF). Fatto il punto 22 (macchine di VirtualBox). **Prossimo: punto 23, esporta OVA/OVF.**
 Fatto anche l'audio a macchina accesa (secondo comando in C dentro QEMU, approvato dall'utente il 27/12/2026).
 Piccolo difetto visto: nell'elenco delle cartelle condivise le colonne delle righe non sono allineate con le intestazioni.
 **Alla prossima pubblicazione (richiesto il 27/12/2026):** README su GitHub e sito (italiano e inglese) devono menzionare ed elencare tutte le parti software scritte ex novo per dare funzioni che in QEMU non esistevano (elenco ricavato dal codice, distinguendo ciò che QEMU faceva già). Testi già scritti in README («Scritto ex novo per Bisarca») e nel sito (sezione `novita`), da pubblicare con la prossima versione: aggiornarli a ogni parte nuova.

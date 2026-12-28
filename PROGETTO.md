@@ -673,7 +673,19 @@ riprende la macchina e spiega il limite.
     su un'interfaccia che qui non c'è passa alla prima disponibile. Non fatto: verifica della firma (.cert), dischi differenziali (parentRef).
   - VirtualBox non esporta le variabili UEFI né il TPM: non c'è nulla da importare.
   - Prova: `BISARCA_OVA=<file> [BISARCA_OVA_GREZZO=<raw>] cargo test -- --ignored --nocapture ova_vera`.
-- Importazione diretta delle VM VirtualBox esistenti: lettura .vbox + dischi VDI (usati così o convertiti in qcow2).
+- Importazione diretta delle VM VirtualBox esistenti: **fatta** (punto 22, 28/12/2026). Stessa procedura, seconda origine o file .vbox.
+  - `src/vbox_file.rs`: registro di VirtualBox (`VBOX_USER_HOME`, `~/.config/VirtualBox`), dischi con le basi, istantanee, NVRAM, TPM.
+    Produce la stessa `Applicazione` di un OVF, con `Disco::percorso` e `Disco::padre`. Non scrive mai nella cartella di VirtualBox.
+  - `src/strati.rs`: differenziali VDI, VMDK e VHD → QCOW2 con base. QEMU rifiuta i primi e gli ultimi; i VMDK li apre ma come dischi a sé
+    (VirtualBox scrive `parentCID=ffffffff` e indica la base solo in `ddb.uuid.parent`), quindi darebbe zeri al posto dei dati.
+  - L'impronta di modifica della base (`uuidParentModify`) non si controlla: con le istantanee dal vivo VirtualBox stesso la lascia diversa.
+  - `.nvram` è un tar: `efi/nvram` (volume edk2 uguale a OVMF_VARS_4M) e `TpmEmuTpms/permall` (stato di libtpms: a swtpm serve un'intestazione di 16 byte).
+  - UUID hardware: VirtualBox dichiara SMBIOS 2.5, QEMU una versione più nuova. Windows legge i byte grezzi, Linux li interpreta: la regola è
+    opposta per i due (`uuid_hardware`). Misurato con Linux; per Windows è ricavato dal formato, da provare.
+  - Macchine registrate nel VirtualBox di questo computer: tengono cartelle condivise e collegamenti. Le altre come gli OVA, con i dischi obbligati
+    a stare nella loro cartella.
+  - Rifiutati con un messaggio: macchina accesa (`/proc`), cifrata, dischi mancanti. Avvisi: stato salvato, istantanee con memoria, immagini assenti.
+  - Prova: `BISARCA_VBOX=<file.vbox> [BISARCA_VBOX_RIF=<cartella con i .raw>] cargo test -- --ignored --nocapture vbox_vera`.
 - Esporta .ova/.ovf standard, reimportabili in VirtualBox/VMware.
 
 ## Ambiente di sviluppo

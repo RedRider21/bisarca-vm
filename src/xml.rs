@@ -14,8 +14,9 @@ pub struct Nodo {
     pub testo: String,
 }
 
-/// Livelli annidati ammessi: un OVF ne ha una decina.
-const PROFONDITA: usize = 64;
+/// Livelli annidati ammessi: un OVF ne ha una decina, un file .vbox due in più
+/// per ogni istantanea.
+const PROFONDITA: usize = 1024;
 
 impl Nodo {
     pub fn attr(&self, nome: &str) -> Option<&str> {

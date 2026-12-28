@@ -3260,8 +3260,9 @@ impl Gestore {
             Some(&tr("_Annulla")),
         );
         let filtro = gtk::FileFilter::new();
-        filtro.set_name(Some(&tr("File di macchine virtuali (*.bvm)")));
+        filtro.set_name(Some(&tr("File di macchine virtuali (*.bvm, *.vbox)")));
         filtro.add_pattern("*.bvm");
+        filtro.add_pattern("*.vbox");
         d.add_filter(&filtro);
         let cartella = self.glob.borrow().cartella_macchine.clone();
         if cartella.is_dir() {
@@ -3273,6 +3274,11 @@ impl Gestore {
             let scelto = if r == gtk::ResponseType::Accept { d.file().and_then(|f| f.path()) } else { None };
             SELETTORE.with(|s| s.borrow_mut().take());
             let Some(percorso) = scelto else { return };
+            // quelle di VirtualBox si importano, non si usano sul posto
+            if percorso.extension().is_some_and(|e| e.eq_ignore_ascii_case("vbox")) {
+                let g2 = g.clone();
+                return super::importa::apri(&g.finestra(), Some(percorso), Rc::new(move |uuid| g2.ricarica_e_seleziona(&uuid)));
+            }
             let mut glob = Globale::carica();
             match config::aggiungi_vm(&mut glob, &percorso) {
                 Err(e) => g.messaggio(gtk::MessageType::Error, &e),

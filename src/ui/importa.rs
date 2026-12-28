@@ -63,6 +63,7 @@ struct Procedura {
     mac: gtk::DropDown,
     qcow2: gtk::CheckButton,
     extra: gtk::CheckButton,
+    istantanee: gtk::CheckButton,
     avvisi: gtk::Label,
     riquadro_avvisi: gtk::Box,
     firma: gtk::Label,
@@ -109,13 +110,16 @@ pub fn apri(padre: &gtk::Window, file: Option<PathBuf>, importate: Rc<dyn Fn(Str
         l.set_max_width_chars(80);
         l
     };
-    let origine = tendina(&["File system locale"], Some(0));
+    // le macchine del VirtualBox di questo computer, se ce ne sono
+    let trovate = crate::vbox_file::registrate();
+    let origini: &[&str] = if trovate.is_empty() { &["File system locale"] } else { &["File system locale", "VirtualBox su questo computer"] };
+    let origine = tendina(origini, Some(0));
     origine.set_hexpand(true);
     origine.set_halign(gtk::Align::Fill);
     g1.attach(&etichetta_campo("Ori_gine", Some(&origine)), 0, 0, 1, 1);
     g1.attach(&origine, 1, 0, 2, 1);
     if base {
-        g1.attach(&spiega("Scegli un file da cui importare l'applicazione virtuale. Bisarca VM importa i file in Open Virtualization Format (OVF e OVA), come quelli di VirtualBox e VMware. Per continuare, seleziona il file da importare di seguito."), 0, 1, 3, 1);
+        g1.attach(&spiega("Scegli un file da cui importare l'applicazione virtuale. Bisarca VM importa i file in Open Virtualization Format (OVF e OVA), come quelli di VirtualBox e VMware, e le macchine di VirtualBox (.vbox), che restano come sono. Per continuare, seleziona il file da importare di seguito."), 0, 1, 3, 1);
     }
     let file_campo = gtk::Entry::new();
     file_campo.set_hexpand(true);
@@ -124,9 +128,40 @@ pub fn apri(padre: &gtk::Window, file: Option<PathBuf>, importate: Rc<dyn Fn(Str
     sfoglia.set_child(Some(&icone::immagine("cartella", 16)));
     sfoglia.add_css_class("flat");
     sfoglia.set_tooltip_text(Some(&tr("Scegli il file di un'applicazione virtuale da importare...")));
-    g1.attach(&etichetta_campo("_File", Some(&file_campo)), 0, 2, 1, 1);
+    let etichetta_file = etichetta_campo("_File", Some(&file_campo));
+    g1.attach(&etichetta_file, 0, 2, 1, 1);
     g1.attach(&file_campo, 1, 2, 1, 1);
     g1.attach(&sfoglia, 2, 2, 1, 1);
+    let nomi: Vec<&str> = trovate.iter().map(|t| t.0.as_str()).collect();
+    let macchina = gtk::DropDown::from_strings(&nomi);
+    macchina.set_hexpand(true);
+    let etichetta_macchina = etichetta_campo("_Macchina", Some(&macchina));
+    g1.attach(&etichetta_macchina, 0, 3, 1, 1);
+    g1.attach(&macchina, 1, 3, 2, 1);
+    macchina.set_visible(false);
+    etichetta_macchina.set_visible(false);
+    {
+        let scegli = {
+            let (file_campo, origine, trovate) = (file_campo.clone(), origine.clone(), trovate.clone());
+            move |m: &gtk::DropDown| {
+                if let Some(t) = trovate.get(m.selected() as usize).filter(|_| origine.selected() == 1) {
+                    file_campo.set_text(&t.1.to_string_lossy());
+                }
+            }
+        };
+        macchina.connect_selected_notify(scegli.clone());
+        let (f, sf, ef) = (file_campo.clone(), sfoglia.clone(), etichetta_file.clone());
+        let (m, em) = (macchina.clone(), etichetta_macchina.clone());
+        origine.connect_selected_notify(move |o| {
+            let sue = o.selected() == 1;
+            f.set_visible(!sue);
+            sf.set_visible(!sue);
+            ef.set_visible(!sue);
+            m.set_visible(sue);
+            em.set_visible(sue);
+            if sue { scegli(&m) } else { f.set_text("") }
+        });
+    }
 
     // ---------- Impostazioni ----------
     let tabella = gtk::ListBox::new();
@@ -157,12 +192,16 @@ pub fn apri(padre: &gtk::Window, file: Option<PathBuf>, importate: Rc<dyn Fn(Str
     g2.attach(&etichetta_campo("Criterio in_dirizzi MAC", Some(&mac)), 0, 1, 1, 1);
     g2.attach(&mac, 1, 1, 1, 1);
     let qcow2 = casella("Importa _dischi fissi come QCOW2", true);
-    qcow2.set_tooltip_text(Some(&tr("QCOW2 è il formato di QEMU, quello che Bisarca VM usa per i dischi nuovi. Senza questa spunta i dischi restano in formato VMDK.")));
+    qcow2.set_tooltip_text(Some(&tr("QCOW2 è il formato di QEMU, quello che Bisarca VM usa per i dischi nuovi. Senza questa spunta i dischi restano nel formato di partenza (VMDK, VDI...).")));
     let extra = casella("Importa dati _aggiuntivi", false);
     extra.set_tooltip_text(Some(&tr("Riprende anche le impostazioni della finestra della macchina salvate da VirtualBox (schermo intero, barre, scala).")));
     g2.attach(&etichetta_campo("Opzioni aggiuntive", None::<&gtk::Widget>), 0, 2, 1, 1);
     g2.attach(&qcow2, 1, 2, 1, 1);
     g2.attach(&extra, 1, 3, 1, 1);
+    let istantanee = casella("Importa le _istantanee", true);
+    istantanee.set_tooltip_text(Some(&tr("Riprende l'albero delle istantanee con i loro dischi. Senza questa spunta si importa solo la macchina com'è adesso, con ogni disco in un file solo.")));
+    istantanee.set_visible(false);
+    g2.attach(&istantanee, 1, 4, 1, 1);
     let avvisi = gtk::Label::new(None);
     avvisi.set_xalign(0.0);
     avvisi.set_yalign(0.0);
@@ -280,6 +319,7 @@ pub fn apri(padre: &gtk::Window, file: Option<PathBuf>, importate: Rc<dyn Fn(Str
         mac,
         qcow2,
         extra,
+        istantanee,
         avvisi,
         riquadro_avvisi,
         firma,
@@ -442,7 +482,7 @@ impl Procedura {
             static SCELTA: RefCell<Option<gtk::FileChooserNative>> = const { RefCell::new(None) };
         }
         let d = gtk::FileChooserNative::new(Some(&tr("Seleziona un file da cui importare l'applicazione virtuale")), Some(&self.finestra), gtk::FileChooserAction::Open, Some(&tr("_Apri")), Some(&tr("_Annulla")));
-        for (nome, schemi) in [("Open Virtualization Format (*.ova, *.ovf)", &["*.ova", "*.ovf", "*.OVA", "*.OVF"][..]), ("Tutti i file", &["*"][..])] {
+        for (nome, schemi) in [("Applicazioni e macchine virtuali (*.ova, *.ovf, *.vbox)", &["*.ova", "*.ovf", "*.vbox", "*.OVA", "*.OVF"][..]), ("Open Virtualization Format (*.ova, *.ovf)", &["*.ova", "*.ovf", "*.OVA", "*.OVF"][..]), ("Macchine di VirtualBox (*.vbox)", &["*.vbox"][..]), ("Tutti i file", &["*"][..])] {
             let f = gtk::FileFilter::new();
             f.set_name(Some(&tr(nome)));
             schemi.iter().for_each(|s| f.add_pattern(s));
@@ -489,7 +529,11 @@ impl Procedura {
                 } else {
                     "L'applicazione virtuale non è firmata"
                 }));
-                self.firma.set_visible(self.pila.is_some() || a.firmata);
+                self.firma.set_visible((self.pila.is_some() || a.firmata) && !a.virtualbox);
+                self.istantanee.set_visible(a.ha_istantanee());
+                // la stessa macchina tiene i suoi indirizzi e il suo aspetto
+                self.mac.set_selected(if a.virtualbox { 0 } else { 1 });
+                self.extra.set_active(a.virtualbox);
                 *self.app.borrow_mut() = Some(a);
                 self.scorri.vadjustment().set_value(0.0);
                 self.ridisegna();
@@ -501,7 +545,7 @@ impl Procedura {
                 self.ridisegna();
                 self.riquadro_avvisi.set_visible(false);
                 self.vai(false);
-                errore(&self.finestra, &format!("{}\n\n{}", tr("Impossibile interpretare l'applicazione virtuale."), maiuscola(&tr(&e))));
+                errore(&self.finestra, &format!("{}\n\n{}", tr(if testo.to_lowercase().ends_with(".vbox") { "Impossibile leggere la macchina di VirtualBox." } else { "Impossibile interpretare l'applicazione virtuale." }), maiuscola(&tr(&e))));
             }
         }
     }
@@ -921,6 +965,7 @@ impl Procedura {
             },
             qcow2: self.qcow2.is_active(),
             dati_aggiuntivi: self.extra.is_active(),
+            istantanee: self.istantanee.is_active(),
         };
         let piani = match app.prepara(&macchine, &self.nomi.borrow(), &op, &Globale::carica()) {
             Ok(p) => p,
@@ -941,14 +986,14 @@ impl Procedura {
                 None => glib::ControlFlow::Break,
             });
         }
-        let (p, ferma) = (self.clone(), self.ferma.clone());
+        let (p, ferma, app2) = (self.clone(), self.ferma.clone(), app.clone());
         glib::spawn_future_local(async move {
             let (r, piani) = gio::spawn_blocking(move || (app.importa(&piani, &|x| *avanzamento.lock().unwrap() = x, &ferma), piani))
                 .await
                 .unwrap_or_else(|_| (Err("L'importazione si è interrotta.".into()), Vec::new()));
             let r = r.and_then(|_| {
                 let mut g = Globale::carica();
-                ovf::registra(&mut g, &piani);
+                ovf::registra(&mut g, &piani, &app2);
                 g.salva().map_err(|e| e.to_string())
             });
             p.lavora(false);
@@ -961,7 +1006,7 @@ impl Procedura {
                     }
                 }
                 Err(_) if p.ferma.load(Ordering::Relaxed) => {}
-                Err(e) => errore(&p.finestra, &format!("{}\n\n{}", tr("Impossibile importare l'applicazione virtuale."), maiuscola(&tr(&e)))),
+                Err(e) => errore(&p.finestra, &format!("{}\n\n{}", tr("Impossibile importare la macchina virtuale."), maiuscola(&tr(&e)))),
             }
         });
     }

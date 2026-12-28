@@ -23,10 +23,11 @@ use crate::clonazione::CriterioMac;
 use crate::config::{self, Globale};
 use crate::vm::*;
 use crate::xml::{self, Nodo};
-use crate::{so, supporti, vbox};
+use crate::vbox_file::{self, Firmati};
+use crate::{media, so, strati, supporti, vbox};
 
 /// Un disco non ancora importato: «ovf:N», N posto nell'elenco `dischi`.
-const PREFISSO: &str = "ovf:";
+pub const PREFISSO: &str = "ovf:";
 /// Un OVF è un testo: oltre questa misura non lo è.
 const MASSIMO_OVF: u64 = 32 << 20;
 
@@ -184,13 +185,19 @@ impl Fonte {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Disco {
-    id: String,
+    pub id: String,
     /// Nome nel pacchetto; None = disco vuoto da creare.
     pub file: Option<String>,
     /// Il file è diviso in pezzi «nome.000000000», «nome.000000001»...
-    a_pezzi: bool,
+    pub a_pezzi: bool,
     pub capacita: u64,
-    uuid: String,
+    pub uuid: String,
+    /// Macchine di VirtualBox: il file sta già sul computer.
+    pub percorso: Option<PathBuf>,
+    /// Differenziale: posto della sua base in elenco, sempre prima di lui.
+    pub padre: Option<usize>,
+    /// Uno di `media::TIPI`; vuoto = normale.
+    pub tipo: String,
 }
 
 /// Che cosa c'è in un file, guardando l'inizio e la fine.
@@ -243,6 +250,18 @@ fn controlla_descrizione(p: &Pezzo) -> Result<(), String> {
     Ok(())
 }
 
+/// Un disco che arriva da fuori: non deve richiamare altri file del computer.
+pub fn controlla_disco(file: &Path) -> Result<(), String> {
+    let lungo = fs::metadata(file).map_err(|e| format!("{}: {e}", file.display()))?.len();
+    let p = Pezzo { file: file.into(), inizio: 0, lungo };
+    let r = match formato(&p) {
+        Ok("descrizione") => controlla_descrizione(&p),
+        Ok("raw" | "gzip" | "iso") => Err("il formato del disco non è riconosciuto".into()),
+        r => r.map(|_| ()),
+    };
+    r.map_err(|e| format!("{}: {e}", file.display()))
+}
+
 /// Il disco come lo vuole qemu-img: il pezzo di archivio, senza basi.
 fn per_qemu(p: &Pezzo, formato: &str) -> String {
     let file = serde_json::json!({ "driver": "file", "filename": p.file.to_string_lossy() });
@@ -272,18 +291,22 @@ pub struct Macchina {
     /// Cartella in cui nascerà la cartella della macchina.
     pub cartella: PathBuf,
     /// Configurazione di VirtualBox, se c'è.
-    vbox: Option<Nodo>,
+    pub vbox: Option<Nodo>,
+    /// Variabili UEFI e TPM (solo dalle macchine di VirtualBox: gli OVF non li hanno).
+    pub firmati: Vec<Firmati>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Applicazione {
-    fonte: Fonte,
+    pub fonte: Fonte,
     pub dischi: Vec<Disco>,
     pub macchine: Vec<Macchina>,
     /// (file, algoritmo, impronta) dal manifesto.
-    manifesto: Vec<(String, glib::ChecksumType, String)>,
+    pub manifesto: Vec<(String, glib::ChecksumType, String)>,
     pub firmata: bool,
     pub avvisi: Vec<String>,
+    /// Viene da un file .vbox, non da un'applicazione virtuale.
+    pub virtualbox: bool,
 }
 
 /// Unità di misura di OVF ("byte * 2^20", "MegaBytes", "GB"...) in byte.
@@ -593,7 +616,7 @@ fn risolvi_uuid(vm: &mut Vm, dischi: &[Disco], usati: &[usize], avvisi: &mut Vec
 }
 
 /// Toglie dalla macchina ciò che agirebbe sul computer di chi importa.
-fn rendi_portabile(vm: &mut Vm, avvisi: &mut Vec<String>) {
+pub fn rendi_portabile(vm: &mut Vm, avvisi: &mut Vec<String>) {
     let mut tolti: Vec<&str> = Vec::new();
     if !vm.cartelle_condivise.is_empty() {
         vm.cartelle_condivise.clear();
@@ -625,7 +648,7 @@ fn rendi_portabile(vm: &mut Vm, avvisi: &mut Vec<String>) {
 }
 
 /// Le reti del computer di partenza possono non esistere qui.
-fn adatta_reti(vm: &mut Vm, glob: &Globale, interfacce: &[String], avvisi: &mut Vec<String>) {
+pub fn adatta_reti(vm: &mut Vm, glob: &Globale, interfacce: &[String], avvisi: &mut Vec<String>) {
     let nome = vm.nome.clone();
     for (i, r) in vm.rete.iter_mut().enumerate().filter(|(_, r)| r.abilitata) {
         let nomi: Vec<String> = match r.connessione {
@@ -686,8 +709,11 @@ pub fn nomi_usati(glob: &Globale) -> Vec<String> {
     glob.macchine.iter().filter_map(|m| m.percorso.file_stem()).map(|s| s.to_string_lossy().into_owned()).collect()
 }
 
-/// Legge la descrizione di un file .ova o .ovf. Non scrive niente.
+/// Legge la descrizione di un file .ova, .ovf o .vbox. Non scrive niente.
 pub fn leggi(file: &Path, glob: &Globale) -> Result<Applicazione, String> {
+    if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("vbox")) {
+        return crate::vbox_file::leggi(file, glob);
+    }
     let mut f = File::open(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let mut testa = [0u8; 512];
     let n = f.read(&mut testa).map_err(|e| e.to_string())?;
@@ -742,6 +768,7 @@ pub fn leggi(file: &Path, glob: &Globale) -> Result<Applicazione, String> {
             a_pezzi: a_pezzi.iter().any(|p| p == id),
             capacita: d.numero::<u64>("capacity").and_then(|c| c.checked_mul(u)).unwrap_or(0),
             uuid: d.attr("uuid").map(vbox::uuid).unwrap_or_default(),
+            ..Default::default()
         });
     }
     let configurazioni: Vec<&Nodo> = sezione(&radice, "DeploymentOptionSection").iter().flat_map(|s| s.tutti("Configuration")).collect();
@@ -795,9 +822,10 @@ pub fn leggi(file: &Path, glob: &Globale) -> Result<Applicazione, String> {
             licenza: sezione(s, "EulaSection").and_then(|e| e.testo_di("License")).unwrap_or("").into(),
             cartella: glob.cartella_macchine.clone(),
             vbox: config.cloned(),
+            firmati: Vec::new(),
         });
     }
-    let app = Applicazione { fonte, dischi, macchine, manifesto, firmata, avvisi };
+    let app = Applicazione { fonte, dischi, macchine, manifesto, firmata, avvisi, virtualbox: false };
     // meglio saperlo subito che a metà importazione
     for i in app.macchine.iter().flat_map(|m| app.dischi_di(&m.vm)) {
         app.pezzi(i)?;
@@ -815,9 +843,12 @@ pub fn indice(supporto: Option<&str>) -> Option<usize> {
 #[derive(Clone, Debug)]
 pub struct Opzioni {
     pub mac: CriterioMac,
-    /// «Importa i dischi fissi come QCOW2»; altrimenti VMDK, come arrivano.
+    /// «Importa i dischi fissi come QCOW2»; altrimenti nel formato in cui arrivano.
     pub qcow2: bool,
     pub dati_aggiuntivi: bool,
+    /// Tiene l'albero delle istantanee (macchine di VirtualBox); altrimenti i
+    /// differenziali si uniscono alla loro base.
+    pub istantanee: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -825,20 +856,35 @@ pub struct Piano {
     pub percorso_vm: PathBuf,
     pub vm: Vm,
     /// (disco dell'applicazione, file da creare).
-    copie: Vec<(usize, PathBuf)>,
+    pub copie: Vec<(usize, PathBuf)>,
+    /// I differenziali restano tali.
+    strati: bool,
+    firmati: Vec<Firmati>,
 }
 
 impl Applicazione {
     fn dischi_di(&self, vm: &Vm) -> Vec<usize> {
-        let mut v: Vec<usize> = vm.archiviazione.iter().flat_map(|c| &c.dispositivi).filter_map(|d| indice(d.supporto.as_deref())).collect();
+        let mut v: Vec<usize> = vm.tutte().iter().flat_map(|v| &v.archiviazione).flat_map(|c| &c.dispositivi).filter_map(|d| indice(d.supporto.as_deref())).collect();
         v.sort();
         v.dedup();
         v
     }
 
+    /// Il disco e le sue basi, dal più vicino al più lontano.
+    fn catena(&self, i: usize) -> Vec<usize> {
+        std::iter::successors(Some(i), |i| self.dischi[*i].padre).collect()
+    }
+
+    pub fn ha_istantanee(&self) -> bool {
+        self.macchine.iter().any(|m| m.vm.istantanee.is_some())
+    }
+
     /// I pezzi del file di un disco (di solito uno); vuoto = disco da creare.
     fn pezzi(&self, i: usize) -> Result<Vec<Pezzo>, String> {
         let d = &self.dischi[i];
+        if let Some(p) = &d.percorso {
+            return Ok(vec![Pezzo { file: p.clone(), inizio: 0, lungo: d.capacita }]);
+        }
         let Some(href) = &d.file else { return Ok(Vec::new()) };
         if !d.a_pezzi {
             return Ok(vec![self.fonte.pezzo(href)?]);
@@ -852,7 +898,11 @@ impl Applicazione {
 
     /// Nome del file di un disco come sta nel pacchetto.
     pub fn nome_disco(&self, i: usize) -> String {
-        let d = &self.dischi[i];
+        // di un differenziale, come VirtualBox, il disco da cui è nato
+        let d = &self.dischi[*self.catena(i).last().unwrap()];
+        if let Some(p) = &d.percorso {
+            return nome_pulito(&p.file_name().unwrap_or_default().to_string_lossy());
+        }
         let n = d.file.as_deref().map(decodifica).unwrap_or_else(|| format!("{}.vmdk", if d.id.is_empty() { "disco" } else { &d.id }));
         let n = n.strip_suffix(".gz").unwrap_or(&n);
         nome_pulito(n.rsplit('/').next().unwrap_or(n))
@@ -875,15 +925,27 @@ impl Applicazione {
             vm.uuid = glib::uuid_string_random().to_string();
             vm.stato = StatoVm::Spenta;
             vm.gruppo = crate::gruppi::normalizza(&vm.gruppo);
-            for r in &mut vm.rete {
-                if match op.mac {
-                    CriterioMac::Tutti => false,
-                    CriterioMac::SoloNat => r.connessione != Connessione::Nat,
-                    CriterioMac::Nuovi => true,
-                } {
-                    r.mac = genera_mac();
-                }
+            if !op.istantanee {
+                (vm.istantanee, vm.istantanea_corrente, vm.dischi_modificati) = (None, None, false);
             }
+            // la stessa scheda ha lo stesso indirizzo anche nelle istantanee
+            let mut nuovi: Vec<(String, String)> = Vec::new();
+            let (nome, uuid) = (vm.nome.clone(), vm.uuid.clone());
+            vm.per_ogni(&mut |v| {
+                (v.nome, v.uuid) = (nome.clone(), uuid.clone());
+                for r in &mut v.rete {
+                    if match op.mac {
+                        CriterioMac::Tutti => false,
+                        CriterioMac::SoloNat => r.connessione != Connessione::Nat,
+                        CriterioMac::Nuovi => true,
+                    } {
+                        if !nuovi.iter().any(|n| n.0 == r.mac) {
+                            nuovi.push((r.mac.clone(), genera_mac()));
+                        }
+                        r.mac = nuovi.iter().find(|n| n.0 == r.mac).unwrap().1.clone();
+                    }
+                }
+            });
             vm.separa_mac();
             if let Some(n) = m.vbox.as_ref().filter(|_| op.dati_aggiuntivi) {
                 vbox::dati_aggiuntivi(n, &mut vm);
@@ -891,12 +953,40 @@ impl Applicazione {
             let percorso_vm = config::percorso_nuova_vm(&m.cartella, &vm.nome);
             let dir = percorso_vm.parent().unwrap().to_path_buf();
             let mut copie: Vec<(usize, PathBuf)> = Vec::new();
-            for i in self.dischi_di(&vm) {
-                let scelto = nomi.iter().find(|n| n.0 == k && n.1 == i).map(|n| n.2.clone()).unwrap_or_else(|| self.nome_disco(i));
+            let mut servono = self.dischi_di(&vm);
+            // Invariabile e Collegamento multiplo lavorano sempre su un differenziale
+            let speciale = |i: &usize| matches!(self.dischi[*self.catena(*i).last().unwrap()].tipo.as_str(), media::INVARIABILE | media::MULTIPLO);
+            let strati = vm.istantanee.is_some() || servono.iter().any(speciale);
+            if strati {
+                servono = servono.iter().flat_map(|i| self.catena(*i)).collect();
+                servono.sort();
+                servono.dedup();
+            }
+            for i in servono {
+                if strati && self.dischi[i].padre.is_some() {
+                    copie.push((i, dir.join(&vm.cartella_istantanee).join(format!("{{{}}}.qcow2", glib::uuid_string_random()))));
+                    continue;
+                }
+                // il nome si può scegliere sulla riga di uno qualunque dei suoi differenziali
+                let radice = *self.catena(i).last().unwrap();
+                let scelto = nomi.iter().find(|n| n.0 == k && *self.catena(n.1).last().unwrap() == radice).map(|n| n.2.clone()).unwrap_or_else(|| self.nome_disco(i));
                 let ottico = vm.archiviazione.iter().flat_map(|c| &c.dispositivi).any(|d| d.tipo != TipoDispositivo::DiscoFisso && indice(d.supporto.as_deref()) == Some(i));
                 let nome = nome_pulito(&scelto);
                 let fusto = Path::new(&nome).file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                let est = if ottico { Path::new(&nome).extension().unwrap_or_default().to_string_lossy().into_owned() } else if op.qcow2 { "qcow2".into() } else { "vmdk".into() };
+                let est = if ottico {
+                    Path::new(&nome).extension().unwrap_or_default().to_string_lossy().into_owned()
+                } else if op.qcow2 {
+                    "qcow2".into()
+                } else {
+                    match self.dischi[radice].percorso.as_deref().map(supporti::formato_qemu).as_deref() {
+                        Some("vdi") => "vdi".into(),
+                        Some("vpc") => "vhd".into(),
+                        Some("raw") => "img".into(),
+                        Some("vmdk") | None => "vmdk".into(),
+                        // formati che QEMU sa solo leggere (Parallels...)
+                        Some(_) => "qcow2".into(),
+                    }
+                };
                 let est = if est.is_empty() { "iso".to_string() } else { est };
                 let a = std::iter::once(dir.join(format!("{fusto}.{est}")))
                     .chain((1..).map(|n| dir.join(format!("{fusto}-{n}.{est}"))))
@@ -904,12 +994,15 @@ impl Applicazione {
                     .unwrap();
                 copie.push((i, a));
             }
-            for d in vm.archiviazione.iter_mut().flat_map(|c| &mut c.dispositivi) {
-                if let Some(i) = indice(d.supporto.as_deref()) {
-                    d.supporto = copie.iter().find(|c| c.0 == i).map(|c| c.1.to_string_lossy().into_owned());
+            vm.per_ogni(&mut |v| {
+                for d in v.archiviazione.iter_mut().flat_map(|c| &mut c.dispositivi) {
+                    if let Some(i) = indice(d.supporto.as_deref()) {
+                        d.supporto = copie.iter().find(|c| c.0 == i).map(|c| c.1.to_string_lossy().into_owned());
+                    }
                 }
-            }
-            piani.push(Piano { percorso_vm, vm, copie });
+            });
+            let firmati = m.firmati.iter().filter(|f| f.istantanea.is_none() || vm.istantanee.is_some()).cloned().collect();
+            piani.push(Piano { percorso_vm, vm, copie, strati, firmati });
         }
         Ok(piani)
     }
@@ -917,15 +1010,18 @@ impl Applicazione {
     /// Controlla le impronte del manifesto, poi crea dischi e macchine. Se
     /// qualcosa va storto (o si annulla) toglie tutto quello che ha creato.
     pub fn importa(&self, piani: &[Piano], avanzamento: &dyn Fn(f64), annulla: &AtomicBool) -> Result<(), String> {
-        let peso = |i: usize| self.pezzi(i).map(|v| v.iter().map(|p| p.lungo).sum::<u64>().max(1));
+        let uno = |i: usize| self.pezzi(i).map(|v| v.iter().map(|p| p.lungo).sum::<u64>().max(1));
+        let peso = |i: usize, strati: bool| if strati { uno(i) } else { self.catena(i).into_iter().map(uno).sum() };
         // la conversione costa circa il triplo della verifica
         let mut verifiche = Vec::new();
         for (nome, alg, impronta) in &self.manifesto {
             verifiche.push((self.fonte.pezzo(nome)?, *alg, impronta, nome));
         }
         let mut totale: u64 = verifiche.iter().map(|v| v.0.lungo).sum();
-        for (i, _) in piani.iter().flat_map(|p| &p.copie) {
-            totale += 3 * peso(*i)?;
+        for p in piani {
+            for (i, _) in &p.copie {
+                totale += 3 * peso(*i, p.strati)?;
+            }
         }
         let totale = totale.max(1) as f64;
         let mut fatto = 0u64;
@@ -960,9 +1056,20 @@ impl Applicazione {
                 fs::create_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
                 cartelle.push(dir);
                 for (i, a) in &p.copie {
-                    let x = peso(*i)?;
-                    self.copia(*i, a, &|f| avanzamento((fatto as f64 + 3.0 * x as f64 * f) / totale), annulla).map_err(|e| format!("{}: {e}", self.nome_disco(*i)))?;
+                    let x = peso(*i, p.strati)?;
+                    let av = |f: f64| avanzamento((fatto as f64 + 3.0 * x as f64 * f) / totale);
+                    let base = self.dischi[*i].padre.filter(|_| p.strati).and_then(|b| p.copie.iter().find(|c| c.0 == b));
+                    let r = match (base, self.dischi[*i].padre) {
+                        (Some((_, b)), _) => self.copia_strato(*i, a, b, &supporti::formato_qemu(b), &av, annulla),
+                        (None, Some(_)) => self.unisci(*i, a, &av, annulla),
+                        _ => self.copia(*i, a, &av, annulla),
+                    };
+                    r.map_err(|e| format!("{}: {e}", self.nome_disco(*i)))?;
                     fatto += 3 * x;
+                }
+                if !p.firmati.is_empty() {
+                    let modello = crate::qemu::Ovmf::cerca().and_then(|o| fs::read(o.variabili).ok());
+                    vbox_file::scrivi_firmati(&p.vm, &p.percorso_vm, &p.firmati, modello.as_deref())?;
                 }
                 config::salva_vm(&p.vm, &p.percorso_vm).map_err(|e| e.to_string())?;
             }
@@ -976,8 +1083,47 @@ impl Applicazione {
         r
     }
 
+    /// Un differenziale resta tale, sopra la base già importata.
+    fn copia_strato(&self, i: usize, a: &Path, base: &Path, formato: &str, avanzamento: &dyn Fn(f64), annulla: &AtomicBool) -> Result<(), String> {
+        let da = self.dischi[i].percorso.as_deref().ok_or("disco differenziale senza file")?;
+        if let Some(d) = a.parent() {
+            fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        strati::in_qcow2(da, a, base, formato, avanzamento, annulla)
+    }
+
+    /// Il disco com'è adesso, senza istantanee: tutti gli strati in un file solo.
+    fn unisci(&self, i: usize, a: &Path, avanzamento: &dyn Fn(f64), annulla: &AtomicBool) -> Result<(), String> {
+        let mut catena = self.catena(i);
+        catena.reverse();
+        let origine = self.dischi[catena[0]].percorso.clone().ok_or("disco differenziale senza file")?;
+        let (mut base, mut formato) = (origine.clone(), supporti::formato_qemu(&origine));
+        let mut provvisori: Vec<PathBuf> = Vec::new();
+        let passi = catena.len() as f64;
+        let r = (|| {
+            for (n, d) in catena.iter().enumerate().skip(1) {
+                let p = a.with_extension(format!("parziale{n}"));
+                provvisori.push(p.clone());
+                self.copia_strato(*d, &p, &base, &formato, &|f| avanzamento((n as f64 - 1.0 + f) / passi / 2.0), annulla)?;
+                (base, formato) = (p, "qcow2".into());
+            }
+            let mut c = Command::new(supporti::qemu_img());
+            c.args(["convert", "-p", "-U", "-f", "qcow2", "-O", uscita_di(a)]).arg(&base).arg(a);
+            crate::clonazione::con_avanzamento(c, &|f| avanzamento(0.5 + f / 2.0), Some(annulla))
+        })();
+        provvisori.iter().for_each(|p| {
+            let _ = fs::remove_file(p);
+        });
+        r
+    }
+
     fn copia(&self, i: usize, a: &Path, avanzamento: &dyn Fn(f64), annulla: &AtomicBool) -> Result<(), String> {
-        let uscita = if a.extension().is_some_and(|e| e == "vmdk") { "vmdk" } else { "qcow2" };
+        let uscita = uscita_di(a);
+        if let Some(da) = &self.dischi[i].percorso {
+            let mut c = Command::new(supporti::qemu_img());
+            c.args(["convert", "-p", "-U", "-f", &supporti::formato_qemu(da), "-O", uscita]).arg(da).arg(a);
+            return crate::clonazione::con_avanzamento(c, avanzamento, Some(annulla));
+        }
         let mut pezzi = self.pezzi(i)?;
         if pezzi.is_empty() {
             return supporti::crea_disco(a, uscita, self.dischi[i].capacita.max(1 << 20), false, false);
@@ -1019,6 +1165,17 @@ impl Applicazione {
         crate::clonazione::con_avanzamento(c, &avanti, Some(annulla))?;
         let _ = fs::remove_file(&provvisorio);
         Ok(())
+    }
+}
+
+/// Formato di QEMU per il file da creare.
+fn uscita_di(a: &Path) -> &'static str {
+    match a.extension().and_then(|e| e.to_str()) {
+        Some("vmdk") => "vmdk",
+        Some("vdi") => "vdi",
+        Some("vhd") => "vpc",
+        Some("img") => "raw",
+        _ => "qcow2",
     }
 }
 
@@ -1076,11 +1233,16 @@ fn ricomponi(pezzi: &[Pezzo], compresso: bool, a: &Path, avanzamento: &dyn Fn(f6
 }
 
 /// Dopo l'importazione: macchine e dischi nel registro globale.
-pub fn registra(glob: &mut Globale, piani: &[Piano]) {
+pub fn registra(glob: &mut Globale, piani: &[Piano], app: &Applicazione) {
     for p in piani {
         glob.registra(&p.vm, &p.percorso_vm);
-        for (_, a) in &p.copie {
-            crate::media::aggiungi(glob, a, None);
+        for (i, a) in &p.copie {
+            media::aggiungi(glob, a, None);
+            // di un disco unito alla sua base il tipo non conta più
+            let tipo = &app.dischi[*i].tipo;
+            if !tipo.is_empty() && app.dischi[*i].padre.is_none() {
+                glob.supporti.iter_mut().filter(|s| s.percorso == *a).for_each(|s| s.tipo = tipo.clone());
+            }
         }
     }
 }
@@ -1193,7 +1355,7 @@ mod test {
             assert_eq!((a[1].bus, a[1].dispositivi[0].tipo), (TipoBus::Ide, TipoDispositivo::LettoreOttico));
             assert_eq!((m.vm.rete[0].modello, m.vm.rete[0].connessione, m.vm.rete[1].abilitata), (ModelloScheda::Virtio, Connessione::Nat, false));
             assert!(!app.firmata && app.avvisi.iter().any(|a| a.contains("PVSCSI")));
-            let op = Opzioni { mac: CriterioMac::Nuovi, qcow2: !lungo, dati_aggiuntivi: false };
+            let op = Opzioni { mac: CriterioMac::Nuovi, qcow2: !lungo, dati_aggiuntivi: false, istantanee: true };
             let piani = app.prepara(&app.macchine, &[(0, 0, "scelto.vmdk".into())], &op, &glob).unwrap();
             let visto = std::cell::Cell::new(0.0f64);
             app.importa(&piani, &|f| { assert!(f >= visto.get() - 1e-9 && f <= 1.0 + 1e-9, "{f}"); visto.set(f) }, &AtomicBool::new(false)).unwrap();
@@ -1213,7 +1375,7 @@ mod test {
         fs::write(&ova, tar(&[("x.ovf", VMWARE.as_bytes()), ("x.mf", mf.as_bytes()), ("mio disco.vmdk", &falso), ("cd.iso", &iso)], false)).unwrap();
         let glob = globale(&d);
         let app = leggi(&ova, &glob).unwrap();
-        let op = Opzioni { mac: CriterioMac::Nuovi, qcow2: true, dati_aggiuntivi: false };
+        let op = Opzioni { mac: CriterioMac::Nuovi, qcow2: true, dati_aggiuntivi: false, istantanee: true };
         let piani = app.prepara(&app.macchine, &[], &op, &glob).unwrap();
         assert!(app.importa(&piani, &|_| {}, &AtomicBool::new(false)).unwrap_err().contains("manifesto"));
         assert!(!glob.cartella_macchine.exists());
@@ -1228,7 +1390,7 @@ mod test {
     fn importa_cartella(d: &Path, ferma: bool) -> Result<PathBuf, String> {
         let glob = globale(d);
         let app = leggi(&d.join("x.ovf"), &glob)?;
-        let piani = app.prepara(&app.macchine, &[], &Opzioni { mac: CriterioMac::Tutti, qcow2: true, dati_aggiuntivi: false }, &glob)?;
+        let piani = app.prepara(&app.macchine, &[], &Opzioni { mac: CriterioMac::Tutti, qcow2: true, dati_aggiuntivi: false, istantanee: true }, &glob)?;
         app.importa(&piani, &|_| {}, &AtomicBool::new(ferma))?;
         Ok(piani[0].copie[0].1.clone())
     }
@@ -1352,7 +1514,7 @@ mod test {
         for m in &app.macchine {
             println!("{} | {} | {} | {} | {}\n{}", m.prodotto, m.venditore, m.versione, m.licenza, m.vm.descrizione, serde_json::to_string(&m.vm).unwrap());
         }
-        let piani = app.prepara(&app.macchine, &[], &Opzioni { mac: CriterioMac::SoloNat, qcow2: true, dati_aggiuntivi: true }, &glob).unwrap();
+        let piani = app.prepara(&app.macchine, &[], &Opzioni { mac: CriterioMac::SoloNat, qcow2: true, dati_aggiuntivi: true, istantanee: true }, &glob).unwrap();
         let t = std::time::Instant::now();
         app.importa(&piani, &|_| {}, &AtomicBool::new(false)).unwrap();
         println!("importata in {:?}", t.elapsed());
