@@ -352,6 +352,11 @@ impl Collegamento {
         self.chiama(schermo, "Mouse", "SetAbsPosition", (x, y).to_variant());
     }
 
+    /// Un dito sullo schermo: fase 0 appoggiato, 1 spostato, 2 alzato.
+    pub fn tocco(&self, schermo: u32, fase: u32, dito: u64, x: f64, y: f64) {
+        self.chiama(schermo, "MultiTouch", "SendEvent", (fase, dito, x, y).to_variant());
+    }
+
     pub fn mouse_di(&self, schermo: u32, dx: i32, dy: i32) {
         self.chiama(schermo, "Mouse", "RelMotion", (dx, dy).to_variant());
     }

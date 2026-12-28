@@ -10,7 +10,25 @@ Applicata da strumenti/costruisci-motore.sh.
 
 --- a/hw/ide/ahci.c
 +++ b/hw/ide/ahci.c
-@@ -1657,6 +1657,63 @@
+@@ -340,6 +340,17 @@
+         break;
+     case AHCI_PORT_REG_SCR_ERR:
+         pr->scr_err &= ~val;
++        /*
++         * PxIS.PCS and PxIS.PRCS mirror PxSERR.DIAG.X and DIAG.N: guests may
++         * clear them only from here (Windows does), or the interrupt never ends
++         */
++        if (!(pr->scr_err & PORT_SERR_DIAG_X)) {
++            pr->irq_stat &= ~PORT_IRQ_CONNECT;
++        }
++        if (!(pr->scr_err & PORT_SERR_DIAG_N)) {
++            pr->irq_stat &= ~PORT_IRQ_PHYRDY;
++        }
++        ahci_check_irq(s);
+         break;
+     case AHCI_PORT_REG_SCR_ACT:
+         /* RW1 */
+@@ -1657,6 +1668,63 @@
      g_free(irqs);
  }
  
@@ -74,7 +92,7 @@ Applicata da strumenti/costruisci-motore.sh.
  void ahci_uninit(AHCIState *s)
  {
      int i, j;
-@@ -1719,6 +1776,7 @@
+@@ -1719,6 +1787,7 @@
          pr->irq_mask = 0;
          pr->scr_ctl = 0;
          pr->cmd = PORT_CMD_SPIN_UP | PORT_CMD_POWER_ON;

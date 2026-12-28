@@ -983,6 +983,135 @@ pub mod test {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Un Windows vero già installato, con gli strumenti di virtio-win (vedi
+    /// `esecuzione::test::installazione_di_windows`): `BISARCA_BVM=<file.bvm> BISARCA_ISO_REALE=<iso>`.
+    /// Il disco non cambia: si lavora su un differenziale.
+    #[test]
+    #[ignore]
+    #[cfg(unix)]
+    fn windows_vero() {
+        use crate::esecuzione::*;
+        let (Ok(bvm), Ok(iso)) = (std::env::var("BISARCA_BVM"), std::env::var("BISARCA_ISO_REALE")) else { return };
+        let dir = std::env::temp_dir().join(format!("bisarca-windows-{}", std::process::id()));
+        fs::create_dir_all(dir.join("cartella è")).unwrap();
+        fs::write(dir.join("cartella è").join("file.txt"), "dal computer").unwrap();
+        let mut vm = crate::config::carica_vm(Path::new(&bvm)).unwrap();
+        let percorso = dir.join("w.bvm");
+        for e in ["nvram"] {
+            fs::copy(Path::new(&bvm).with_extension(e), percorso.with_extension(e)).unwrap();
+        }
+        let base = vm.archiviazione.iter().flat_map(|c| &c.dispositivi).find(|d| d.tipo == TipoDispositivo::DiscoFisso).and_then(|d| d.supporto.clone()).unwrap();
+        let sopra = dir.join("sopra.qcow2").to_string_lossy().into_owned();
+        let esito = std::process::Command::new(crate::motore::programma("qemu-img")).args(["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", &base, &sopra]).status();
+        assert!(esito.unwrap().success());
+        for d in vm.archiviazione.iter_mut().flat_map(|c| &mut c.dispositivi).filter(|d| d.tipo == TipoDispositivo::DiscoFisso) {
+            d.supporto = Some(sopra.clone());
+        }
+        for (bus, m) in [(TipoBus::VirtioScsi, "VirtIO"), (TipoBus::Usb, "USB")] {
+            vm.archiviazione.push(Controller { nome: m.into(), bus, modello: m.into(), porte: 8, cache_host: true, dispositivi: vec![] });
+        }
+        // con «multitocco» il driver vioinput non parte (vuole anche gli assi X e Y semplici)
+        vm.sistema.puntamento = "Tavoletta USB".into();
+        vm.sistema.memoria_mb = 4096;
+        vm.archiviazione.iter_mut().filter(|c| c.bus == TipoBus::Sata).for_each(|c| c.porte = 12);
+        vm.audio.abilitato = true;
+        vm.audio.driver = "Audio Null".into();
+        vm.audio.ingresso = true;
+        vm.cartelle_condivise = vec![CartellaCondivisa { nome: "prima".into(), percorso: dir.join("cartella è").to_string_lossy().into_owned(), ..Default::default() }];
+        let file = |n: &str| dir.join(n).to_string_lossy().into_owned();
+        for n in ["sata.qcow2", "scsi.qcow2", "usb.qcow2"] {
+            crate::supporti::crea_disco(Path::new(&file(n)), "qcow2", 256 << 20, false, false).unwrap();
+        }
+        let (mut s, avvisi) = avvia(&vm, &percorso, crate::qemu::Schermata::Nessuna, &Default::default()).unwrap();
+        println!("avvisi: {avvisi:?}");
+        let qga = cartella_run(&vm.uuid).join("qga.sock");
+        let aspetta_agente = || {
+            let inizio = Instant::now();
+            while agente(&qga, "guest-get-osinfo").is_none() {
+                assert!(inizio.elapsed() < Duration::from_secs(240), "{}", coda_registro(&percorso, 9));
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        };
+        aspetta_agente();
+        let ps = |t: &str| crate::gestore_file::powershell(&mut crate::trascina::Agente::collega(&qga).unwrap(), t).unwrap_or_else(|e| format!("ERRORE {e}")).replace('\r', "").trim().to_string();
+        println!("{}", ps("Get-PnpDevice -PresentOnly | ? {$_.Status -ne 'OK' -or $_.FriendlyName -match 'virtio|touch|tocco|xhci|usb.*estens|audio'} | ft Status,Class,FriendlyName -h | out-string -w 150"));
+        println!("tocchi: {}", ps("Add-Type -Name U -Namespace W -MemberDefinition '[DllImport(\"user32.dll\")] public static extern int GetSystemMetrics(int i);'; [W.U]::GetSystemMetrics(95)"));
+
+        let ctl = |v: &Vm, b: TipoBus| v.archiviazione.iter().position(|c| c.bus == b).unwrap();
+        let (sata, scsi, usb) = (ctl(&vm, TipoBus::Sata), ctl(&vm, TipoBus::VirtioScsi), ctl(&vm, TipoBus::Usb));
+        let nuovo = |porta, tipo, supporto| Collegamento { supporto, ..disco(porta, tipo, true) };
+        let mut v2 = vm.clone();
+        v2.archiviazione[sata].dispositivi.push(nuovo(8, TipoDispositivo::DiscoFisso, Some(file("sata.qcow2"))));
+        v2.archiviazione[sata].dispositivi.push(nuovo(9, TipoDispositivo::LettoreOttico, Some(iso.clone())));
+        v2.archiviazione[scsi].dispositivi.push(nuovo(1, TipoDispositivo::DiscoFisso, Some(file("scsi.qcow2"))));
+        v2.archiviazione[usb].dispositivi.push(nuovo(1, TipoDispositivo::DiscoFisso, Some(file("usb.qcow2"))));
+        println!("a caldo: {:?}", applica(&vm, &v2, &v2.cartelle_condivise, &percorso));
+        let dischi = || ps("Get-Disk | sort Number | % { \"$($_.BusType) $([int]($_.Size/1MB))\" }; Get-CimInstance Win32_CDROMDrive | % { \"CD $($_.VolumeName)\" }");
+        let aspetta = |che: &str, si: &dyn Fn(&str) -> bool| {
+            let inizio = Instant::now();
+            loop {
+                let d = dischi();
+                if si(&d) {
+                    println!("{che} dopo {:.0} s: {}", inizio.elapsed().as_secs_f32(), d.replace('\n', ", "));
+                    return;
+                }
+                assert!(inizio.elapsed() < Duration::from_secs(60), "{che}: {d}");
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        };
+        aspetta("collegati", &|d| d.matches(" 256").count() == 3 && d.contains("SATA 256") && d.contains("USB 256"));
+        println!("{}", ps("Get-Disk | ? { $_.Size -lt 1GB } | % { $n=$_.Number; if ($_.IsOffline) { Set-Disk $n -IsOffline $false }; $l=\"$($_.BusType)\".Substring(0,3); Initialize-Disk $n -PartitionStyle MBR; $p=New-Partition $n -UseMaximumSize -AssignDriveLetter; Format-Volume -Partition $p -NewFileSystemLabel $l -Confirm:$false | out-null; \"ciao $l\" | out-file \"$($p.DriveLetter):\\segno.txt\" }; Start-Sleep 1; Get-Volume | ? DriveLetter | sort FileSystemLabel | % { \"$($_.DriveLetter) $($_.FileSystemLabel) $($_.DriveType)\" }"));
+        // via tutti i dischi, poi il SATA torna su un'altra porta con i suoi dati
+        ps("Get-Volume | ? DriveLetter | % { Write-VolumeCache $_.DriveLetter -ea 0 }");
+        let mut v3 = v2.clone();
+        v3.archiviazione[sata].dispositivi.retain(|d| d.porta < 8);
+        v3.archiviazione[scsi].dispositivi.clear();
+        v3.archiviazione[usb].dispositivi.clear();
+        println!("tolti: {:?}", applica(&v2, &v3, &v3.cartelle_condivise, &percorso));
+        aspetta("tolti", &|d| !d.contains(" 256"));
+        let mut v4 = v3.clone();
+        v4.archiviazione[sata].dispositivi.push(nuovo(10, TipoDispositivo::DiscoFisso, Some(file("sata.qcow2"))));
+        println!("di nuovo: {:?}", applica(&v3, &v4, &v4.cartelle_condivise, &percorso));
+        aspetta("SATA su un'altra porta", &|d| d.contains("SATA 256"));
+        std::thread::sleep(Duration::from_secs(2));
+        let segno = || ps("Get-Volume -FileSystemLabel SAT | % { Get-Content \"$($_.DriveLetter):\\segno.txt\" }");
+        assert_eq!(segno(), "ciao SAT");
+
+        // stato salvato e ripreso
+        ps("'memoria' | out-file C:\\Windows\\Temp\\segno.txt");
+        let prima = ps("(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.Ticks");
+        salva_stato(&s.qmp, &file_stato(&percorso)).unwrap_or_else(|e| panic!("{e}"));
+        let inizio = Instant::now();
+        while s.viva() && inizio.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        s.chiudi();
+        let (mut s, _) = avvia(&v4, &percorso, crate::qemu::Schermata::Nessuna, &Default::default()).unwrap();
+        while !s.qmp.exists() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        completa_ripristino(&s.qmp, &file_stato(&percorso)).unwrap_or_else(|e| panic!("{e}\n{}", coda_registro(&percorso, 9)));
+        aspetta_agente();
+        assert_eq!((segno().as_str(), ps("(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.Ticks")), ("ciao SAT", prima));
+        println!("stato salvato e ripreso");
+        println!("cartelle: {}", ps("Get-Service VirtioFsSvc,WinFsp.Launcher -ea 0 | ft Name,Status,StartType -h; Get-PSDrive -PSProvider FileSystem | % { \"$($_.Root) $($_.DisplayRoot)\" }; Get-ChildItem Z:\\ -ea 0 | % Name; Get-Content Z:\\file.txt -ea 0"));
+        if let Ok(f) = std::env::var("BISARCA_FUORI") {
+            // resta accesa per altre prove, finché non compare il file «basta»
+            println!("PRONTA");
+            while s.viva() && !Path::new(&f).join("basta").exists() {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+        let _ = agente(&qga, "guest-shutdown");
+        let inizio = Instant::now();
+        while s.viva() && inizio.elapsed() < Duration::from_secs(120) {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert!(!s.viva(), "non si è spento");
+        s.chiudi();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     #[ignore]
     #[cfg(unix)]

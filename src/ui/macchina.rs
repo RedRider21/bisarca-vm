@@ -353,6 +353,7 @@ impl Finestra {
             let vista = self.viste.borrow().get(i).cloned();
             let vista = vista.unwrap_or_else(|| self.nuova_vista(i));
             vista.console.set(n);
+            vista.schermo.imposta_multitocco(crate::qemu::multitocco(&self.vm.borrow()) && crate::motore::versione_qemu() >= (8, 0));
             if let Err(e) = vista.schermo.collega(c.clone(), n).await {
                 self.messaggio(gtk::MessageType::Error, &format!("{}\n\n{e}", tr("Impossibile mostrare lo schermo della macchina.")));
             }

@@ -19,6 +19,29 @@ thread_local! {
     static AFFIANCATI: Cell<bool> = const { Cell::new(true) };
 }
 
+/// QEMU accetta dieci dita.
+const DITA: usize = 10;
+
+/// Numero (da 0) del dito con questa sequenza: il primo libero quando si appoggia,
+/// lo stesso finché non si alza. `None`: non si manda niente.
+fn posto_del_dito(dita: &mut Vec<Option<usize>>, sequenza: usize, fase: u32) -> Option<usize> {
+    dita.resize(DITA, None);
+    let gia = dita.iter().position(|d| *d == Some(sequenza));
+    match (fase, gia) {
+        (0, None) => {
+            let n = dita.iter().position(Option::is_none)?;
+            dita[n] = Some(sequenza);
+            Some(n)
+        }
+        (0, _) => None,
+        (2, Some(n)) => {
+            dita[n] = None;
+            Some(n)
+        }
+        (_, n) => n,
+    }
+}
+
 /// Dopo aver mandato la posizione `u` (0-1), l'ospite ha messo il puntatore a
 /// `x` su uno schermo largo `l` che comincia a `inizio` di un desktop largo
 /// `totale`: gli schermi sono affiancati o duplicati? None se non si capisce.
@@ -53,6 +76,9 @@ mod imp {
         pub(super) nero: Cell<bool>,
         pub(super) collegamento: RefCell<Option<(Rc<Collegamento>, u32)>>,
         pub(super) assoluto: Cell<bool>,
+        pub(super) multitocco: Cell<bool>,
+        /// Dita appoggiate: la posizione nell'elenco è il numero per la macchina.
+        pub(super) dita: RefCell<Vec<Option<usize>>>,
         pub(super) al_clic: RefCell<Option<Rc<dyn Fn() -> bool>>>,
         pub(super) puntatore: RefCell<Option<gdk::Cursor>>,
         pub(super) ultimo: Cell<(f64, f64)>,
@@ -416,6 +442,50 @@ impl Schermo {
         self.imp().tasti_mouse.borrow().contains(&0)
     }
 
+    /// Dal riquadro ai punti che la macchina si aspetta.
+    fn nella_macchina(&self, x: f64, y: f64) -> (f64, f64) {
+        let (px, py, k) = self.posa();
+        let (l, a) = self.dimensione_macchina();
+        let mut gx = ((x - px) / k).clamp(0.0, (l - 1).max(0) as f64);
+        let mut gy = ((y - py) / k).clamp(0.0, (a - 1).max(0) as f64);
+        // la tavoletta copre tutto il desktop, non il singolo schermo
+        if let Some((inizio, tl, ta)) = self.imp().parte.get().filter(|_| AFFIANCATI.get()) {
+            gx = (gx + inizio as f64) * l as f64 / tl.max(1) as f64;
+            gy = gy * a as f64 / ta.max(1) as f64;
+        }
+        (gx, gy)
+    }
+
+    /// La macchina ha un puntatore multitocco?
+    pub fn imposta_multitocco(&self, si: bool) {
+        self.imp().multitocco.set(si);
+    }
+
+    /// Un dito sullo schermo del computer: fase 0 appoggiato, 1 spostato, 2 alzato.
+    /// Senza multitocco il primo dito vale come il tasto sinistro del mouse.
+    fn dito(&self, sequenza: usize, fase: u32, x: f64, y: f64) {
+        let i = self.imp();
+        let Some(n) = posto_del_dito(&mut i.dita.borrow_mut(), sequenza, fase) else { return };
+        if fase == 0 {
+            self.grab_focus();
+        }
+        if i.multitocco.get() {
+            let (gx, gy) = self.nella_macchina(x, y);
+            self.con(|c, s| c.tocco(s, fase, n as u64, gx, gy));
+        } else if n == 0 && i.assoluto.get() {
+            self.mosso(x, y);
+            if fase != 1 {
+                let mut t = i.tasti_mouse.borrow_mut();
+                t.retain(|b| *b != 0);
+                if fase == 0 {
+                    t.push(0);
+                }
+                drop(t);
+                self.con(|c, s| c.tasto_mouse(s, 0, fase == 0));
+            }
+        }
+    }
+
     pub fn mosso(&self, x: f64, y: f64) {
         let i = self.imp();
         // la parte visibile: se lo schermo è più grande della finestra si scorre
@@ -431,19 +501,13 @@ impl Schermo {
             }
         }
         let (ux, uy) = i.ultimo.replace((x, y));
-        let (px, py, k) = self.posa();
+        let k = self.posa().2;
         let (l, a) = self.dimensione_macchina();
         if l == 0 {
             return;
         }
         if i.assoluto.get() {
-            let mut gx = ((x - px) / k).clamp(0.0, (l - 1) as f64);
-            let mut gy = ((y - py) / k).clamp(0.0, (a - 1) as f64);
-            // la tavoletta copre tutto il desktop, non il singolo schermo
-            if let Some((inizio, tl, ta)) = i.parte.get().filter(|_| AFFIANCATI.get()) {
-                gx = (gx + inizio as f64) * l as f64 / tl.max(1) as f64;
-                gy = gy * a as f64 / ta.max(1) as f64;
-            }
+            let (gx, gy) = self.nella_macchina(x, y);
             MANDATA.set(gx / l as f64);
             self.con(|c, n| c.mouse_in(n, gx.round().min((l - 1) as f64) as u32, gy.round().min((a - 1) as f64) as u32));
         } else if i.catturato.get() {
@@ -520,6 +584,23 @@ impl Schermo {
         let w = self.downgrade();
         tasti.connect_event(move |_, ev| {
             let Some(s) = w.upgrade() else { return glib::Propagation::Proceed };
+            let fase = match ev.event_type() {
+                gdk::EventType::TouchBegin => Some(0),
+                gdk::EventType::TouchUpdate => Some(1),
+                // «annullato» per QEMU lascerebbe il dito appoggiato
+                gdk::EventType::TouchEnd | gdk::EventType::TouchCancel => Some(2),
+                _ => None,
+            };
+            if let Some(fase) = fase {
+                let nativo = s.native();
+                if let (Some((x, y)), Some(r)) = (ev.position(), nativo) {
+                    let (dx, dy) = r.surface_transform();
+                    if let Some((x, y)) = r.translate_coordinates(&s, x - dx, y - dy) {
+                        s.dito(ev.event_sequence().as_ptr() as usize, fase, x, y);
+                    }
+                }
+                return glib::Propagation::Stop;
+            }
             let premuto = match ev.event_type() {
                 gdk::EventType::ButtonPress => true,
                 gdk::EventType::ButtonRelease => false,
@@ -577,7 +658,21 @@ impl Schermo {
 
 #[cfg(test)]
 mod test {
-    use super::disposizione;
+    use super::{disposizione, posto_del_dito};
+
+    #[test]
+    fn dita_sullo_schermo() {
+        let mut d = vec![];
+        assert_eq!(posto_del_dito(&mut d, 7, 1), None);
+        assert_eq!((posto_del_dito(&mut d, 7, 0), posto_del_dito(&mut d, 8, 0)), (Some(0), Some(1)));
+        // il primo si alza: l'altro tiene il suo numero e il posto si riusa
+        assert_eq!((posto_del_dito(&mut d, 7, 2), posto_del_dito(&mut d, 8, 1)), (Some(0), Some(1)));
+        assert_eq!((posto_del_dito(&mut d, 9, 0), posto_del_dito(&mut d, 9, 0)), (Some(0), None));
+        for n in 20..28 {
+            assert!(posto_del_dito(&mut d, n, 0).is_some());
+        }
+        assert_eq!(posto_del_dito(&mut d, 99, 0), None, "undicesimo dito");
+    }
 
     #[test]
     fn schermi_affiancati_o_duplicati() {

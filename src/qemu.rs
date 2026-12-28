@@ -340,6 +340,12 @@ pub fn apic_necessaria(vm: &Vm) -> bool {
     usa_q35(vm) || vm.sistema.cpu > 1
 }
 
+/// Puntatore scelto: uno dei due multitocco?
+pub fn multitocco(vm: &Vm) -> bool {
+    let p = vm.sistema.puntamento.to_lowercase();
+    p.contains("multito") || p.contains("multi-touch")
+}
+
 /// La macchina parte senza APIC, con il vecchio controller degli interrupt (PIC).
 /// Su Windows (WHPX) resta accesa, e così con l'USB 3.0 se a QEMU manca la nostra
 /// correzione (`usb3` = `motore::xhci_senza_apic`): cadrebbe alla ripresa di uno stato.
@@ -727,7 +733,7 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
         if tavoletta {
             arg(&["-device", &format!("usb-tablet,{}", if fisse { PORTA_TAVOLETTA } else { "bus=usb.0" })]);
         }
-        if s.puntamento.to_lowercase().contains("multito") || s.puntamento.contains("Multi-Touch") {
+        if multitocco(vm) {
             if avvio.multitocco {
                 arg(&["-device", "virtio-multitouch-pci"]);
                 if windows_ospite {

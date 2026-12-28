@@ -111,7 +111,7 @@ impl Ospite {
     }
 }
 
-fn powershell(a: &mut Agente, script: &str) -> Result<String, String> {
+pub(crate) fn powershell(a: &mut Agente, script: &str) -> Result<String, String> {
     let s = format!("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=New-Object Text.UTF8Encoding $false; {script}");
     a.programma_entro("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &s], 3600)
 }
