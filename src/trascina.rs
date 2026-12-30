@@ -72,17 +72,29 @@ impl Agente {
         blocca(&coda, libc::LOCK_UN);
         let muto = || "Il sistema ospite non risponde: per copiare i file vi deve essere installato e attivo l'agente QEMU (pacchetto qemu-guest-agent; in Windows è nel CD virtio-win).".to_string();
         let s = UnixStream::connect(sock).map_err(|e| e.to_string())?;
-        let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
+        let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
         let mut a = Agente { turno, da: Instant::now(), sock: sock.into(), w: s.try_clone().map_err(|e| e.to_string())?, r: BufReader::new(s) };
         // guest-sync scarta le risposte vecchie rimaste nel canale
         let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64 >> 12).unwrap_or(1);
-        // 0xFF azzera l'agente se un altro programma è stato chiuso a metà di un comando
-        a.w.write_all(b"\xff").map_err(|_| muto())?;
-        writeln!(a.w, "{}", json!({ "execute": "guest-sync", "arguments": { "id": id } })).map_err(|_| muto())?;
-        loop {
-            if a.riga().map_err(|_| muto())?["return"].as_u64() == Some(id) {
+        // Windows a volte perde il primo messaggio dopo un ricollegamento: si ripete
+        let mut risponde = false;
+        for id in id..id + 3 {
+            // 0xFF azzera l'agente se un altro programma è stato chiuso a metà di un comando
+            a.w.write_all(b"\xff").map_err(|_| muto())?;
+            writeln!(a.w, "{}", json!({ "execute": "guest-sync", "arguments": { "id": id } })).map_err(|_| muto())?;
+            risponde = loop {
+                match a.riga() {
+                    Ok(r) if r["return"].as_u64() == Some(id) => break true,
+                    Ok(_) => {}
+                    Err(_) => break false,
+                }
+            };
+            if risponde {
                 break;
             }
+        }
+        if !risponde {
+            return Err(muto());
         }
         let _ = a.w.set_read_timeout(Some(Duration::from_secs(30)));
         Ok(a)

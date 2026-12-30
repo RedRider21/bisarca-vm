@@ -687,4 +687,44 @@ mod test {
         }
         fs::remove_dir_all(d).unwrap();
     }
+
+    /// Un Windows vero preparato con VirtualBox: importato in `BISARCA_FUORI` e avviato
+    /// fino alla risposta dell'agente, poi resta acceso finché non compare «basta».
+    /// `BISARCA_VBOX=<file.vbox> BISARCA_FUORI=<cartella> cargo test -- --ignored --nocapture windows_da_virtualbox`
+    #[test]
+    #[ignore]
+    #[cfg(unix)]
+    fn windows_da_virtualbox() {
+        use crate::esecuzione::*;
+        use std::time::{Duration, Instant};
+        let (Some(f), Some(fuori)) = (std::env::var_os("BISARCA_VBOX").map(PathBuf::from), std::env::var_os("BISARCA_FUORI").map(PathBuf::from)) else { return };
+        let glob = Globale { cartella_macchine: fuori.clone(), ..Default::default() };
+        let app = leggi(&f, &glob).unwrap();
+        println!("avvisi: {:#?}", app.avvisi);
+        let piani = app.prepara(&app.macchine, &[], &op(true, true), &glob).unwrap();
+        let t = Instant::now();
+        app.importa(&piani, &|_| (), &NO).unwrap();
+        println!("importata in {:.0} s", t.elapsed().as_secs_f32());
+        let vm = crate::config::carica_vm(&piani[0].percorso_vm).unwrap();
+        println!("{}", serde_json::to_string(&vm).unwrap());
+        let (mut s, avvisi) = avvia(&vm, &piani[0].percorso_vm, crate::qemu::Schermata::Nessuna, &Default::default()).unwrap();
+        println!("avvisi: {avvisi:?}\nCARTELLA {}", cartella_run(&vm.uuid).display());
+        let qga = cartella_run(&vm.uuid).join("qga.sock");
+        let t = Instant::now();
+        while agente(&qga, "guest-get-osinfo").is_none() {
+            assert!(s.viva() && t.elapsed() < Duration::from_secs(400), "{}", coda_registro(&piani[0].percorso_vm, 9));
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        println!("PRONTA dopo {:.0} s", t.elapsed().as_secs_f32());
+        while s.viva() && !fuori.join("basta").exists() {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        let _ = agente(&qga, "guest-shutdown");
+        let t = Instant::now();
+        while s.viva() && t.elapsed() < Duration::from_secs(120) {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert!(!s.viva(), "non si è spento");
+        s.chiudi();
+    }
 }
