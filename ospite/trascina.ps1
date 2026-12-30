@@ -24,6 +24,19 @@ function rispondi($id, $testo) {
     [IO.File]::Move("$qui\scrivo-$id", "$qui\risposta-$id")
 }
 
+# File e cartelle nel formato di trascina::leggi_elenco: tipo, byte, nome, percorso.
+function uri($p) { 'file://' + ((($p -split '\\') | % { [uri]::EscapeDataString($_) }) -join '/') }
+function elenca($f, $nome, $righe) {
+    if ($righe.Count -ge 20000) { return }
+    $dove = 'file://' + [uri]::EscapeDataString($f.FullName)
+    if (-not $f.PSIsContainer) { $righe.Add("F`t$($f.Length)`t$(uri $nome)`t$dove"); return }
+    $righe.Add("D`t0`t$(uri $nome)`t$dove")
+    # le cartelle che rimandano altrove potrebbero girare in tondo
+    foreach ($g in Get-ChildItem -Force -LiteralPath $f.FullName -ErrorAction SilentlyContinue) {
+        if (-not ($g.PSIsContainer -and ($g.Attributes -band 1024))) { elenca $g "$nome\$($g.Name)" $righe }
+    }
+}
+
 # Finestra sempre aperta ma fuori dallo schermo: portarla sotto il puntatore non
 # toglie il fuoco a nessuno, e un trascinamento in corso ci entra.
 $f = New-Object Windows.Forms.Form
@@ -38,7 +51,9 @@ $f.add_DragEnter({
     if ($e.Data.GetDataPresent('FileDrop')) { $v = @($e.Data.GetData('FileDrop')) }
     $id = $stato.id; $stato.id = ''
     $f.Location = $via
-    rispondi $id ($v -join "`n")
+    $righe = New-Object Collections.Generic.List[string]
+    foreach ($p in $v) { try { $g = Get-Item -Force -LiteralPath $p; elenca $g $g.Name $righe } catch { } }
+    rispondi $id ($righe -join "`n")
 })
 # OLE segue un trascinamento solo con un tasto premuto: lo preme e lo rilascia
 # l'aiutante (il mouse vero, sul computer, e' gia' stato lasciato).

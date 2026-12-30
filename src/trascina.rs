@@ -476,12 +476,7 @@ pub use windows::prepara as prepara_windows;
 pub fn trascinati(qga: &Path) -> Result<Vec<Voce>, String> {
     let mut a = Agente::collega(qga)?;
     if a.windows() {
-        let r = windows::ordina(&mut a, "lista", "", Duration::from_secs(2)).unwrap_or_default();
-        let file: Vec<PathBuf> = r.lines().filter(|r| !r.is_empty()).map(PathBuf::from).collect();
-        if file.is_empty() {
-            return Ok(Vec::new());
-        }
-        return Ok(leggi_elenco(&crate::gestore_file::powershell(&mut a, &crate::gestore_file::albero_windows(&file))?));
+        return Ok(leggi_elenco(&windows::ordina(&mut a, "lista", "", Duration::from_secs(10)).unwrap_or_default()));
     }
     let aiutante = a.aiutante()?;
     Ok(leggi_elenco(&a.programma(&aiutante, &["lista"])?))
