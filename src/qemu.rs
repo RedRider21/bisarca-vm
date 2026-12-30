@@ -546,7 +546,9 @@ pub fn comando(vm: &Vm, amb: &Ambiente, avvio: &Avvio) -> Result<Comando, String
     } else if s.vt_nidificata {
         avvisi.push("VT-x/AMD-V nidificata richiede KVM.".into());
     }
-    if !s.pae_nx {
+    // come VirtualBox: a 64 bit NX è obbligatorio e l'opzione non conta (nei .vbox è quasi
+    // sempre spenta); lo vuole anche il firmware UEFI, che senza si blocca prima di partire
+    if !s.pae_nx && !vm.tipo().bit64 && s.firmware != Firmware::Efi {
         cpu.push_str(",-nx");
     }
     if avvio.senza_apic {
@@ -1304,6 +1306,16 @@ mod test {
         assert!(ha(&c, ("-rtc", "base=localtime")));
         assert!(contiene(&c, "hv_relaxed"));
         assert!(contiene(&c, "VGA,vgamem_mb=128"));
+    }
+
+    #[test]
+    fn nx_si_spegne_solo_a_32_bit() {
+        let nx = |tipo: &str, efi| {
+            let mut vm = Vm::nuova("N", tipo, 1024, 1, efi, None, None);
+            vm.sistema.pae_nx = false;
+            !comando(&vm, &amb(), &avvio()).unwrap().argomenti.iter().any(|a| a.contains(",-nx"))
+        };
+        assert_eq!((nx("Windows11_64", true), nx("Debian_64", false), nx("Debian", false), nx("Debian", true)), (true, true, false, true));
     }
 
     #[test]

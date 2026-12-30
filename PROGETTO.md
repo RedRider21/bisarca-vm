@@ -773,3 +773,7 @@ e si installa al primo accesso. Prova: `caldo::test::windows_vero` (`BISARCA_SOL
 - VirtualBox 7.2.24 installato come riferimento (copia di sicurezza della 6.1: `~/VirtualBox-backup-6.1-2026-12-15`).
 - Per nuove schermate: Xephyr `:5` + VirtualBox con `VBOX_USER_HOME` isolato (MAI la configurazione reale)
   e `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`; pilotaggio XTest + AT-SPI.
+
+## PAE/NX (30/12/2026)
+VirtualBox scrive `PAE enabled="false"` anche per i sistemi a 64 bit, dove però NX resta sempre attivo. Senza NX il firmware UEFI si blocca
+prima di mostrare qualcosa: `-nx` si passa solo a 32 bit con BIOS. Prova: `vbox_file::test::windows_da_virtualbox`.

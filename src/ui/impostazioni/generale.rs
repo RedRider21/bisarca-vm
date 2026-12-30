@@ -359,6 +359,7 @@ pub fn sistema(m: &Modello, a: Accesso) -> Sezione {
     }
     riga_titolo(&g, 2, "Funzionalità");
     let pae = casella("Abilita PA_E/NX", s.pae_nx);
+    pae.set_tooltip_text(Some(&tr("Conta solo per i sistemi a 32 bit con BIOS: a 64 bit e con UEFI è sempre attivo, come in VirtualBox.")));
     g.attach(&pae, 1, 2, 1, 1);
     let nid = casella("Abilita VT-x/AMD-V _nidificate", s.vt_nidificata);
     g.attach(&nid, 1, 3, 1, 1);

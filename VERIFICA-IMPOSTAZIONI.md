@@ -53,7 +53,7 @@ perché QEMU non lo permette o non è ancora fatto · 🔜 tappa successiva.
 | Ripristina chiavi Secure Boot | sì (nuovo in 0.3.0) | ricrea la NVRAM con le chiavi predefinite | ⚙️ |
 | Processori | sì | `-smp` | ✅ |
 | Limite di esecuzione | sì | comando `bisarca-limite-cpu` del QEMU incluso (misurato: 50% → 54%, 20% → 26%) | ✅ (⚠️ avviso con un QEMU di sistema) |
-| PAE/NX | sì | `-cpu …,-nx` se disattivato | ⚙️ |
+| PAE/NX | sì | `-cpu …,-nx` se disattivato, solo a 32 bit con BIOS (a 64 bit e con UEFI sempre attivo, come VirtualBox) | ✅ Windows 11 importato da VirtualBox con PAE spento |
 | VT-x/AMD-V nidificata | sì | `-cpu host` con/senza `vmx`/`svm` | ✅ |
 | Paravirtualizzazione (Nessuna, Predefinita, Legacy, Minimale, Hyper-V, KVM) | sì | `kvm=off` / estensioni `hv_*` | ✅ tutte |
 | Paginazione nidificata | sì | la decide il modulo KVM del kernel (`ept`/`npt`), per tutto il computer | ⚠️ non disattivabile per una sola macchina; la scelta si conserva e passa a VirtualBox con l'esportazione |

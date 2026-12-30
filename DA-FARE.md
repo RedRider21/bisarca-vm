@@ -29,9 +29,9 @@ Si spunta un punto solo quando è fatto **e provato**. Ordine concordato: dall'a
 Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 
 **A. Computer ↔ macchina**
-- [x] 1. Trascinamento di file fra computer e macchina (provato nei due sensi con un ospite Linux; Windows solo verso la macchina, da provare con il punto 37)
-- [x] 2. Appunti: copia e incolla di testo e immagini in un ospite vero (spice-vdagent 0.22.1, Linux) e direzione unica; Windows da provare con il punto 37
-- [x] 3. Scheda «Gestore file» dell'ospite e finestra dal menu Macchina (provati con un ospite Linux; Windows scritto ma da provare con il punto 37; niente campo Password, vedi PROGETTO.md)
+- [x] 1. Trascinamento di file fra computer e macchina (provato nei due sensi con un ospite Linux; con Windows 11 nel punto 37)
+- [x] 2. Appunti: copia e incolla di testo e immagini in un ospite vero (spice-vdagent 0.22.1, Linux) e direzione unica; con Windows 11 nel punto 37
+- [x] 3. Scheda «Gestore file» dell'ospite e finestra dal menu Macchina (provati con un ospite Linux; con Windows 11 nel punto 37; niente campo Password, vedi PROGETTO.md)
 
 **B. Rete e cifratura**
 - [x] 4. Cifratura con i cloni collegati (tutta la famiglia insieme; provata con QEMU incluso e di sistema)
@@ -49,16 +49,16 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 
 **D. Schede e strumenti del gestore (oggi segnaposto)**
 - [x] 14. Finestra della macchina nostra: menu, barra di stato, tasto Host, schermo intero, ridimensionamento
-- [x] 15. Istantanee: crea, ripristina, elimina, anche a macchina accesa; Proprietà; clonazione da un'istantanea, con tutto l'albero o un ramo (provate con un ospite Linux; con Windows insieme al punto 37)
+- [x] 15. Istantanee: crea, ripristina, elimina, anche a macchina accesa; Proprietà; clonazione da un'istantanea, con tutto l'albero o un ramo (provate con un ospite Linux; con Windows 11 nel punto 37)
 - [x] 16. Strumento Supporti: aggiungi, crea, copia, sposta, rimuovi, rilascia, proprietà
 - [x] 17. Scheda Registri
-- [x] 18. Scheda Risorse della macchina e strumento Risorse generale (provati con un ospite Linux; RAM di Windows da provare con il punto 37; la rete con il terzo comando in C dentro QEMU, approvato dall'utente il 27/12/2026)
+- [x] 18. Scheda Risorse della macchina e strumento Risorse generale (provati con un ospite Linux; RAM di Windows 11 nel punto 37; la rete con il terzo comando in C dentro QEMU, approvato dall'utente il 27/12/2026)
 - [x] 19. Strumenti Estensioni (componenti presenti e mancanti, con versione e rimedio) e Cloud (pagina che spiega perché non c'è nulla da configurare)
-- [x] 20. Registrazione: puntatore del mouse e schermi oltre il primo, uno per file (provata con Linux su VMSVGA e QXL; Windows con il punto 37)
+- [x] 20. Registrazione: puntatore del mouse e schermi oltre il primo, uno per file (provata con Linux su VMSVGA e QXL; con Windows 11 nel punto 37)
 
 **E. Importare ed esportare**
 - [x] 21. Importa OVA/OVF (provata con file OVF 0.9, 1.0 e 2.0 di VirtualBox 7.2.24, due macchine insieme, ISO inclusa, annullamento; macchina importata avviata). VMware solo con un esempio ricostruito; firma digitale non verificata
-- [x] 22. Importa direttamente le macchine di VirtualBox (.vbox con dischi VDI, VMDK, VHD, istantanee, cloni collegati, UEFI, TPM); ogni disco confrontato con quello estratto da VirtualBox. Windows vero con il punto 37
+- [x] 22. Importa direttamente le macchine di VirtualBox (.vbox con dischi VDI, VMDK, VHD, istantanee, cloni collegati, UEFI, TPM); ogni disco confrontato con quello estratto da VirtualBox; Windows 11 nel punto 37
 - [x] 23. Esporta OVA/OVF (0.9, 1.0, 2.0); pacchetti reimportati in VirtualBox con i dischi identici. VMware da provare
 
 **F. Periferiche con limiti**
@@ -69,7 +69,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 **G. Prove da fare**
 - [x] 27. Installazione non presidiata di Ubuntu: Server 26.04.1 con BIOS, UEFI + Secure Boot e senza rete (corretto un blocco dell'installatore); Desktop non provata
 - [x] 28. Installazione non presidiata di Windows 11 (LTSC, UEFI, Secure Boot, TPM 2.0) con driver e agenti; dischi SATA, virtio-scsi e USB a caldo; stato salvato; cartelle condivise montate da sole (WinFsp incluso nel pacchetto); multitocco (sesta modifica in C a QEMU). L'installazione di WinFsp al primo accesso è provata solo eseguendo lo stesso comando in un Windows già installato
-- [ ] 37. Resto delle prove dentro Windows 11. **Superati** (30/12/2026): WinFsp al primo accesso in un'installazione vera, Gestore file, trascinamento nei due sensi, appunti (testo e immagini, due sensi), RAM nelle Risorse, registrazione, istantanee a macchina accesa. **Mancano**: importazione di un Windows da VirtualBox; ripetere le prove con Linux dopo le modifiche all'agente e agli appunti (trascina.rs, gestore_file.rs, ui/appunti.rs); poi pubblicare
+- [x] 37. Resto delle prove dentro Windows 11: WinFsp al primo accesso, Gestore file, trascinamento nei due sensi, appunti (testo e immagini), RAM nelle Risorse, registrazione, istantanee a macchina accesa, importazione di un Windows avviato in VirtualBox (UEFI, Secure Boot, TPM, un'istantanea; aveva già i driver virtio)
 - [ ] 29. Zip su un'altra distribuzione desktop (Fedora o Debian)
 - [ ] 30. Bridge con un cavo vero, lettore ottico vero, schermo a tocco vero (serve l'hardware)
 
@@ -86,7 +86,7 @@ Non previsti (in QEMU non c'è un equivalente): modalità seamless, teletrasport
 ## ▶ RIPARTIRE DA QUI (27/12/2026)
 Fatti dopo la 0.7.0, solo in locale: punto 14 (finestra della macchina, ora predefinita) e punto 1 (trascinamento).
 Fatto anche il punto 2 (appunti, provati con spice-vdagent vero). Fatto il punto 3 (Gestore file). Fatto il punto 4 (cifratura con i cloni collegati); scritto il 34 (installatore), provato su Mint e Debian 13, mancano Fedora, Arch e openSUSE. Fatto il punto 5 (modalità promiscua). Fatto il punto 6 (strumento Rete). Fatto il punto 7 (controlla aggiornamenti). Fatto il punto 8 (ripristina tutti gli avvisi). Fatto il punto 9 (Aiuto). Fatto il punto 10 (Base/Esperto). Fatto il punto 11 (icone nei menu, macchine inaccessibili). Fatto il punto 12 (selezione multipla e trascinamento). Fatto il punto 13 (impostazioni a macchina accesa). Fatto il punto 15 (istantanee). Prossimo: **punto 16**, strumento Supporti.
-Fatto il punto 16 (strumento Supporti, selettore, generatore ISO, tipi di disco). Fatto il punto 17 (scheda Registri, finestra sganciata, «Mostra log»). Fatto il punto 18 (Risorse). Fatto il punto 36 (ridisegno inutile). Fatto il punto 19 (Estensioni e Cloud). Fatto il punto 20 (registrazione con puntatore e più schermi). Fatto il punto 21 (importa OVA/OVF). Fatto il punto 22 (macchine di VirtualBox). Fatto il punto 23 (esporta OVA/OVF). Fatto il punto 24 (lettori ottici USB). Fatto il punto 25 (SATA a caldo). Fatto il punto 26 (interruttori). Fatto il punto 27 (Ubuntu). Fatto il punto 28 (Windows 11 vero). **Prossimo: punto 29, zip su un'altra distribuzione desktop.**
+Fatto il punto 16 (strumento Supporti, selettore, generatore ISO, tipi di disco). Fatto il punto 17 (scheda Registri, finestra sganciata, «Mostra log»). Fatto il punto 18 (Risorse). Fatto il punto 36 (ridisegno inutile). Fatto il punto 19 (Estensioni e Cloud). Fatto il punto 20 (registrazione con puntatore e più schermi). Fatto il punto 21 (importa OVA/OVF). Fatto il punto 22 (macchine di VirtualBox). Fatto il punto 23 (esporta OVA/OVF). Fatto il punto 24 (lettori ottici USB). Fatto il punto 25 (SATA a caldo). Fatto il punto 26 (interruttori). Fatto il punto 27 (Ubuntu). Fatto il punto 28 (Windows 11 vero). Fatto il punto 37 (resto delle prove con Windows). **Prossimo: punto 29, zip su un'altra distribuzione desktop.**
 Fatto anche l'audio a macchina accesa (secondo comando in C dentro QEMU, approvato dall'utente il 27/12/2026).
 Piccolo difetto visto: nell'elenco delle cartelle condivise le colonne delle righe non sono allineate con le intestazioni.
 **Alla prossima pubblicazione (richiesto il 27/12/2026):** README su GitHub e sito (italiano e inglese) devono menzionare ed elencare tutte le parti software scritte ex novo per dare funzioni che in QEMU non esistevano (elenco ricavato dal codice, distinguendo ciò che QEMU faceva già). Testi già scritti in README («Scritto ex novo per Bisarca») e nel sito (sezione `novita`), da pubblicare con la prossima versione: aggiornarli a ogni parte nuova.

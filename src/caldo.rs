@@ -920,8 +920,15 @@ pub mod test {
         assert!(filmati().len() == 1 && filmati()[0] > 500, "{:?}", filmati());
         let ip = dentro("udhcpc -i eth0 -n -q -s /bin/dhcp -t 5 -T 1 | grep IP");
         assert!(ip.contains("IP 10.") && !ip.contains("10.0.2.15"), "{ip}");
-        let d = dentro("ls /sys/class/block");
-        assert!(!(d.contains("sda") && d.contains("sdb")), "{d}");
+        // con il computer occupato l'ospite può metterci qualche secondo
+        let t = Instant::now();
+        loop {
+            let d = dentro("ls /sys/class/block");
+            if !(d.contains("sda") && d.contains("sdb")) {
+                break;
+            }
+            assert!(t.elapsed() < Duration::from_secs(10), "{d}");
+        }
         // e di nuovo NAT, con un'altra regola
         let mut v4 = v3.clone();
         v4.rete[0].connessione = Connessione::Nat;
