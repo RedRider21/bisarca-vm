@@ -74,7 +74,11 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 - [ ] 30. Bridge con un cavo vero, lettore ottico vero, schermo a tocco vero (serve l'hardware)
 
 **H. Versioni e lingue**
-- [ ] 31. Bisarca per Windows, con QEMU incluso
+- [ ] 31. Bisarca per Windows, con QEMU incluso (verifica fatta il 30/12/2026, vedi PROGETTO.md)
+  - [ ] 31a. Contenitore di compilazione, QEMU con le nostre modifiche e Bisarca compilati per Windows
+  - [ ] 31b. Gestore, Impostazioni, avvio, finestra della macchina, rete NAT, USB, audio, dischi, istantanee a macchina spenta
+  - [ ] 31c. Installatore e zip portatile
+  - [ ] 31d. Quello che QEMU non ha su Windows: TPM 2.0, cartelle condivise, stato salvato e istantanee a macchina accesa, bridge e solo host
 - [ ] 32. Traduzioni dell'interfaccia (inglese per prima)
 - [ ] 33. Riga di comando come VBoxManage
 - [x] 34. Installatore: scelta fra QEMU incluso, del sistema o da scaricare, componenti a scelta, librerie mancanti installate al volo. Installazione vera provata su Debian 13, Fedora 45, Arch e openSUSE Tumbleweed, con avvio di una macchina con entrambi i QEMU su Fedora, Arch e openSUSE

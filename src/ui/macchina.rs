@@ -128,6 +128,7 @@ pub fn esegui(percorso: &str) -> glib::ExitCode {
     let app = gtk::Application::builder().application_id(id).build();
     // il mouse relativo si trattiene solo con X11 (o XWayland)
     gdk::set_allowed_backends("x11,*");
+    super::icona_finestre(&app);
     app.connect_startup(|app| {
         std::thread::spawn(trascina::pulisci);
         super::carica_stile();

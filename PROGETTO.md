@@ -795,3 +795,14 @@ prima di mostrare qualcosa: `-nx` si passa solo a 32 bit con BIOS. Prova: `vbox_
 - La voce del menu si chiama `io.github.redrider21.BisarcaVM.desktop`, come l'identificativo del programma: senza, su Wayland le finestre hanno
   l'icona generica. L'installatore toglie la vecchia `bisarca-vm.desktop`.
 - Con GTK 4.24 su Xephyr collegato via rete qualche finestra resta nera all'apertura: succede anche a un programma GTK minimo, non è di Bisarca.
+
+## Bisarca per Windows: verifica (30/12/2026, letta nei sorgenti di QEMU 11.2, niente ancora compilato)
+- **C'è**: accelerazione WHPX, schermo D-Bus (con `get-win32-socket` + `add_client`: quindi la nostra finestra), USB con libusb, audio dsound.
+  Le sei modifiche di Bisarca non toccano codice di KVM; quella dell'audio riguarda in parte PulseAudio.
+- **QEMU lo esclude su Windows** (`meson.build`, `whpx-all.c`), da scrivere noi: TPM (l'emulatore passa un socketpair a swtpm); cartelle condivise
+  (né virtio-9p né vhost-user/virtiofs); salvataggio dello stato e istantanee a macchina accesa (WHPX mette sempre un blocco alla migrazione).
+- **In Bisarca**: QMP, agente, appunti, trascinamento, reti fra macchine, desktop remoto e registrazione usano socket Unix (17 file da portare);
+  bridge e solo host vogliono una scheda TAP; niente 3D con dmabuf.
+- **Strumenti**: contenitore Fedora 45 con mingw64 (GTK 4.22 già pronto, NSIS per l'installatore), come fa QEMU
+  (`tests/docker/dockerfiles/fedora-win64-cross.docker`); libslirp per Windows va compilata.
+- L'icona delle finestre è incorporata (`ui::icona_finestre`): MATE non la trovava con l'indice delle icone non aggiornato.

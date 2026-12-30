@@ -145,6 +145,7 @@ fn main() -> glib::ExitCode {
     }
     identita();
     let app = gtk::Application::builder().application_id(ID_APP).flags(gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
+    ui::icona_finestre(&app);
     app.connect_startup(|app| {
         ui::carica_stile();
         ui::finestra::installa_azioni_app(app);
