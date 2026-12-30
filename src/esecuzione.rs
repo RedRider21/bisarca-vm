@@ -1023,6 +1023,7 @@ pub fn completa_ripristino(sock: &Path, file: &Path) -> Result<(), String> {
 pub fn togli_stato(file: &Path) {
     let _ = fs::remove_file(file);
     let _ = fs::remove_file(file.with_extension("stato.json"));
+    let _ = fs::remove_file(file.with_extension("stato.png"));
 }
 
 /// Una macchina avviata da una versione senza modifiche a caldo.

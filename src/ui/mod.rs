@@ -3,6 +3,7 @@
 //! Interfaccia grafica GTK4 di Bisarca VM.
 
 pub mod aggiornamenti;
+pub mod anteprima;
 pub mod avvisi;
 pub mod clona;
 pub mod dettagli;

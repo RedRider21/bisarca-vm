@@ -10,7 +10,7 @@
 # Uso: ./installa.sh                  controlla, chiede quale QEMU usare, voce nel menu
 #      ./installa.sh --qemu=incluso   usa QEMU della cartella motore/ (niente da installare)
 #      ./installa.sh --qemu=sistema   usa QEMU del sistema; se non c'è lo scarica e lo installa
-#      ./installa.sh --componenti=swtpm,ovmf,virtiofsd,glib-networking   con QEMU del sistema: quali
+#      ./installa.sh --componenti=finestra,swtpm,ovmf,virtiofsd,glib-networking   con QEMU del sistema: quali
 #                                     aggiunte installare («nessuno» per non averne)
 #      ./installa.sh --si             accetta tutte le proposte senza chiedere
 #      ./installa.sh --prova          mostra che cosa farebbe, senza cambiare niente
@@ -105,10 +105,12 @@ pacchetti_di() {
         apt-get:qemu) for n in qemu-system-x86 qemu-utils qemu-system-gui qemu-system-modules-spice; do apt_nome $n; done ;;
         apt-get:swtpm) apt_nome swtpm; apt_nome swtpm-tools ;;
         apt-get:*) apt_nome "$1" ;;
-        dnf:qemu) echo qemu-system-x86 qemu-img ;;
+        dnf:qemu) echo qemu-system-x86 qemu-img qemu-ui-dbus ;;
+        dnf:finestra|pacman:finestra|zypper:finestra) echo qemu-ui-dbus ;;
+        *:finestra) ;;
         dnf:swtpm) echo swtpm swtpm-tools ;;
-        pacman:qemu) echo qemu-desktop ;;
-        zypper:qemu) echo qemu-x86 qemu-tools ;;
+        pacman:qemu) echo qemu-desktop qemu-ui-dbus ;;
+        zypper:qemu) echo qemu-x86 qemu-tools qemu-ui-dbus ;;
         zypper:ovmf) echo qemu-ovmf-x86_64 ;;
         dnf:ovmf|pacman:ovmf) echo edk2-ovmf ;;
         *) echo "$1" ;;
@@ -120,6 +122,7 @@ descrizione() {
         swtpm) echo "TPM 2.0: serve a Windows 11" ;;
         ovmf) echo "firmware UEFI e Secure Boot: serve a Windows 11 e alle macchine con UEFI" ;;
         virtiofsd) echo "cartelle condivise con gli ospiti Windows" ;;
+        finestra) echo "finestra delle macchine come VirtualBox, con menu, trascinamento e appunti" ;;
         glib-networking) echo "collegamenti sicuri: serve a controllare gli aggiornamenti di Bisarca" ;;
     esac
 }
@@ -129,6 +132,10 @@ presente() {
     case $1 in
         qemu) command -v qemu-system-x86_64 >/dev/null && command -v qemu-img >/dev/null ;;
         swtpm) command -v swtpm >/dev/null ;;
+        # Fedora, Arch e openSUSE mettono questa parte di QEMU in un pacchetto a sé; altrove
+        # (Debian, Ubuntu) se manca non si può aggiungere: lo dice la nota alla fine
+        finestra) case $G in dnf|pacman|zypper) ;; *) return 0 ;; esac
+            ! presente qemu || [ "$(versione_qemu)" -lt 9 ] || finestra_ok ;;
         glib-networking) ls /usr/lib/*/gio/modules/libgio*tls.so /usr/lib/*/gio/modules/libgioopenssl.so /usr/lib64/gio/modules/libgio*tls.so /usr/lib64/gio/modules/libgioopenssl.so /usr/lib/gio/modules/libgio*tls.so /usr/lib/gio/modules/libgioopenssl.so 2>/dev/null | grep -q . ;;
         ovmf) ls /usr/share/OVMF/OVMF_CODE*.fd /usr/share/edk2/ovmf/OVMF_CODE*.fd /usr/share/edk2/x64/OVMF_CODE*.fd /usr/share/qemu/ovmf-x86_64*code.bin 2>/dev/null | grep -q . ;;
         virtiofsd) for f in /usr/libexec/virtiofsd /usr/lib/qemu/virtiofsd /usr/lib/virtiofsd; do [ -x $f ] && return 0; done; command -v virtiofsd >/dev/null ;;
@@ -146,6 +153,8 @@ installa() {
 }
 
 versione_inclusa() { head -1 "$QUI/motore/VERSIONI.txt" | cut -d" " -f1,2; }
+versione_qemu() { V=$(qemu-system-x86_64 --version 2>/dev/null | sed -n '1s/.*version \([0-9]*\).*/\1/p'); echo "${V:-0}"; }
+finestra_ok() { qemu-system-x86_64 -display help 2>/dev/null | grep -qx dbus; }
 motore_c_e() { [ -x "$QUI/motore/bin/qemu-system-x86_64" ]; }
 motore_ok() { motore_c_e && "$QUI/motore/bin/qemu-system-x86_64" --version >/dev/null 2>&1; }
 
@@ -197,7 +206,7 @@ if [ $SCELTA = incluso ]; then
     echo "  ok      QEMU incluso: $(versione_inclusa)"
 else
     if presente qemu; then echo "  ok      QEMU del sistema"; else echo "  MANCA   QEMU"; VOGLIO=qemu; fi
-    for c in swtpm ovmf virtiofsd; do
+    for c in finestra swtpm ovmf virtiofsd; do
         if presente $c; then echo "  ok      $c"; continue; fi
         if [ -n "$COMPONENTI" ]; then
             case " $COMPONENTI " in *" $c "*) VOGLIO="$VOGLIO $c" ;; *) echo "  senza   $c ($(descrizione $c))" ;; esac
@@ -268,9 +277,9 @@ if [ $PROVA = 0 ]; then
     else
         presente qemu || { echo "QEMU del sistema non risulta installato (servono qemu-system-x86_64 e qemu-img)."; exit 1; }
         echo "Scelto con installa.sh: Bisarca usa QEMU del sistema e non la cartella motore/." > "$SEGNO"
-        V=$(qemu-system-x86_64 --version | sed -n '1s/.*version \([0-9]*\).*/\1/p')
+        V=$(versione_qemu)
         echo "  ok      QEMU $V del sistema"
-        if [ "${V:-0}" -lt 9 ] || ! qemu-system-x86_64 -display help 2>/dev/null | grep -qx dbus; then
+        if [ "$V" -lt 9 ] || ! finestra_ok; then
             echo "  NOTA    questo QEMU non permette la finestra di Bisarca (menu, trascinamento, appunti):"
             echo "          le macchine si aprono nella finestra di QEMU. Quello incluso la permette."
         fi

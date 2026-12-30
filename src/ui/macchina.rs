@@ -288,6 +288,9 @@ impl Finestra {
                 eprintln!("fotogrammi al secondo: {}", n.wrapping_sub(ultimi.replace(n)));
             }
             g.segui_il_file();
+            if g.vm.borrow().schermo.accelerazione_3d {
+                super::anteprima::dalla_finestra(&g.vm.borrow().uuid, g.schermo.texture());
+            }
             let g = g.clone();
             glib::spawn_future_local(async move {
                 let s = g.qmp.clone();
@@ -1738,6 +1741,7 @@ impl Finestra {
         let segno = self.qmp.with_file_name("salvataggio");
         let _ = std::fs::write(&segno, "");
         let (sock, file, g) = (self.qmp.clone(), esecuzione::file_stato(&self.percorso), self.clone());
+        let (vm, percorso) = (self.vm.borrow().clone(), self.percorso.clone());
         let fatto = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
         {
             let (fatto, barra) = (fatto.clone(), barra.downgrade());
@@ -1750,7 +1754,10 @@ impl Finestra {
             });
         }
         glib::spawn_future_local(async move {
-            let r = gio::spawn_blocking(move || esecuzione::salva_stato_con(&sock, &file, &fatto)).await.unwrap_or_else(|_| Err("errore interno".into()));
+            let r = gio::spawn_blocking(move || {
+                super::anteprima::fotografa(&vm, &sock, &percorso);
+                esecuzione::salva_stato_con(&sock, &file, &fatto)
+            }).await.unwrap_or_else(|_| Err("errore interno".into()));
             attesa.destroy();
             if let Err(e) = r {
                 let _ = std::fs::remove_file(segno);

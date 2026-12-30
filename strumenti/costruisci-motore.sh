@@ -90,7 +90,7 @@ if [ ! -x "$ST/bisarca-qemu/bin/qemu-system-x86_64" ]; then
     # solo x86_64, senza debug; tutto ciò che Bisarca usa
     PKG_CONFIG_PATH="$SP/lib/pkgconfig:$SP/share/pkgconfig" ../configure --python="$T/py312/python/bin/python3" --target-list=x86_64-softmmu --prefix=/bisarca-qemu \
         --enable-kvm --enable-gtk --enable-sdl --enable-slirp --enable-libusb --enable-usb-redir \
-        --enable-linux-aio --enable-linux-io-uring --enable-pa --enable-alsa --enable-virtfs \
+        --disable-curses --enable-linux-aio --enable-linux-io-uring --enable-pa --enable-alsa --enable-virtfs \
         --enable-vhost-user --enable-seccomp --enable-cap-ng --enable-zstd --enable-numa \
         --extra-cflags="-ffile-prefix-map=$RADICE=/bisarca" \
         --enable-spice --enable-spice-protocol --enable-opengl --enable-tpm --enable-tools --disable-docs --disable-debug-info --disable-werror
@@ -141,7 +141,8 @@ cp "$F/usr/share/OVMF/OVMF_CODE_4M.fd" "$F/usr/share/OVMF/OVMF_VARS_4M.fd" \
 # Librerie: si includono quelle che su altre distribuzioni possono mancare o
 # avere un altro nome; restano del sistema glibc, glib/GTK, X11/Wayland,
 # driver grafici (GL, gbm, drm), audio di base (ALSA, PulseAudio), udev, PAM.
-ESCLUSE='^(linux-vdso|ld-linux|libc\.|libm\.|libdl\.|libpthread|librt\.|libresolv|libgcc_s|libstdc\+\+|libglib-|libgobject-|libgio-|libgmodule-|libgthread-|libgtk-|libgdk-|libgdk_pixbuf|libcairo|libpango|libatk|libatspi|libharfbuzz|libfontconfig|libfreetype|libX|libxcb|libxkb|libwayland|libGL|libEGL|libgbm|libdrm|libasound|libpulse|libsystemd|libudev|libpam|libaudit|libselinux|libapparmor|libdbus|libz\.|libexpat|libffi|libpcre|libmount|libblkid|libuuid|libcap\.|libgcrypt|libgpg-error|liblzma|liblz4|libzstd|libtinfo|libncurses)'
+# libXss (la chiede SDL) invece si include: Fedora e altre non l'hanno di partenza.
+ESCLUSE='^(linux-vdso|ld-linux|libc\.|libm\.|libdl\.|libpthread|librt\.|libresolv|libgcc_s|libstdc\+\+|libglib-|libgobject-|libgio-|libgmodule-|libgthread-|libgtk-|libgdk-|libgdk_pixbuf|libcairo|libpango|libatk|libatspi|libharfbuzz|libfontconfig|libfreetype|libX[^s]|libxcb|libxkb|libwayland|libGL|libEGL|libgbm|libdrm|libasound|libpulse|libsystemd|libudev|libpam|libaudit|libselinux|libapparmor|libdbus|libz\.|libexpat|libffi|libpcre|libmount|libblkid|libuuid|libcap\.|libgcrypt|libgpg-error|liblzma|liblz4|libzstd|libtinfo|libncurses)'
 aggiungi() {
     # solo le librerie chieste direttamente (NEEDED), non quelle che servono
     # alle librerie del sistema

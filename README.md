@@ -27,6 +27,7 @@ Versione portatile per Linux x86_64 (non serve installarla):
 1. Scompatta lo zip dove vuoi.
 2. Avvia `./bisarca`, oppure `./installa.sh` per controllare l'accelerazione KVM e aggiungere «Bisarca VM» al menu (senza sudo).
    Dopo la 0.7.0 `installa.sh` lascia anche scegliere fra QEMU incluso, quello già presente nel sistema e quello della distribuzione da scaricare (con TPM, UEFI e virtiofsd a scelta), e installa le librerie mancanti con apt, dnf, pacman o zypper, chiedendo prima.
+   Provato su Fedora Workstation 45 (GNOME, Wayland, SELinux attivo): con la prossima versione lo zip parte senza installare nulla.
 
 **Non serve installare altro**: lo zip (23 MB) contiene nella cartella `motore/` QEMU 11.2.0, swtpm 0.10.2 con
 libtpms 0.10.3 (TPM 2.0 per Windows 11), virtiofsd 1.15.0 e WinFsp 2.2 (cartelle condivise di Windows), spice-server 0.16.0 (appunti condivisi e scheda QXL), il firmware UEFI

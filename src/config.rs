@@ -86,6 +86,8 @@ pub struct Globale {
     pub dettagli_chiusi: Vec<String>,
     /// Riquadro Proprietà aperto nella scheda Istantanee.
     pub istantanee_proprieta: bool,
+    /// Ogni quanti millisecondi si aggiorna l'Anteprima (0 = mai).
+    pub anteprima_ms: u32,
     /// Gruppi dell'elenco delle macchine: ordine e stato aperto/chiuso.
     pub gruppi: Vec<crate::gruppi::GruppoSalvato>,
     /// File → Preferenze.
@@ -224,6 +226,7 @@ impl Default for Globale {
             lingua: "it".into(),
             dettagli_chiusi: Vec::new(),
             istantanee_proprieta: false,
+            anteprima_ms: 1000,
             registri: Default::default(),
             risorse: Default::default(),
             gruppi: Vec::new(),
@@ -502,6 +505,7 @@ pub fn elimina_vm(glob: &mut Globale, percorso: &Path, vm: &Vm) -> Vec<(PathBuf,
         crate::esecuzione::file_stato(percorso),
         crate::esecuzione::file_stato(percorso).with_extension("stato.tmp"),
         crate::caldo::file_dello_stato(percorso),
+        crate::ui::anteprima::file_salvata(percorso),
         crate::esecuzione::file_nvram(percorso),
         dir.join("tpm"),
         dir.join("Logs"),

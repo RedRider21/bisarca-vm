@@ -3113,7 +3113,10 @@ impl Gestore {
         let g = self.clone();
         let uuid = vm.uuid.clone();
         glib::spawn_future_local(async move {
-            let r = gio::spawn_blocking(move || esecuzione::salva_stato(&qmp, &file)).await.unwrap_or_else(|_| Err("errore interno".into()));
+            let r = gio::spawn_blocking(move || {
+                super::anteprima::fotografa(&vm, &qmp, &percorso);
+                esecuzione::salva_stato(&qmp, &file)
+            }).await.unwrap_or_else(|_| Err("errore interno".into()));
             if let Err(e) = r {
                 if let Some(s) = g.sessioni.borrow_mut().get_mut(&uuid) {
                     s.salvataggio = false;

@@ -488,7 +488,7 @@ spice-server 0.16.0 (scheda QXL) e spice-protocol 0.14.5 (appunti, `qemu-vdagent
 QEMU, chiave CEACC9E1…F108B584 di Michael Roth). QEMU 11 vuole Python ≥ 3.12 per compilare: si usa
 python-build-standalone 3.12.16 solo durante la compilazione. PipeWire nativo escluso (serve ≥ 0.3.60, Ubuntu
 22.04 ha 0.3.48): audio via PulseAudio. Librerie: si copiano solo le dipendenze dirette (NEEDED) non presenti
-su ogni desktop; restano del sistema glibc, GLib/GTK3, X11/Wayland, GL/gbm/drm, ALSA/PulseAudio, udev, PAM,
+su ogni desktop (dal 30/12 anche libXss, che Fedora non ha di partenza); restano del sistema glibc, GLib/GTK3, X11/Wayland, GL/gbm/drm, ALSA/PulseAudio, udev, PAM,
 ncurses. rpath `$ORIGIN/../lib` con patchelf. Provato su Debian 12 e 13 pulite (container): mancano solo
 librerie del desktop. `src/motore.rs`: cartella del motore ($BISARCA_MOTORE, `motore/` accanto
 all'eseguibile, `../terzi/motore` in sviluppo); `programma()` per qemu-system-x86_64, qemu-img, qemu-io, swtpm;
@@ -777,3 +777,11 @@ e si installa al primo accesso. Prova: `caldo::test::windows_vero` (`BISARCA_SOL
 ## PAE/NX (30/12/2026)
 VirtualBox scrive `PAE enabled="false"` anche per i sistemi a 64 bit, dove però NX resta sempre attivo. Senza NX il firmware UEFI si blocca
 prima di mostrare qualcosa: `-nx` si passa solo a 32 bit con BIOS. Prova: `vbox_file::test::windows_da_virtualbox`.
+
+## Prova su Fedora Workstation 45 e Anteprima (30/12/2026)
+- Zip provato nel sistema live (GNOME su Wayland, SELinux attivo): mancava solo `libXss` (la chiede SDL), ora inclusa; QEMU compilato senza curses,
+  che dava avvisi di versione. Provati: installatore, gestore, procedura Nuova, finestra, tastiera, schermo intero, stato salvato, rete solo host
+  (programma di rete installato con pkexec), QEMU 11.1.2 di Fedora. Fedora, Arch e openSUSE danno lo schermo D-Bus in `qemu-ui-dbus`: l'installatore lo propone.
+- Anteprima dal vivo (`src/ui/anteprima.rs`): `screendump` rimpicciolito; con il 3D QEMU risponde «no surface» e la dà la finestra della macchina.
+  Con lo stato salvato resta `<nome>.stato.png`, mai per le macchine cifrate.
+- La casella dell'installazione non presidiata si attiva solo se la ISO è riconosciuta.

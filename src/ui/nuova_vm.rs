@@ -197,6 +197,8 @@ struct Procedura {
     /// Edizioni di Windows nella ISO: (indice, nome).
     edizioni: RefCell<Vec<(u32, String)>>,
     procedi_np: gtk::CheckButton,
+    /// La ISO scelta è di un sistema conosciuto (se no si installa a mano).
+    iso_nota: Cell<bool>,
     // non presidiata
     corpo_np: gtk::Box,
     utente: gtk::Entry,
@@ -352,7 +354,7 @@ impl Procedura {
         }
         self.fine.set_sensitive(errori.is_empty());
         // installazione non presidiata: solo con ISO di un sistema supportato
-        let possibile = !self.iso.text().trim().is_empty() && so::supporta_non_presidiata(self.tipo.get().id);
+        let possibile = self.iso_nota.get() && !self.iso.text().trim().is_empty() && so::supporta_non_presidiata(self.tipo.get().id);
         self.procedi_np.set_sensitive(possibile);
         self.corpo_np.set_sensitive(possibile && self.procedi_np.is_active());
         let windows = self.tipo.get().famiglia == "Microsoft Windows";
@@ -486,6 +488,7 @@ impl Procedura {
     fn iso_scelta(&self) {
         let t = self.iso.text().to_string();
         let p = Path::new(t.trim());
+        self.iso_nota.set(false);
         if p.is_file() {
             let etichetta = supporti::etichetta_iso(p).unwrap_or_default();
             let nome_file = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -497,6 +500,7 @@ impl Procedura {
             let prima = edizioni.first().map(|e| e.1.clone()).unwrap_or_default();
             *self.edizioni.borrow_mut() = edizioni;
             let trovato = so::indovina(&nome_file).or_else(|| so::indovina(&etichetta)).or_else(|| so::indovina(&prima));
+            self.iso_nota.set(trovato.is_some());
             if let Some(tipo) = trovato {
                 if tipo.id != self.tipo.get().id {
                     if let Some(s) = self.so.borrow().as_ref() {
@@ -504,7 +508,7 @@ impl Procedura {
                     }
                 }
             }
-            self.procedi_np.set_active(so::supporta_non_presidiata(self.tipo.get().id));
+            self.procedi_np.set_active(trovato.is_some() && so::supporta_non_presidiata(self.tipo.get().id));
         }
         self.verifica();
     }
@@ -856,6 +860,7 @@ pub fn apri(padre: &gtk::Window, creata: Rc<dyn Fn(String)>) {
         edizione,
         edizioni: RefCell::new(Vec::new()),
         procedi_np,
+        iso_nota: Cell::new(false),
         corpo_np,
         utente,
         password,

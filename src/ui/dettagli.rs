@@ -284,21 +284,7 @@ fn parte_alta(vm: &Vm) -> gtk::Box {
     t.add_css_class("titolo-sezione");
     testa.append(&t);
     anteprima.append(&testa);
-    let cornice = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    cornice.add_css_class("anteprima-cornice");
-    cornice.set_halign(gtk::Align::Center);
-    cornice.set_valign(gtk::Align::Start);
-    cornice.set_margin_start(6);
-    cornice.set_margin_end(6);
-    // L'etichetta stessa fa da schermo: nessun figlio con vexpand, che in GTK4
-    // si propagherebbe ai contenitori e allungherebbe tutta la riga.
-    let schermo = gtk::Label::new(Some(&vm.nome));
-    schermo.add_css_class("anteprima-schermo");
-    schermo.set_size_request(200, 112);
-    schermo.set_wrap(true);
-    schermo.set_justify(gtk::Justification::Center);
-    cornice.append(&schermo);
-    anteprima.append(&cornice);
+    anteprima.append(&super::anteprima::cornice(vm));
     alto.append(&anteprima);
     alto
 }

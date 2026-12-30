@@ -344,6 +344,9 @@ pub fn ripristina(percorso: &Path, uuid: &str, chiavi: &Chiavi) -> Result<(), St
     if i.online {
         prova(fs::rename(&stato_nuovo, file_stato(percorso)), &stato_nuovo);
         let _ = fs::copy(accessorio(&vm, percorso, uuid, "stato.json"), caldo::file_dello_stato(percorso));
+        if !vm.cifra_dischi {
+            let _ = fs::copy(accessorio(&vm, percorso, uuid, "png"), crate::ui::anteprima::file_salvata(percorso));
+        }
     }
     let nv = accessorio(&vm, percorso, uuid, "nvram");
     if nv.is_file() {
