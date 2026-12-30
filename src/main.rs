@@ -13,7 +13,7 @@ mod componenti;
 mod config;
 mod clonazione;
 mod cripta;
-#[cfg(unix)]
+#[cfg_attr(windows, path = "egl_windows.rs")]
 mod egl;
 mod esecuzione;
 mod gruppi;
@@ -41,24 +41,22 @@ mod vbox;
 mod vbox_file;
 mod strati;
 mod xml;
-#[cfg(unix)]
+mod presa;
+#[cfg_attr(windows, path = "puntatore_windows.rs")]
 mod puntatore_x11;
-#[cfg(unix)]
 mod schermo_dbus;
 mod scorciatoia;
+#[cfg(windows)]
+mod sistema_windows;
 mod so;
 mod spostamento;
 mod supporti;
 mod tasti;
-#[cfg(unix)]
 mod trascina;
-#[cfg(unix)]
 mod gestore_file;
-#[cfg(unix)]
 #[path = "../ospite/file.rs"]
 #[allow(dead_code)] // una parte serve solo all'aiutante dell'ospite
 mod file;
-#[cfg(unix)]
 mod appunti;
 mod udf;
 mod usb;
@@ -128,7 +126,6 @@ fn main() -> glib::ExitCode {
         };
     }
     // canale degli appunti di una macchina (lo avvia Bisarca)
-    #[cfg(unix)]
     if arg.get(1).map(String::as_str) == Some("--appunti") {
         return match appunti::da_riga(std::path::Path::new(arg.get(2).map(String::as_str).unwrap_or_default())) {
             Ok(()) => glib::ExitCode::SUCCESS,
@@ -139,7 +136,6 @@ fn main() -> glib::ExitCode {
         };
     }
     // finestra di una macchina accesa (la avvia Bisarca)
-    #[cfg(unix)]
     if arg.get(1).map(String::as_str) == Some("--finestra") {
         return ui::macchina::esegui(arg.get(2).map(String::as_str).unwrap_or_default());
     }

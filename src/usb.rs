@@ -12,7 +12,6 @@
 //!   l'accesso all'utente collegato al computer (`uaccess`), installata una
 //!   volta sola con pkexec.
 
-use std::path::PathBuf;
 
 use crate::vm::FiltroUsb;
 
@@ -69,7 +68,7 @@ impl Dispositivo {
 
 /// Dispositivi USB collegati, hub esclusi, in ordine di bus e indirizzo.
 pub fn collegati() -> Vec<Dispositivo> {
-    let mut v = Vec::new();
+    let mut v: Vec<Dispositivo> = Vec::new();
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::fs::read_dir("/sys/bus/usb/devices") {
         for e in dir.flatten() {
@@ -81,7 +80,7 @@ pub fn collegati() -> Vec<Dispositivo> {
             }
             let bus: u32 = leggi("busnum").parse().unwrap_or(0);
             let indirizzo: u32 = leggi("devnum").parse().unwrap_or(0);
-            let nodo = PathBuf::from(format!("/dev/bus/usb/{bus:03}/{indirizzo:03}"));
+            let nodo = std::path::PathBuf::from(format!("/dev/bus/usb/{bus:03}/{indirizzo:03}"));
             let accessibile = std::fs::OpenOptions::new().read(true).write(true).open(&nodo).is_ok();
             v.push(Dispositivo {
                 produttore: leggi("manufacturer"),

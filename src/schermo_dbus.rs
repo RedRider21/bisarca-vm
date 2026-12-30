@@ -7,8 +7,9 @@
 //! Tutte le chiamate a QEMU sono asincrone: QEMU a sua volta ci interroga
 //! mentre registra gli schermi e una nostra attesa lo bloccherebbe.
 
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::net::UnixStream;
+use crate::presa::UnixStream;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -32,18 +33,32 @@ const XML_ASCOLTO: &str = r#"<node>
  <method name="ScanoutMap"><arg type="h" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/></method>
  <method name="UpdateMap"><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
 </interface>
+<interface name="org.qemu.Display1.Listener.Win32.Map">
+ <method name="ScanoutMap"><arg type="t" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/></method>
+ <method name="UpdateMap"><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+</interface>
 <interface name="org.qemu.Display1.Listener.Unix.ScanoutDMABUF2">
  <method name="ScanoutDMABUF2"><arg type="ah" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="au" direction="in"/><arg type="au" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/><arg type="t" direction="in"/><arg type="b" direction="in"/></method>
 </interface>
 </node>"#;
 
+/// Modi più veloci di ricevere l'immagine, che QEMU usa se li offriamo.
+#[cfg(unix)]
+const FACOLTATIVE: &[&str] = &["org.qemu.Display1.Listener.Unix.Map", "org.qemu.Display1.Listener.Unix.ScanoutDMABUF2"];
+#[cfg(windows)]
+const FACOLTATIVE: &[&str] = &["org.qemu.Display1.Listener.Win32.Map"];
+
 /// Memoria dell'immagine: copiata dai messaggi o condivisa con QEMU.
 pub enum Memoria {
     Copia(Vec<u8>),
+    #[cfg(unix)]
     Condivisa { base: *mut libc::c_void, lunga: usize, inizio: usize },
+    #[cfg(windows)]
+    Condivisa { vista: crate::sistema_windows::Vista, inizio: usize },
 }
 
 impl Memoria {
+    #[cfg(unix)]
     fn condivisa(fd: OwnedFd, inizio: usize, byte: usize) -> Option<Memoria> {
         let lunga = inizio + byte;
         // un file più corto del dichiarato farebbe morire il processo (SIGBUS)
@@ -57,11 +72,15 @@ impl Memoria {
     pub fn dati(&self) -> &[u8] {
         match self {
             Memoria::Copia(v) => v,
+            #[cfg(windows)]
+            Memoria::Condivisa { vista, inizio } => &vista.dati()[*inizio..],
+            #[cfg(unix)]
             Memoria::Condivisa { base, lunga, inizio } => unsafe { std::slice::from_raw_parts((*base as *const u8).add(*inizio), lunga - inizio) },
         }
     }
 }
 
+#[cfg(unix)]
 impl Drop for Memoria {
     fn drop(&mut self) {
         if let Memoria::Condivisa { base, lunga, .. } = self {
@@ -160,8 +179,7 @@ struct Turno(std::fs::File);
 impl Turno {
     fn aspetta(run: &Path) -> Result<Turno, String> {
         let f = std::fs::File::options().create(true).truncate(false).write(true).open(run.join("schermo.turno")).map_err(e)?;
-        while unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
-            let err = std::io::Error::last_os_error();
+        while let Err(err) = f.lock() {
             if err.kind() != std::io::ErrorKind::Interrupted {
                 return Err(e(err));
             }
@@ -172,12 +190,14 @@ impl Turno {
 
 impl Drop for Turno {
     fn drop(&mut self) {
-        unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+        let _ = self.0.unlock();
     }
 }
 
 pub struct Collegamento {
     conn: gio::DBusConnection,
+    #[cfg(windows)]
+    pid: u32,
     turno: std::cell::RefCell<Option<Turno>>,
     ascolti: std::cell::RefCell<Vec<gio::DBusConnection>>,
     segnali: std::cell::RefCell<Vec<gio::DBusProxy>>,
@@ -191,13 +211,16 @@ fn e(x: impl std::fmt::Display) -> String {
 fn consegna(qmp: &Path) -> Result<UnixStream, String> {
     let (nostro, suo) = UnixStream::pair().map_err(e)?;
     let mut q = crate::esecuzione::Qmp::connetti(qmp)?;
-    q.esegui_con_fd("getfd", serde_json::json!({ "fdname": "schermo" }), suo.as_raw_fd())?;
+    q.consegna("schermo", suo)?;
     q.esegui("add_client", serde_json::json!({ "protocol": "@dbus-display", "fdname": "schermo" }))?;
     Ok(nostro)
 }
 
 async fn connessione(s: UnixStream, in_attesa: bool) -> Result<gio::DBusConnection, String> {
+    #[cfg(unix)]
     let socket = gio::Socket::from_fd(OwnedFd::from(s)).map_err(e)?;
+    #[cfg(windows)]
+    let socket = unsafe { gio::Socket::from_raw_socket(s) }.map_err(e)?;
     let mut f = gio::DBusConnectionFlags::AUTHENTICATION_CLIENT;
     if in_attesa {
         f |= gio::DBusConnectionFlags::DELAY_MESSAGE_PROCESSING;
@@ -216,7 +239,12 @@ impl Collegamento {
         .map_err(|_| "errore interno".to_string())??;
         let conn = connessione(s, false).await?;
         conn.set_exit_on_close(false);
-        Ok(Rc::new(Collegamento { conn, turno: std::cell::RefCell::new(Some(turno)), ascolti: Default::default(), segnali: Default::default() }))
+        #[cfg(windows)]
+        let pid = std::fs::read_to_string(qmp.with_file_name("pid")).ok().and_then(|p| p.trim().parse().ok()).ok_or("non si sa quale processo è QEMU")?;
+        Ok(Rc::new(Collegamento {
+            #[cfg(windows)]
+            pid,
+            conn, turno: std::cell::RefCell::new(Some(turno)), ascolti: Default::default(), segnali: Default::default() }))
     }
 
     /// Finito di registrare gli ascolti: un altro si può collegare.
@@ -283,9 +311,9 @@ impl Collegamento {
         }
     }
 
-    /// Chiama `f` a ogni novità dello schermo.
-    pub async fn ascolta(&self, schermo: u32, f: Rc<dyn Fn(Evento)>) -> Result<(), String> {
-        let (nostro, suo) = UnixStream::pair().map_err(e)?;
+    /// Dà a QEMU il socket su cui raccontare lo schermo.
+    #[cfg(unix)]
+    async fn registra(&self, schermo: u32, suo: UnixStream) -> Result<(), String> {
         let fd = gio::UnixFDList::from_array([OwnedFd::from(suo)]);
         self.conn
             .call_with_unix_fd_list_future(
@@ -300,11 +328,37 @@ impl Collegamento {
                 Some(&fd),
             )
             .await
-            .map_err(e)?;
+            .map(drop)
+            .map_err(e)
+    }
+
+    #[cfg(windows)]
+    async fn registra(&self, schermo: u32, suo: UnixStream) -> Result<(), String> {
+        let info = suo.per_processo(self.pid).map_err(e)?;
+        self.conn
+            .call_future(
+                None,
+                &format!("{BASE}/Console_{schermo}"),
+                "org.qemu.Display1.Console",
+                "RegisterListener",
+                Some(&(info,).to_variant()),
+                None,
+                gio::DBusCallFlags::NONE,
+                10_000,
+            )
+            .await
+            .map(drop)
+            .map_err(e)
+    }
+
+    /// Chiama `f` a ogni novità dello schermo.
+    pub async fn ascolta(&self, schermo: u32, f: Rc<dyn Fn(Evento)>) -> Result<(), String> {
+        let (nostro, suo) = UnixStream::pair().map_err(e)?;
+        self.registra(schermo, suo).await?;
         let c = connessione(nostro, true).await?;
         c.set_exit_on_close(false);
         let nodo = gio::DBusNodeInfo::for_xml(XML_ASCOLTO).map_err(e)?;
-        for nome in ["org.qemu.Display1.Listener", "org.qemu.Display1.Listener.Unix.Map", "org.qemu.Display1.Listener.Unix.ScanoutDMABUF2"] {
+        for nome in std::iter::once("org.qemu.Display1.Listener").chain(FACOLTATIVE.iter().copied()) {
             let i = nodo.lookup_interface(nome).ok_or("interfaccia")?;
             let f = f.clone();
             c.register_object(&format!("{BASE}/Listener"), &i)
@@ -314,7 +368,7 @@ impl Collegamento {
                     }
                     inv.return_value(None);
                 })
-                .property(|_, _, _, _, _| ["org.qemu.Display1.Listener.Unix.Map", "org.qemu.Display1.Listener.Unix.ScanoutDMABUF2"].to_variant())
+                .property(|_, _, _, _, _| FACOLTATIVE.to_variant())
                 .build()
                 .map_err(e)?;
         }
@@ -381,12 +435,21 @@ fn leggi(metodo: &str, p: &Variant, inv: &gio::DBusMethodInvocation) -> Option<E
             Some(Evento::Immagine(Immagine { l: u(0), a: u(1), passo: u(2), formato: u(3) as u32, memoria: Memoria::Copia(byte(4)) }))
         }
         "ScanoutMap" if sensata(u(2), u(3), u(4), u(5)) => {
-            let fd = inv.message().unix_fd_list()?.get(p.child_value(0).get::<glib::variant::Handle>()?.0).ok()?;
-            let memoria = Memoria::condivisa(fd, u(1), u(4) * u(3))?;
+            #[cfg(unix)]
+            let memoria = {
+                let fd = inv.message().unix_fd_list()?.get(p.child_value(0).get::<glib::variant::Handle>()?.0).ok()?;
+                Memoria::condivisa(fd, u(1), u(4) * u(3))?
+            };
+            #[cfg(windows)]
+            let memoria = {
+                let _ = inv;
+                Memoria::Condivisa { vista: crate::sistema_windows::Vista::apri(p.child_value(0).get()?, u(1) + u(4) * u(3))?, inizio: u(1) }
+            };
             Some(Evento::Immagine(Immagine { l: u(2), a: u(3), passo: u(4), formato: u(5) as u32, memoria }))
         }
         "Update" => Some(Evento::Cambiata((n(0), n(1), n(2), n(3), u(4), byte(6)))),
         "UpdateMap" => Some(Evento::CambiataMappa(n(0), n(1), n(2), n(3))),
+        #[cfg(unix)]
         "ScanoutDMABUF" => {
             let fd = inv.message().unix_fd_list()?.get(p.child_value(0).get::<glib::variant::Handle>()?.0).ok()?;
             let (l, a) = (u(1) as u32, u(2) as u32);
@@ -400,6 +463,7 @@ fn leggi(metodo: &str, p: &Variant, inv: &gio::DBusMethodInvocation) -> Option<E
                 capovolta: p.child_value(6).get()?,
             }))
         }
+        #[cfg(unix)]
         "ScanoutDMABUF2" => {
             let fd = inv.message().unix_fd_list()?;
             let (inizi, passi): (Vec<u32>, Vec<u32>) = (p.child_value(5).get()?, p.child_value(6).get()?);
@@ -417,6 +481,7 @@ fn leggi(metodo: &str, p: &Variant, inv: &gio::DBusMethodInvocation) -> Option<E
                 capovolta: p.child_value(12).get()?,
             }))
         }
+        #[cfg(unix)]
         "UpdateDMABUF" => Some(Evento::CambiataDmabuf),
         "Disable" => Some(Evento::Spento),
         "MouseSet" => Some(Evento::Posizione(i(0), i(1), i(2) != 0)),

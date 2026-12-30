@@ -737,7 +737,7 @@ pub mod test {
     #[cfg(unix)]
     pub fn ospite(s: &Path, comando: &str) -> String {
         use std::io::{Read, Write};
-        let mut c = std::os::unix::net::UnixStream::connect(s).unwrap();
+        let mut c = crate::presa::UnixStream::connect(s).unwrap();
         c.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
         c.write_all(format!("echo INI\"\"ZIO; {comando}; echo FI\"\"NE\n").as_bytes()).unwrap();
         let (mut r, mut b) = (Vec::new(), [0u8; 4096]);

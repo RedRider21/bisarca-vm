@@ -772,7 +772,6 @@ fn ascolta(s: &mut (impl Read + Write), video: bool, schermo: &Mutex<Schermo>, l
 }
 
 /// Registra tutti gli schermi scelti finché la macchina è accesa. Bloccante.
-#[cfg(unix)]
 pub fn registra(lavoro: &Lavoro) -> Result<(), String> {
     let puntatori: Vec<Arc<Mutex<Puntatore>>> = lavoro.filmati.iter().map(|_| Default::default()).collect();
     if let Some(qmp) = lavoro.puntatore.clone() {
@@ -788,9 +787,8 @@ pub fn registra(lavoro: &Lavoro) -> Result<(), String> {
     if errori.is_empty() { Ok(()) } else { Err(errori.join("\n")) }
 }
 
-#[cfg(unix)]
 fn registra_schermo(p: &Parametri, puntatore: &Mutex<Puntatore>, angolo: bool) -> Result<(), String> {
-    use std::os::unix::net::UnixStream;
+    use crate::presa::UnixStream;
     let attesa = Instant::now();
     let mut s = loop {
         match UnixStream::connect(&p.socket) {
@@ -886,11 +884,6 @@ fn registra_schermo(p: &Parametri, puntatore: &Mutex<Puntatore>, angolo: bool) -
             prossimo = Instant::now();
         }
     }
-}
-
-#[cfg(not(unix))]
-pub fn registra(_p: &Lavoro) -> Result<(), String> {
-    Err("La registrazione su Windows arriverà con la tappa 3.".into())
 }
 
 /// `bisarca --registra <file.json>`.

@@ -87,10 +87,9 @@ fn leggi(run: &Path) -> Option<Parametri> {
 
 /// `bisarca --remoto <cartella>`: lavora finché le impostazioni restano le sue
 /// e la macchina è accesa.
-#[cfg(unix)]
 pub fn servi(run: &Path) -> Result<(), String> {
     use std::net::Shutdown;
-    use std::os::unix::net::UnixStream;
+    use crate::presa::UnixStream;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
 
@@ -151,17 +150,12 @@ pub fn servi(run: &Path) -> Result<(), String> {
     }
 }
 
-#[cfg(not(unix))]
-pub fn servi(_run: &Path) -> Result<(), String> {
-    Err("Lo schermo remoto su Windows arriverà con la tappa 3.".into())
-}
-
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod test {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpStream;
-    use std::os::unix::net::UnixListener;
+    use crate::presa::UnixListener;
 
     #[test]
     fn porta_verso_il_socket_e_si_ferma() {

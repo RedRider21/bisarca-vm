@@ -6,7 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::future::Future;
-use std::os::unix::net::UnixStream;
+use crate::presa::UnixStream;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;

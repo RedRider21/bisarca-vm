@@ -9,7 +9,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixStream;
+use crate::presa::UnixStream;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -50,16 +50,21 @@ pub(crate) struct Agente {
     r: BufReader<UnixStream>,
 }
 
-/// Blocco fra processi; dice se è riuscito.
-fn blocca(f: &fs::File, come: i32) -> bool {
-    loop {
-        if unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(f), come) } == 0 {
-            return true;
-        }
-        if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-            return false;
-        }
-    }
+#[cfg(unix)]
+fn eseguibile(p: &Path) -> bool {
+    fs::metadata(p).is_ok_and(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0)
+}
+
+/// Windows non ha il permesso di esecuzione: si guarda se è un programma o uno script di Linux.
+#[cfg(windows)]
+fn eseguibile(p: &Path) -> bool {
+    let mut b = [0; 4];
+    fs::File::open(p).and_then(|mut f| f.read(&mut b)).is_ok_and(|n| n >= 2 && (b.starts_with(b"#!") || &b == b"\x7fELF"))
+}
+
+/// Aspetta il proprio turno fra processi.
+fn blocca(f: &fs::File) {
+    while f.lock().is_err_and(|e| e.kind() == std::io::ErrorKind::Interrupted) {}
 }
 
 impl Agente {
@@ -67,9 +72,9 @@ impl Agente {
         let apri = |e: &str| fs::OpenOptions::new().create(true).append(true).open(sock.with_extension(e)).map_err(|e| e.to_string());
         let (turno, coda) = (apri("turno")?, apri("coda")?);
         // chi aspetta tiene la coda: così chi ha il canale sa se deve cederlo
-        blocca(&coda, libc::LOCK_EX);
-        blocca(&turno, libc::LOCK_EX);
-        blocca(&coda, libc::LOCK_UN);
+        blocca(&coda);
+        blocca(&turno);
+        let _ = coda.unlock();
         let muto = || "Il sistema ospite non risponde: per copiare i file vi deve essere installato e attivo l'agente QEMU (pacchetto qemu-guest-agent; in Windows è nel CD virtio-win).".to_string();
         let s = UnixStream::connect(sock).map_err(|e| e.to_string())?;
         let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
@@ -109,7 +114,7 @@ impl Agente {
         }
         self.da = Instant::now();
         // nessuno aspetta: scollegarsi costa tempo, e in Windows a volte una risposta
-        let libera = fs::File::open(self.sock.with_extension("coda")).is_ok_and(|f| blocca(&f, libc::LOCK_EX | libc::LOCK_NB));
+        let libera = fs::File::open(self.sock.with_extension("coda")).is_ok_and(|f| f.try_lock().is_ok());
         if libera {
             return Ok(());
         }
@@ -118,7 +123,7 @@ impl Agente {
 
     fn ricollega(&mut self) -> Result<(), String> {
         let _ = self.w.shutdown(std::net::Shutdown::Both);
-        blocca(&self.turno, libc::LOCK_UN);
+        let _ = self.turno.unlock();
         std::thread::sleep(Duration::from_millis(5));
         let sock = self.sock.clone();
         *self = Agente::collega(&sock).or_else(|_| Agente::collega(&sock))?;
@@ -332,7 +337,7 @@ pub(crate) fn deposita(a: &mut Agente, windows: bool, file: &[PathBuf], av: &Ava
     a.programma("/bin/chmod", &["-R", "u=rwX,go=rX", &lavoro])?;
     let eseguibili: Vec<String> = voci
         .iter()
-        .filter(|v| !v.2 && fs::metadata(&v.0).is_ok_and(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0))
+        .filter(|v| !v.2 && eseguibile(&v.0))
         .map(|v| nell_ospite(&v.1))
         .collect();
     for gruppo in eseguibili.chunks(200) {

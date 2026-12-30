@@ -26,9 +26,23 @@ pub fn qemu_sistema() -> &'static str {
     crate::motore::programma("qemu-system-x86_64")
 }
 
+/// Cartella dei file che vivono quanto una macchina accesa. In Windows quella di
+/// GLib è così lunga che i socket (al massimo 107 byte) non ci starebbero.
+pub fn cartella_runtime() -> PathBuf {
+    if cfg!(windows) { gtk::glib::user_data_dir().join("Bisarca").join("run") } else { gtk::glib::user_runtime_dir().join("bisarca") }
+}
+
+/// Termina di colpo un processo.
+pub fn termina_processo(pid: u32) {
+    #[cfg(unix)]
+    let _ = unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    #[cfg(windows)]
+    crate::sistema_windows::termina(pid);
+}
+
 /// Cartella di runtime di una VM (socket e PID).
 pub fn cartella_run(uuid: &str) -> PathBuf {
-    gtk::glib::user_runtime_dir().join("bisarca").join(uuid)
+    cartella_runtime().join(uuid)
 }
 
 /// Cartella del socket di swtpm: il profilo AppArmor di swtpm (Ubuntu, Mint,
@@ -107,7 +121,7 @@ impl Sessione {
             let _ = f.kill();
             let _ = f.wait();
         } else if processo_vivo(self.pid) {
-            let _ = Command::new("kill").arg("-9").arg(self.pid.to_string()).status();
+            termina_processo(self.pid);
         }
     }
 
@@ -137,17 +151,21 @@ fn processo_vivo(pid: u32) -> bool {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-fn processo_vivo(_pid: u32) -> bool {
-    false
-}
+#[cfg(windows)]
+use crate::sistema_windows::processo_vivo;
 
 /// Si ricollega a una VM lasciata accesa da un'apertura precedente del gestore.
 pub fn ricollega(vm: &Vm, percorso_vm: &Path) -> Option<Sessione> {
     let run = cartella_run(&vm.uuid);
     let pid: u32 = fs::read_to_string(run.join("pid")).ok()?.trim().parse().ok()?;
-    let cmd = fs::read_to_string(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-    if !processo_vivo(pid) || !cmd.contains("bisarca-vm") {
+    // il numero può essere passato a un altro programma: in Windows lo dice il
+    // socket, che risponde solo finché c'è QEMU
+    let nostro = if cfg!(windows) {
+        crate::presa::UnixStream::connect(run.join("qmp.sock")).is_ok()
+    } else {
+        fs::read_to_string(format!("/proc/{pid}/cmdline")).unwrap_or_default().contains("bisarca-vm")
+    };
+    if !processo_vivo(pid) || !nostro {
         return None;
     }
     // Installazione in corso: ci si rimette in ascolto degli eventi
@@ -178,12 +196,11 @@ fn metodo_da_nome(n: &str) -> Option<Metodo> {
 
 /// Legge in un thread gli eventi QMP dal socket dedicato e conserva i riavvii
 /// e gli spegnimenti dell'ospite ("RESET:guest-reset", "SHUTDOWN:guest-shutdown"...).
-#[cfg(unix)]
 fn ascolta_eventi(sock: PathBuf, eventi: Arc<Mutex<Vec<String>>>) {
     std::thread::spawn(move || {
         let inizio = Instant::now();
         let s = loop {
-            match std::os::unix::net::UnixStream::connect(&sock) {
+            match crate::presa::UnixStream::connect(&sock) {
                 Ok(s) => break s,
                 Err(_) if inizio.elapsed() < Duration::from_secs(15) => std::thread::sleep(Duration::from_millis(100)),
                 Err(_) => return,
@@ -213,9 +230,6 @@ fn ascolta_eventi(sock: PathBuf, eventi: Arc<Mutex<Vec<String>>>) {
         }
     });
 }
-
-#[cfg(not(unix))]
-fn ascolta_eventi(_sock: PathBuf, _eventi: Arc<Mutex<Vec<String>>>) {}
 
 /// Windows con UEFI: il CD di installazione mostra «Premi un tasto per avviare
 /// da CD o DVD» per pochi secondi. Come farebbe l'utente, si preme la barra
@@ -256,14 +270,8 @@ pub fn avvia(vm: &Vm, percorso_vm: &Path, schermata: Schermata, chiavi: &crate::
     r
 }
 
-#[cfg(unix)]
 fn egl_disponibile() -> bool {
     crate::egl::disponibile()
-}
-
-#[cfg(not(unix))]
-fn egl_disponibile() -> bool {
-    false
 }
 
 /// La macchina usa la finestra di Bisarca invece di quella di QEMU?
@@ -674,18 +682,22 @@ pub fn coda_registro(percorso_vm: &Path, righe: usize) -> String {
 // ------------------------------------------------------------------ QMP
 
 /// Connessione QMP: una per gruppo di comandi (il socket accetta un client alla volta).
-#[cfg(unix)]
 pub struct Qmp {
-    lettore: BufReader<std::os::unix::net::UnixStream>,
-    scrittore: std::os::unix::net::UnixStream,
+    lettore: BufReader<crate::presa::UnixStream>,
+    scrittore: crate::presa::UnixStream,
+    /// Processo di QEMU, dal file accanto al socket.
+    #[cfg(windows)]
+    pid: Option<u32>,
 }
 
-#[cfg(unix)]
 impl Qmp {
     pub fn connetti(sock: &Path) -> Result<Qmp, String> {
-        let s = std::os::unix::net::UnixStream::connect(sock).map_err(|e| format!("QMP: {e}"))?;
+        let s = crate::presa::UnixStream::connect(sock).map_err(|e| format!("QMP: {e}"))?;
         s.set_read_timeout(Some(Duration::from_secs(5))).ok();
-        let mut q = Qmp { scrittore: s.try_clone().map_err(|e| e.to_string())?, lettore: BufReader::new(s) };
+        let mut q = Qmp { scrittore: s.try_clone().map_err(|e| e.to_string())?, lettore: BufReader::new(s),
+            #[cfg(windows)]
+            pid: fs::read_to_string(sock.with_file_name("pid")).ok().and_then(|p| p.trim().parse().ok()),
+        };
         q.leggi()?; // saluto
         q.esegui("qmp_capabilities", json!({}))?;
         Ok(q)
@@ -699,9 +711,22 @@ impl Qmp {
         serde_json::from_str(&riga).map_err(|e| format!("QMP: {e}"))
     }
 
+    /// Consegna a QEMU un socket, che lui chiamerà `nome`.
+    #[cfg(unix)]
+    pub fn consegna(&mut self, nome: &str, s: crate::presa::UnixStream) -> Result<(), String> {
+        use std::os::fd::AsRawFd;
+        self.esegui_con_fd("getfd", json!({ "fdname": nome }), s.as_raw_fd()).map(drop)
+    }
+
+    #[cfg(windows)]
+    pub fn consegna(&mut self, nome: &str, s: crate::presa::UnixStream) -> Result<(), String> {
+        let info = s.per_processo(self.pid.ok_or("non si sa quale processo è QEMU")?).map_err(|e| e.to_string())?;
+        self.esegui("get-win32-socket", json!({ "info": gtk::glib::base64_encode(&info).as_str(), "fdname": nome })).map(drop)
+    }
+
     /// Come `esegui`, consegnando a QEMU anche un descrittore di file.
-    #[cfg(target_os = "linux")]
-    pub fn esegui_con_fd(&mut self, comando: &str, argomenti: Value, fd: std::os::fd::RawFd) -> Result<Value, String> {
+    #[cfg(unix)]
+    fn esegui_con_fd(&mut self, comando: &str, argomenti: Value, fd: std::os::fd::RawFd) -> Result<Value, String> {
         use std::os::fd::AsRawFd;
         let testo = format!("{}\n", json!({ "execute": comando, "arguments": argomenti }));
         let mut spazio = [0u64; 4]; // allineato per cmsghdr
@@ -749,7 +774,6 @@ impl Qmp {
 }
 
 /// Esegue un solo comando QMP.
-#[cfg(unix)]
 pub fn comando(sock: &Path, nome: &str, argomenti: Value) -> Result<Value, String> {
     Qmp::connetti(sock)?.esegui(nome, argomenti)
 }
@@ -757,7 +781,6 @@ pub fn comando(sock: &Path, nome: &str, argomenti: Value) -> Result<Value, Strin
 /// Porta i dispositivi USB passati alla macchina a essere esattamente
 /// `voluti` (id QEMU, bus, indirizzo): toglie quelli in più, aggiunge i nuovi
 /// sulla prima libera di `porte` (`qemu::porte_host_usb`; finite quelle sceglie QEMU).
-#[cfg(unix)]
 pub fn allinea_usb(sock: &Path, voluti: &[(String, u32, u32)], porte: &[usize]) -> Result<(), String> {
     let mut q = Qmp::connetti(sock)?;
     let presenti: Vec<String> = q
@@ -793,30 +816,18 @@ pub fn allinea_usb(sock: &Path, voluti: &[(String, u32, u32)], porte: &[usize]) 
     Ok(())
 }
 
-#[cfg(not(unix))]
-pub fn allinea_usb(_sock: &Path, _voluti: &[(String, u32, u32)], _porte: &[usize]) -> Result<(), String> {
-    Err("USB a caldo su Windows non ancora disponibile".into())
-}
-
-#[cfg(not(unix))]
-pub fn comando(_sock: &Path, _nome: &str, _argomenti: Value) -> Result<Value, String> {
-    Err("QMP su Windows non ancora disponibile".into())
-}
-
 /// Comando al QEMU Guest Agent dell'ospite (protocollo JSON come QMP, senza
 /// saluto). `None` se l'agente non risponde (non installato o sistema non partito).
 // per ora usato dalle prove; servirà alla finestra della VM (tappa 2: IP, spegnimento)
 #[allow(dead_code)]
-#[cfg(unix)]
 pub fn agente(sock: &Path, comando: &str) -> Option<Value> {
     agente_con(sock, comando, json!({}))
 }
 
 /// Come [`agente`], con argomenti.
 #[allow(dead_code)]
-#[cfg(unix)]
 pub fn agente_con(sock: &Path, comando: &str, argomenti: Value) -> Option<Value> {
-    let s = std::os::unix::net::UnixStream::connect(sock).ok()?;
+    let s = crate::presa::UnixStream::connect(sock).ok()?;
     s.set_read_timeout(Some(Duration::from_secs(3))).ok();
     let mut w = s.try_clone().ok()?;
     let mut r = BufReader::new(s);
@@ -840,17 +851,7 @@ pub fn agente_con(sock: &Path, comando: &str, argomenti: Value) -> Option<Value>
 }
 
 #[allow(dead_code)]
-#[cfg(not(unix))]
-pub fn agente(_sock: &Path, _comando: &str) -> Option<Value> {
-    None
-}
-
 #[allow(dead_code)]
-#[cfg(not(unix))]
-pub fn agente_con(_sock: &Path, _comando: &str, _argomenti: Value) -> Option<Value> {
-    None
-}
-
 /// "running", "paused", "inmigrate", "postmigrate", "shutdown", ...
 pub fn stato(sock: &Path) -> Option<String> {
     comando(sock, "query-status", json!({})).ok()?.get("status")?.as_str().map(String::from)
@@ -889,13 +890,11 @@ pub fn applica_cavi(sock: &Path, vm: &Vm) {
 
 /// Salva lo stato della macchina in un file e chiude QEMU (bloccante: va
 /// chiamata fuori dal thread grafico).
-#[cfg(unix)]
 pub fn salva_stato(sock: &Path, file: &Path) -> Result<(), String> {
     salva_stato_con(sock, file, &std::sync::atomic::AtomicU32::new(0))
 }
 
 /// Come `salva_stato`; in `fatto` la percentuale di memoria già salvata.
-#[cfg(unix)]
 pub fn salva_stato_con(sock: &Path, file: &Path, fatto: &std::sync::atomic::AtomicU32) -> Result<(), String> {
     match salva_stato_una_volta(sock, file, fatto) {
         // QEMU non salva lo stato con una cartella virtio-9p montata
@@ -924,7 +923,6 @@ pub fn salva_stato_con(sock: &Path, file: &Path, fatto: &std::sync::atomic::Atom
 
 /// Smonta nell'ospite Linux tutte le cartelle virtio-9p (agente ospite) e
 /// aspetta la fine del comando. `false` se l'agente non risponde.
-#[cfg(unix)]
 pub fn smonta_cartelle(qga: &Path) -> bool {
     nell_ospite(qga, "for m in $(awk '$3==\"9p\"{print $2}' /proc/mounts); do umount \"$m\" || umount -l \"$m\"; done; sync")
 }
@@ -950,7 +948,6 @@ fn nell_ospite(qga: &Path, script: &str) -> bool {
     false
 }
 
-#[cfg(unix)]
 fn salva_stato_una_volta(sock: &Path, file: &Path, fatto: &std::sync::atomic::AtomicU32) -> Result<(), String> {
     let mut q = Qmp::connetti(sock)?;
     q.esegui("stop", json!({}))?;
@@ -1029,11 +1026,6 @@ pub fn togli_stato(file: &Path) {
 /// Una macchina avviata da una versione senza modifiche a caldo.
 fn caldo_vecchio(vm: &Vm) -> crate::caldo::Accesa {
     crate::caldo::Accesa { cartelle: vm.cartelle_condivise.clone(), uscita: vm.audio.uscita, ingresso: vm.audio.ingresso, ..Default::default() }
-}
-
-#[cfg(not(unix))]
-pub fn salva_stato(_sock: &Path, _file: &Path) -> Result<(), String> {
-    Err("non ancora disponibile su Windows".into())
 }
 
 // ------------------------------------------------------- cartelle condivise
@@ -1127,23 +1119,16 @@ exit $esito"#,
 }
 
 /// Quante cartelle ha montato Bisarca nell'ospite Windows (dopo un riavvio, nessuna).
-#[cfg(unix)]
 fn montate_in_windows(a: &mut crate::trascina::Agente) -> Option<usize> {
     let t = a.programma_entro("C:\\Program Files (x86)\\WinFsp\\bin\\launchctl-x64.exe", &["list"], 20).ok()?;
     Some(t.lines().filter(|r| r.starts_with("BisarcaVM ")).count())
 }
 
 /// Monta le cartelle nell'ospite Windows, se non lo sono già tutte.
-#[cfg(unix)]
 pub fn monta_cartelle_windows(qga: &Path, script: &str, quante: usize) -> bool {
     let Ok(mut a) = crate::trascina::Agente::collega(qga) else { return false };
     montate_in_windows(&mut a) == Some(quante)
         || a.programma_entro("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], 90).is_ok()
-}
-
-#[cfg(not(unix))]
-pub fn monta_cartelle_windows(_qga: &Path, _script: &str, _quante: usize) -> bool {
-    false
 }
 
 /// Esegue lo script di montaggio con il QEMU Guest Agent. `false` se l'agente

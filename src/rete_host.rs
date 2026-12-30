@@ -569,7 +569,7 @@ mod linux {
     use std::fs::File;
     use std::io::{self, Error, Read, Write};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::os::unix::net::UnixStream;
+    use crate::presa::UnixStream;
     use std::process::{Command, Stdio};
     use std::sync::mpsc::Receiver;
     use std::sync::{Arc, Mutex};

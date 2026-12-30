@@ -1717,8 +1717,8 @@ impl Finestra {
         let pid = std::fs::read_to_string(self.qmp.with_file_name("pid")).unwrap_or_default();
         let g = self.clone();
         glib::timeout_add_local_once(std::time::Duration::from_secs(10), move || {
-            if let (false, Ok(p)) = (g.finita.get(), pid.trim().parse::<i32>()) {
-                unsafe { libc::kill(p, libc::SIGKILL) };
+            if let (false, Ok(p)) = (g.finita.get(), pid.trim().parse::<u32>()) {
+                crate::esecuzione::termina_processo(p);
             }
         });
     }

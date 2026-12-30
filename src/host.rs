@@ -108,7 +108,7 @@ impl UnitaOttica {
 
 /// Lettori ottici del computer (Linux: /sys/block/sr*).
 pub fn unita_ottiche() -> Vec<UnitaOttica> {
-    let mut v = Vec::new();
+    let mut v: Vec<UnitaOttica> = Vec::new();
     #[cfg(target_os = "linux")]
     if let Ok(voci) = std::fs::read_dir("/sys/block") {
         for e in voci.flatten() {

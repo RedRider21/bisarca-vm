@@ -193,7 +193,6 @@ impl Lettore {
         p
     }
 
-    #[cfg(unix)]
     fn leggi_qmp(&mut self, p: &mut Punto) {
         let Ok(mut q) = esecuzione::Qmp::connetti(&self.run.join("qmp.sock")) else { return };
         let d = q.esegui("query-blockstats", json!({})).ok().and_then(|v| dischi(&v));
@@ -216,9 +215,6 @@ impl Lettore {
         p.uscite = u.map(|n| Conta::da(n, prima.and_then(|x| x.uscite).map(|q| (q, passati))));
         self.qmp = Some(Prima { quando: ora, disco: d, rete: r, uscite: u });
     }
-
-    #[cfg(not(unix))]
-    fn leggi_qmp(&mut self, _p: &mut Punto) {}
 
     /// L'agente può mancare o essere occupato: si chiede a parte, senza far
     /// aspettare il resto, e più di rado se non risponde.
@@ -288,8 +284,8 @@ fn spazio(p: &Path) -> (u64, u64) {
 }
 
 #[cfg(not(unix))]
-fn spazio(_p: &Path) -> (u64, u64) {
-    (0, 0)
+fn spazio(p: &Path) -> (u64, u64) {
+    crate::sistema_windows::spazio(p).unwrap_or_default()
 }
 
 #[derive(Default)]

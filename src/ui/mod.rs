@@ -14,7 +14,6 @@ pub mod icone_menu;
 pub mod importa;
 pub mod esporta;
 pub mod impostazioni;
-#[cfg(unix)]
 pub mod macchina;
 pub mod inoltro;
 pub mod istantanee;
@@ -23,16 +22,12 @@ pub mod modalita;
 pub mod nuova_vm;
 pub mod password;
 pub mod preferenze;
-#[cfg(unix)]
 pub mod schermo;
 pub mod registri;
 pub mod risorse;
 pub mod scorciatoie;
-#[cfg(unix)]
 pub mod gestore_file;
-#[cfg(unix)]
 pub mod appunti;
-#[cfg(unix)]
 pub mod uscita_file;
 pub mod strumento_estensioni;
 pub mod strumento_rete;

@@ -421,8 +421,8 @@ pub fn spazio_libero(p: &Path) -> Option<u64> {
 }
 
 #[cfg(not(unix))]
-pub fn spazio_libero(_p: &Path) -> Option<u64> {
-    None
+pub fn spazio_libero(p: &Path) -> Option<u64> {
+    crate::sistema_windows::spazio(p).map(|s| s.1)
 }
 
 /// Dischi che hanno cambiato file (vecchio → nuovo): erano in un altro formato.

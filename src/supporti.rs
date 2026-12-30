@@ -228,6 +228,19 @@ pub fn scrivibile<T>(p: &Path, f: impl FnOnce() -> T) -> T {
             }
         }
     }
+    #[cfg(windows)]
+    if let Ok(m) = std::fs::metadata(p) {
+        if m.permissions().readonly() {
+            let mut pieni = m.permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            pieni.set_readonly(false);
+            if std::fs::set_permissions(p, pieni).is_ok() {
+                let r = f();
+                let _ = std::fs::set_permissions(p, m.permissions());
+                return r;
+            }
+        }
+    }
     f()
 }
 

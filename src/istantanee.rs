@@ -32,31 +32,23 @@ struct Blocco(#[allow(dead_code)] Option<fs::File>);
 
 /// Si toglie il blocco in modo esplicito: chiudere il file non basta se in quel
 /// momento un altro thread sta avviando un programma, che ne eredita una copia.
-#[cfg(unix)]
 impl Drop for Blocco {
     fn drop(&mut self) {
-        use std::os::fd::AsRawFd;
         if let Some(d) = &self.0 {
-            unsafe { libc::flock(d.as_raw_fd(), libc::LOCK_UN) };
+            let _ = d.unlock();
         }
     }
 }
 
 fn blocca(percorso: &Path) -> Result<Blocco, String> {
-    #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        let d = fs::File::open(percorso.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
-        if unsafe { libc::flock(d.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err("È già in corso un'operazione sulle istantanee di questa macchina: riprova quando è finita.".into());
-        }
-        Ok(Blocco(Some(d)))
+    let dir = percorso.parent().unwrap_or(Path::new("."));
+    // Windows non apre le cartelle come file
+    let d = if cfg!(windows) { fs::File::options().create(true).append(true).open(dir.join(".istantanee.turno")) } else { fs::File::open(dir) };
+    let d = d.map_err(|e| e.to_string())?;
+    if d.try_lock().is_err() {
+        return Err("È già in corso un'operazione sulle istantanee di questa macchina: riprova quando è finita.".into());
     }
-    #[cfg(not(unix))]
-    {
-        let _ = percorso;
-        Ok(Blocco(None))
-    }
+    Ok(Blocco(Some(d)))
 }
 
 pub fn cartella(vm: &Vm, percorso: &Path) -> PathBuf {
@@ -551,8 +543,14 @@ fn rendi_scrivibile(p: &Path) {
             }
         }
     }
-    #[cfg(not(unix))]
-    let _ = p;
+    #[cfg(windows)]
+    if let Ok(mut m) = fs::metadata(p).map(|m| m.permissions()) {
+        if m.readonly() {
+            #[allow(clippy::permissions_set_readonly_false)]
+            m.set_readonly(false);
+            let _ = fs::set_permissions(p, m);
+        }
+    }
 }
 
 /// Nome e descrizione (scheda Proprietà).
@@ -639,7 +637,6 @@ pub fn allinea(g: &mut Globale, vm: &Vm, tolti: &[String]) {
 }
 
 /// Le parti che chiedono a QEMU di lavorare mentre la macchina va.
-#[cfg(unix)]
 mod vivo {
     use super::*;
     use crate::esecuzione::{cartella_run, smonta_cartelle};
@@ -897,18 +894,6 @@ mod vivo {
             let _ = q(s, "blockdev-del", json!({ "node-name": n["node-name"] }));
         }
         Ok(())
-    }
-}
-
-#[cfg(not(unix))]
-mod vivo {
-    use super::*;
-    const NO: &str = "Su Windows le istantanee si fanno per ora a macchina spenta.";
-    pub fn crea(_vm: &Vm, _p: &Path, _u: &str, _d: &[Nuovo], _av: Avanzamento) -> Result<Option<String>, String> {
-        Err(NO.into())
-    }
-    pub fn fondi(_vm: &Vm, _d: &str, _f: &str, _av: &dyn Fn(f64)) -> Result<(), String> {
-        Err(NO.into())
     }
 }
 

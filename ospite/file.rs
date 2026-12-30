@@ -5,13 +5,81 @@
 //! solo libreria standard.
 
 use std::fs;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+
+use sistema::*;
+
+#[cfg(unix)]
+mod sistema {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::path::{Path, PathBuf};
+
+    pub fn byte(p: &Path) -> Vec<u8> {
+        p.as_os_str().as_bytes().to_vec()
+    }
+
+    pub fn percorso(v: Vec<u8>) -> PathBuf {
+        std::ffi::OsString::from_vec(v).into()
+    }
+
+    pub fn data(m: &std::fs::Metadata) -> i64 {
+        m.mtime()
+    }
+
+    pub fn permessi(m: &std::fs::Metadata) -> u32 {
+        m.permissions().mode() & 0o7777
+    }
+
+    pub fn proprietario(m: &std::fs::Metadata, utenti: &[(u32, String)]) -> String {
+        utenti.iter().find(|x| x.0 == m.uid()).map_or_else(|| m.uid().to_string(), |x| x.1.clone())
+    }
+
+    pub use std::os::unix::fs::symlink as collega;
+}
+
+/// I percorsi viaggiano con le barre di Linux: `file:///C:/Users/...`.
+#[cfg(windows)]
+mod sistema {
+    use std::os::windows::fs::MetadataExt;
+    use std::path::{Path, PathBuf};
+
+    pub fn byte(p: &Path) -> Vec<u8> {
+        let t = p.to_string_lossy().replace('\\', "/");
+        if t.as_bytes().get(1) == Some(&b':') { format!("/{t}").into_bytes() } else { t.into_bytes() }
+    }
+
+    pub fn percorso(v: Vec<u8>) -> PathBuf {
+        let t = String::from_utf8_lossy(&v).into_owned();
+        match t.as_bytes() {
+            [b'/', d, b':', ..] if d.is_ascii_alphabetic() => t[1..].replace('/', "\\").into(),
+            _ => t.into(),
+        }
+    }
+
+    pub fn data(m: &std::fs::Metadata) -> i64 {
+        m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64)
+    }
+
+    /// Come per gli ospiti Windows: il bit 20 è l'attributo «nascosto».
+    pub fn permessi(m: &std::fs::Metadata) -> u32 {
+        let scrivibile = if m.permissions().readonly() { 0o555 } else { 0o777 };
+        scrivibile | if m.file_attributes() & 2 != 0 { 1 << 20 } else { 0 }
+    }
+
+    pub fn proprietario(_m: &std::fs::Metadata, _utenti: &[(u32, String)]) -> String {
+        String::new()
+    }
+
+    pub fn collega(verso: PathBuf, dove: &Path) -> std::io::Result<()> {
+        use std::os::windows::fs::{symlink_dir, symlink_file};
+        if dove.parent().is_some_and(|d| d.join(&verso).is_dir()) { symlink_dir(verso, dove) } else { symlink_file(verso, dove) }
+    }
+}
 
 pub fn in_uri(p: &Path) -> String {
     let mut s = String::from("file://");
-    for b in p.as_os_str().as_bytes() {
+    for b in &byte(p) {
         if b.is_ascii_alphanumeric() || b"/-_.~".contains(b) {
             s.push(*b as char);
         } else {
@@ -37,7 +105,7 @@ pub fn decodifica(r: &str) -> PathBuf {
             }
         }
     }
-    std::ffi::OsString::from_vec(v).into()
+    percorso(v)
 }
 
 pub fn da_uri(u: &str) -> Option<PathBuf> {
@@ -47,6 +115,16 @@ pub fn da_uri(u: &str) -> Option<PathBuf> {
 
 fn e(p: &Path) -> impl Fn(std::io::Error) -> String + '_ {
     move |e| {
+        #[cfg(windows)]
+        let t = match e.raw_os_error() {
+            Some(5 | 19) => "permesso negato".into(),
+            Some(2 | 3) => "il file o la cartella non esiste".into(),
+            Some(80 | 183) => "esiste già".into(),
+            Some(32) => "è aperto in un altro programma".into(),
+            Some(112) => "spazio su disco esaurito".into(),
+            _ => e.to_string(),
+        };
+        #[cfg(unix)]
         let t = match e.raw_os_error() {
             Some(1 | 13) => "permesso negato".into(),
             Some(2) => "il file o la cartella non esiste".into(),
@@ -83,10 +161,10 @@ pub fn elenco(cartella: &Path) -> Result<Vec<String>, String> {
             _ if m.is_file() => "F",
             _ => "X",
         };
-        let chi = u.iter().find(|x| x.0 == m.uid()).map_or_else(|| m.uid().to_string(), |x| x.1.clone());
+        let chi = proprietario(&m, &u);
         let dove = if m.is_symlink() { fs::read_link(&p).map(|d| in_uri(&d)).unwrap_or_default() } else { String::new() };
         let mm = vero.unwrap_or(m);
-        righe.push(format!("{tipo}\t{}\t{}\t{chi}\t{:o}\t{}\t{dove}", mm.len(), mm.mtime(), mm.permissions().mode() & 0o7777, in_uri(Path::new(&v.file_name()))));
+        righe.push(format!("{tipo}\t{}\t{}\t{chi}\t{:o}\t{}\t{dove}", mm.len(), data(&mm), permessi(&mm), in_uri(Path::new(&v.file_name()))));
     }
     Ok(righe)
 }
@@ -168,7 +246,7 @@ pub fn trasferisci(da: &Path, a: &Path, sposta: bool) -> Result<(), String> {
         }
     }
     if m.is_symlink() {
-        std::os::unix::fs::symlink(fs::read_link(da).map_err(e(da))?, a).map_err(e(a))?;
+        collega(fs::read_link(da).map_err(e(da))?, a).map_err(e(a))?;
     } else if m.is_file() {
         fs::copy(da, a).map_err(e(a))?;
     } else {

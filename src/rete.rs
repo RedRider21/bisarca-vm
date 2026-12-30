@@ -57,7 +57,7 @@ const MEMORIA_MAC: Duration = Duration::from_secs(300);
 const MASSIMO_FOTOGRAMMA: usize = 256 * 1024;
 
 pub fn cartella() -> PathBuf {
-    gtk::glib::user_runtime_dir().join("bisarca").join("reti")
+    crate::esecuzione::cartella_runtime().join("reti")
 }
 
 /// Socket dello switch. Il nome può contenere qualunque carattere ed essere
@@ -258,12 +258,11 @@ fn leggi_fotogramma(s: &mut impl Read) -> io::Result<Fotogramma> {
     Ok(dati.into())
 }
 
-#[cfg(unix)]
 mod processo {
     use super::*;
     use std::collections::HashSet;
     use std::io::Write;
-    use std::os::unix::net::{UnixListener, UnixStream};
+    use crate::presa::{UnixListener, UnixStream};
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -469,6 +468,11 @@ mod processo {
             Tipo::SoloHost => Some(avvia_solo_host(nome, &porte, FISSE, coda)?),
             #[cfg(target_os = "linux")]
             Tipo::Nat => Some(avvia_nat(nome, &porte, FISSE)?),
+            #[cfg(windows)]
+            Tipo::Bridge | Tipo::SoloHost | Tipo::Nat => {
+                let _ = coda(FISSE);
+                return Err(format!("in Windows le reti con bridge, solo host e NAT condivise non sono ancora pronte: per «{nome}» usa NAT o la rete interna."));
+            }
             _ => None,
         };
         let switch = Arc::new(Switch { porte: porte.clone(), sock: sock.to_path_buf(), prossima: AtomicU64::new(0), schede: Default::default(), ricarica });
@@ -544,10 +548,10 @@ mod processo {
     }
 
     fn avvia(tipo: Tipo, nome: &str) -> Result<(), String> {
-        use std::os::unix::fs::PermissionsExt;
         let dir = cartella();
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).map_err(|e| e.to_string())?;
         let sock = socket(&dir, tipo, nome);
         // il collegamento di prova rimanda anche lo spegnimento di uno switch vuoto
         if UnixStream::connect(&sock).is_ok() {
@@ -589,26 +593,12 @@ mod processo {
     }
 }
 
-#[cfg(unix)]
 pub use processo::{assicura, ricarica};
-
-#[cfg(not(unix))]
-pub fn assicura(_tipo: Tipo, _nome: &str, _scheda: Option<Scheda>) -> Result<(), String> {
-    Err("Le reti condivise su Windows arriveranno con la tappa 3.".into())
-}
-
-#[cfg(not(unix))]
-pub fn ricarica(_tipo: Tipo, _nome: &str) -> Vec<String> {
-    Vec::new()
-}
 
 /// `bisarca --rete <nat|interna|bridge|solohost> <nome>`.
 pub fn da_riga(tipo: &str, nome: &str) -> Result<(), String> {
     let tipo = [Tipo::Interna, Tipo::Nat, Tipo::Bridge, Tipo::SoloHost].into_iter().find(|t| t.testo() == tipo).ok_or("uso: --rete <nat|interna|bridge|solohost> <nome>")?;
-    #[cfg(unix)]
-    return processo::servi(&socket(&cartella(), tipo, nome), tipo, nome, ATTESA_VUOTA);
-    #[cfg(not(unix))]
-    assicura(tipo, nome, None)
+    processo::servi(&socket(&cartella(), tipo, nome), tipo, nome, ATTESA_VUOTA)
 }
 
 #[cfg(test)]
@@ -704,14 +694,14 @@ mod test {
     #[test]
     fn schede_sui_socket() {
         use std::io::Write;
-        use std::os::unix::net::UnixStream;
+        use crate::presa::UnixStream;
         let nome = format!("prova-{}", std::process::id());
         let sock = socket(&cartella(), Tipo::Interna, &nome);
         let s = |n: u8, p| Scheda { mac: [2, 0, 0, 0, 0, n], promiscua: p };
         let schede = [s(1, Promiscua::Nega), s(2, Promiscua::Nega), s(3, Promiscua::Nega), s(4, Promiscua::Macchine)];
         // un socket rimasto: chi arriva lo deve riaprire
         std::fs::create_dir_all(cartella()).unwrap();
-        drop(std::os::unix::net::UnixListener::bind(schede[0].socket(&sock)).unwrap());
+        drop(crate::presa::UnixListener::bind(schede[0].socket(&sock)).unwrap());
         for x in &schede[1..] {
             assicura(Tipo::Interna, &nome, Some(*x)).unwrap();
         }

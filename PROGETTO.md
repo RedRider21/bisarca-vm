@@ -806,3 +806,15 @@ prima di mostrare qualcosa: `-nx` si passa solo a 32 bit con BIOS. Prova: `vbox_
 - **Strumenti**: contenitore Fedora 45 con mingw64 (GTK 4.22 già pronto, NSIS per l'installatore), come fa QEMU
   (`tests/docker/dockerfiles/fedora-win64-cross.docker`); libslirp per Windows va compilata.
 - L'icona delle finestre è incorporata (`ui::icona_finestre`): MATE non la trovava con l'indice delle icone non aggiornato.
+
+### Compilazione per Windows (`strumenti/costruisci-windows.sh`)
+- Contenitore podman `bisarca-win` (Fedora 45, mingw64); la libreria standard di Rust per Windows è in `target/win/rust`, il Rust del PC è in sola lettura.
+- `mingw64-pkg-config` impone il prefisso di mingw: libslirp va installata lì, altrove non trova le intestazioni.
+- **`src/presa.rs`**: socket Unix per Windows con la stessa forma di `std::os::unix::net`. Il resto del programma usa `crate::presa` e non ha rami diversi.
+  I percorsi hanno al massimo 107 byte: per questo la cartella di lavoro è `%LOCALAPPDATA%\Bisarca\run` e non quella di GLib.
+- Schermo: QEMU riceve il socket con `get-win32-socket` (WSADuplicateSocketW col suo PID) e l'ascolto con gli stessi dati in `RegisterListener`;
+  memoria condivisa con `Listener.Win32.Map`.
+- Blocchi fra processi: `File::lock` della libreria standard al posto di `flock`, uguale sui due sistemi.
+- `src/sistema_windows.rs` (processi, spazio, memoria condivisa), `src/puntatore_windows.rs`, `src/egl_windows.rs` (solo le forme: niente dmabuf).
+- **Da adattare prima della prova vera (31b)**: audio e VNC ancora spenti con `cfg!(windows)` in `esecuzione.rs`; elenco USB e lettori ottici;
+  finestre nere di console dei programmi avviati (CREATE_NO_WINDOW); percorsi degli ospiti Linux nel Gestore file; reti NAT condivisa, bridge e solo host.

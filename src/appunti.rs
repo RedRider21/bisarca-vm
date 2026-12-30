@@ -8,7 +8,7 @@
 //! collega a quel processo e decide che cosa passa (`ui/appunti.rs`).
 
 use std::io::{Read, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
+use crate::presa::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
