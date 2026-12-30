@@ -46,6 +46,8 @@ pub struct Appunti {
     /// Contenuto della macchina ora negli appunti del computer.
     nostro: RefCell<Option<Contenuto>>,
     in_attesa: RefCell<Vec<(u32, Rc<RefCell<Option<Vec<u8>>>>)>>,
+    /// Cambia a ogni «prendo» e «lascio» della macchina.
+    giro: Cell<u32>,
 }
 
 impl Appunti {
@@ -60,6 +62,7 @@ impl Appunti {
             offerti: Cell::new(false),
             nostro: RefCell::new(None),
             in_attesa: Default::default(),
+            giro: Cell::new(0),
         });
         let d = Rc::downgrade(&a);
         clip.connect_changed(move |_| {
@@ -193,6 +196,7 @@ impl Appunti {
                 glib::spawn_future_local(self.clone().rispondi(m.numero(0).unwrap_or(NIENTE)));
             }
             PRENDI => {
+                self.giro.set(self.giro.get() + 1);
                 self.offerti.set(false);
                 let tipi: Vec<u32> = (0..m.dati.len() / 4).filter_map(|i| m.numero(i)).filter(|t| !mime(*t).is_empty()).collect();
                 if self.ammessa("Da guest a host") && !tipi.is_empty() {
@@ -201,7 +205,19 @@ impl Appunti {
                     let _ = self.clip.set_content(Some(&c));
                 }
             }
-            LASCIA => self.togli(),
+            LASCIA => {
+                // Windows lascia e riprende gli appunti a ogni copia. Con X11, se le due
+                // cose cadono nello stesso millesimo, GTK si crede ancora senza appunti e
+                // non risponde più a chi incolla: si lascia solo se non li riprende
+                let giro = self.giro.get() + 1;
+                self.giro.set(giro);
+                let a = self.clone();
+                glib::timeout_add_local_once(Duration::from_millis(300), move || {
+                    if a.giro.get() == giro {
+                        a.togli();
+                    }
+                });
+            }
             APPUNTI => {
                 let Some(tipo) = m.numero(0) else { return };
                 let mut attesa = self.in_attesa.borrow_mut();
