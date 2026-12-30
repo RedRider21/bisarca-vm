@@ -75,7 +75,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 
 **H. Versioni e lingue**
 - [ ] 31. Bisarca per Windows, con QEMU incluso (verifica fatta il 30/12/2026, vedi PROGETTO.md)
-  - [ ] 31a. Contenitore di compilazione, QEMU con le nostre modifiche e Bisarca compilati per Windows
+  - [x] 31a. Contenitore di compilazione, QEMU con le nostre modifiche e Bisarca compilati per Windows
   - [ ] 31b. Gestore, Impostazioni, avvio, finestra della macchina, rete NAT, USB, audio, dischi, istantanee a macchina spenta
   - [ ] 31c. Installatore e zip portatile
   - [ ] 31d. Quello che QEMU non ha su Windows: TPM 2.0, cartelle condivise, stato salvato e istantanee a macchina accesa, bridge e solo host
