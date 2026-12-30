@@ -41,7 +41,7 @@ quando il programma gira su Linux o su Windows.
 | **Schermo e integrazione** | | | |
 | Schede grafiche (VMSVGA, VGA, VirtIO…) | `virtio-vga` (anche per VMSVGA: la `vmware-svga` di QEMU si blocca coi kernel recenti), `std`, `qxl`, `cirrus` | ✅ | ✅ |
 | Accelerazione 3D | virgl (solo con VirtIO GPU) | ✅ | ❌ |
-| Appunti, trascinamento, ridimensionamento automatico | appunti: spice-vdagent, protocollo in Rust dentro Bisarca (testo e immagini); trascinamento: agente QEMU + aiutante in Rust; ridimensionamento: VirtIO GPU | ✅ | ⚠️ da verificare |
+| Appunti, trascinamento, ridimensionamento automatico | appunti: spice-vdagent, protocollo in Rust dentro Bisarca (testo e immagini); trascinamento: agente QEMU + aiutante in Rust (in Windows uno script PowerShell); ridimensionamento: VirtIO GPU | ✅ | ⚠️ da verificare |
 | Guest Additions | virtio-win, qemu-guest-agent, spice-guest-tools | ✅ | ✅ |
 | Schermo remoto (VRDP) | server VNC di QEMU | ✅ | ✅ |
 | Utilizzo delle risorse | scritto in Rust dentro Bisarca, con i contatori di Linux e di QEMU; la rete con un contatore nostro nel QEMU incluso | ✅ | ✅ |

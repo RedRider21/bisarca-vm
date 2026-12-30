@@ -564,6 +564,14 @@ e si installa al primo accesso. Prova: `caldo::test::windows_vero` (`BISARCA_SOL
   li riceve li chiede), `ospite/bisarca-ospite.rs` (aiutante XDND statico, compilato e incorporato da
   `build.rs`, copiato in `/var/lib/bisarca` dell'ospite). I nomi che arrivano dall'ospite sono controllati:
   niente percorsi fuori dalla cartella di arrivo (`~/.cache/bisarca/trascinati`, pulita dopo un giorno).
+- Windows: l'agente è un servizio e non vede lo schermo. `ospite/trascina.ps1` gira nella sessione dell'utente (attività
+  pianificata `BisarcaTrascina`, `conhost --headless`), tenuto acceso dalla finestra se il trascinamento è abilitato; si parlano
+  con file in `C:\ProgramData\Bisarca\t-<versione>`. `lista`: una finestra quasi trasparente va sotto il puntatore e riceve il
+  `DragEnter`. `posa`: OLE vuole un tasto davvero premuto, quindi lo script clicca sulla propria finestra e un altro filo muove e
+  rilascia; risponde prima di rilasciare, perché chi riceve può fermarsi a chiedere se sostituire. In PowerShell `$s` e `$S` sono la stessa variabile.
+- Il driver seriale di Windows (vioser) perde le risposte da 1 MB in su: pezzi da 256 KB, uscite lunghe di PowerShell lette da un file
+  (`gestore_file::powershell`), e copie che riprendono dal punto esatto se una risposta si perde (`Agente::nel_file`).
+- Prova completa con Windows vero: `caldo::test::windows_funzioni` (`BISARCA_BVM`, con l'accesso automatico attivo).
 - Prova del canale senza macchina: `cargo test -- --ignored agente_vero`.
 
 ## Appunti condivisi (26/12/2026)
@@ -571,6 +579,8 @@ e si installa al primo accesso. Prova: `caldo::test::windows_vero` (`BISARCA_SOL
   che tiene sempre aperto il socket del canale: senza nessuno collegato l'agente nell'ospite girerebbe a vuoto.
   Il canale di QEMU (`qemu-vdagent`) porta solo testo: resta per la finestra di QEMU.
 - `src/ui/appunti.rs`: collega gli appunti di GTK; i contenuti si copiano solo quando si incolla.
+  Windows manda «lascio» e «prendo» a ogni copia: il rilascio si ritarda di 300 ms, perché con X11 due passaggi nello stesso
+  millesimo lasciano GTK 4.6 convinto di non avere più gli appunti, e chi incolla non riceve risposta.
 - Il canale c'è sempre, anche con gli appunti disabilitati, così la direzione si cambia a macchina accesa.
 - L'agente vero manda ogni messaggio in un blocco unico, anche di MB (il limite di 2048 byte vale solo verso l'ospite).
 - «Mostra» su una finestra già aperta: `puntatore_x11::porta_davanti` (`present()` non basta da un altro processo).

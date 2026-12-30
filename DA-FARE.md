@@ -69,7 +69,7 @@ Si spunta solo ciò che è fatto **e provato**. I numeri non cambiano.
 **G. Prove da fare**
 - [x] 27. Installazione non presidiata di Ubuntu: Server 26.04.1 con BIOS, UEFI + Secure Boot e senza rete (corretto un blocco dell'installatore); Desktop non provata
 - [x] 28. Installazione non presidiata di Windows 11 (LTSC, UEFI, Secure Boot, TPM 2.0) con driver e agenti; dischi SATA, virtio-scsi e USB a caldo; stato salvato; cartelle condivise montate da sole (WinFsp incluso nel pacchetto); multitocco (sesta modifica in C a QEMU). L'installazione di WinFsp al primo accesso è provata solo eseguendo lo stesso comando in un Windows già installato
-- [ ] 37. Resto delle prove dentro Windows 11: appunti condivisi, trascinamento, Gestore file, istantanee a macchina accesa, RAM nello strumento Risorse, registrazione, importazione di un Windows da VirtualBox (serve di nuovo la ISO di valutazione, 5.055.956.992 byte, e quella dei driver, 877.373.440)
+- [ ] 37. Resto delle prove dentro Windows 11. **Superati** (30/12/2026): WinFsp al primo accesso in un'installazione vera, Gestore file, trascinamento nei due sensi, appunti (testo e immagini, due sensi), RAM nelle Risorse, registrazione, istantanee a macchina accesa. **Mancano**: importazione di un Windows da VirtualBox; ripetere le prove con Linux dopo le modifiche all'agente e agli appunti (trascina.rs, gestore_file.rs, ui/appunti.rs); poi pubblicare
 - [ ] 29. Zip su un'altra distribuzione desktop (Fedora o Debian)
 - [ ] 30. Bridge con un cavo vero, lettore ottico vero, schermo a tocco vero (serve l'hardware)
 
