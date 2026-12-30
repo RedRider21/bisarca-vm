@@ -1193,6 +1193,205 @@ pub mod test {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Il resto delle funzioni con Windows (stesse variabili di `windows_vero`; serve
+    /// l'accesso automatico): Gestore file, trascinamento, RAM delle Risorse,
+    /// registrazione, istantanee a macchina accesa.
+    #[test]
+    #[ignore]
+    #[cfg(unix)]
+    fn windows_funzioni() {
+        use crate::esecuzione::*;
+        use crate::gestore_file::{powershell, verso_computer, verso_ospite, Lato, Ospite};
+        use crate::trascina::{Agente, Avanzamento};
+        use crate::{config, istantanee, registrazione};
+        let Ok(bvm) = std::env::var("BISARCA_BVM") else { return };
+        let dir = std::env::temp_dir().join(format!("bisarca-funzioni-{}", std::process::id()));
+        fs::create_dir_all(dir.join("filmati")).unwrap();
+        let mut vm = config::carica_vm(Path::new(&bvm)).unwrap();
+        let percorso = dir.join("w.bvm");
+        fs::copy(Path::new(&bvm).with_extension("nvram"), percorso.with_extension("nvram")).unwrap();
+        let sopra = dir.join("sopra.qcow2").to_string_lossy().into_owned();
+        for d in vm.archiviazione.iter_mut().flat_map(|c| &mut c.dispositivi).filter(|d| d.tipo == TipoDispositivo::DiscoFisso) {
+            let base = d.supporto.replace(sopra.clone()).unwrap();
+            let esito = std::process::Command::new(crate::motore::programma("qemu-img")).args(["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", &base, &sopra]).status();
+            assert!(esito.unwrap().success());
+        }
+        vm.sistema.memoria_mb = 3072;
+        vm.audio.abilitato = true;
+        vm.audio.driver = "Audio Null".into();
+        vm.schermo.percorso_registrazione = dir.join("filmati/film.webm").to_string_lossy().into_owned();
+        config::salva_vm(&vm, &percorso).unwrap();
+        let qga = cartella_run(&vm.uuid).join("qga.sock");
+        let nessuna = crate::cifratura::Chiavi::new();
+        let accendi = || {
+            let v = config::carica_vm(&percorso).unwrap();
+            let ripresa = file_stato(&percorso).exists();
+            let (s, avvisi) = avvia(&v, &percorso, crate::qemu::Schermata::Nessuna, &nessuna).unwrap();
+            println!("avvisi: {avvisi:?}");
+            config::salva_vm(&Vm { stato: StatoVm::InEsecuzione, dischi_modificati: true, ..v }, &percorso).unwrap();
+            if ripresa {
+                while !s.qmp.exists() {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                completa_ripristino(&s.qmp, &file_stato(&percorso)).unwrap_or_else(|e| panic!("{e}\n{}", coda_registro(&percorso, 9)));
+            }
+            s
+        };
+        let ps = |t: &str| {
+            let inizio = Instant::now();
+            loop {
+                match Agente::collega(&qga) {
+                    Ok(mut a) => break powershell(&mut a, t).unwrap_or_else(|e| format!("ERRORE {e}")).replace('\r', "").trim().to_string(),
+                    Err(e) => assert!(inizio.elapsed() < Duration::from_secs(120), "{e}"),
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        };
+        let s = accendi();
+        let inizio = Instant::now();
+        let ospite = loop {
+            match Ospite::apri(&qga, "") {
+                Ok(o) => break o,
+                Err(e) => assert!(inizio.elapsed() < Duration::from_secs(240), "{e}"),
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        };
+        println!("sessione: {ospite:?} dopo {:.0} s", inizio.elapsed().as_secs_f32());
+        let ospite = std::sync::Arc::new(ospite);
+        let lato = Lato::Ospite(ospite.clone());
+
+        // Gestore file: un albero con nomi scomodi, avanti e indietro
+        let av = Avanzamento::default();
+        let da = dir.join("Città d'arte [1] 100%");
+        fs::create_dir_all(da.join("sotto è/vuota")).unwrap();
+        let dati: Vec<u8> = (0..20_000_000u32).map(|i| (i * 31 >> 3) as u8).collect();
+        fs::write(da.join("sotto è/grande.bin"), &dati).unwrap();
+        fs::write(da.join("l'uno & due $x `y.txt"), "ciao è €").unwrap();
+        fs::write(da.join("vuoto.txt"), "").unwrap();
+        let qui = lato.unisci(&ospite.casa, Path::new("Prova d'è [2]"));
+        lato.crea(&qui).unwrap();
+        let t = Instant::now();
+        verso_ospite(&ospite, std::slice::from_ref(&da), &qui, &av).unwrap();
+        println!("verso Windows: 20 MB in {:.1} s", t.elapsed().as_secs_f32());
+        let nomi = |p: &Path| {
+            let mut v: Vec<(String, bool, u64)> = lato.elenca(p).unwrap().into_iter().map(|v| (v.nome.to_string_lossy().into_owned(), v.cartella, v.byte)).collect();
+            v.sort();
+            v
+        };
+        let copia = lato.unisci(&qui, Path::new("Città d'arte [1] 100%"));
+        println!("{:?}", nomi(&copia));
+        assert_eq!(nomi(&copia).iter().map(|v| v.0.as_str()).collect::<Vec<_>>(), ["l'uno & due $x `y.txt", "sotto è", "vuoto.txt"]);
+        let nuovo = lato.unisci(&qui, Path::new("Rinominata [x] è"));
+        lato.rinomina(&copia, &nuovo).unwrap();
+        let altra = lato.unisci(&qui, Path::new("altra"));
+        lato.crea(&altra).unwrap();
+        lato.trasferisci(std::slice::from_ref(&nuovo), &altra, false).unwrap();
+        assert_eq!(nomi(&altra).len(), 1);
+        lato.elimina(std::slice::from_ref(&nuovo)).unwrap();
+        lato.trasferisci(&[lato.unisci(&altra, Path::new("Rinominata [x] è"))], &qui, true).unwrap();
+        assert_eq!(nomi(&qui).iter().map(|v| v.0.as_str()).collect::<Vec<_>>(), ["Rinominata [x] è", "altra"]);
+        let arrivo = dir.join("arrivo");
+        let t = Instant::now();
+        verso_computer(&ospite, std::slice::from_ref(&nuovo), &arrivo, &av).unwrap();
+        println!("verso il computer: 20 MB in {:.1} s", t.elapsed().as_secs_f32());
+        let r = arrivo.join("Rinominata [x] è");
+        assert!(fs::read(r.join("sotto è/grande.bin")).unwrap() == dati && r.join("sotto è/vuota").is_dir());
+        assert_eq!(fs::read_to_string(r.join("l'uno & due $x `y.txt")).unwrap(), "ciao è €");
+        assert_eq!(fs::read(r.join("vuoto.txt")).unwrap(), b"");
+        println!("dischi: {:?}", lato.elenca(Path::new("")).map(|v| v.into_iter().map(|v| v.nome).collect::<Vec<_>>()));
+        println!("C:\\ {} voci", lato.elenca(Path::new("C:\\")).unwrap().len());
+        println!("proprietario dei file: {}", ps("(Get-Acl -LiteralPath (Get-ChildItem C:\\Users\\prova -Filter 'Prova*').FullName).Owner"));
+        lato.elimina(std::slice::from_ref(&qui)).unwrap();
+        println!("GESTORE FILE OK");
+
+        // trascinamento: due volte lo stesso file non si sovrascrive
+        for _ in 0..2 {
+            println!("posati in {:?}", crate::trascina::invia(&qga, &[da.join("l'uno & due $x `y.txt"), da.join("sotto è")], &av).unwrap());
+        }
+        let scrivania = lato.unisci(&ospite.casa, Path::new("Desktop"));
+        let v = nomi(&scrivania);
+        println!("{v:?}");
+        assert!(["l'uno & due $x `y.txt", "l'uno & due $x `y (2).txt", "sotto è", "sotto è (2)"].iter().all(|n| v.iter().any(|x| x.0 == *n)));
+        // con l'aiutante acceso li prende la finestra sotto il puntatore: qui la Scrivania
+        crate::trascina::prepara_windows(&qga).unwrap();
+        let t = Instant::now();
+        while ps("Test-Path C:\\ProgramData\\Bisarca\\t-*\\vivo") != "True" {
+            assert!(t.elapsed() < Duration::from_secs(60), "aiutante spento: {}", ps("Get-ScheduledTaskInfo BisarcaTrascina | out-string"));
+        }
+        println!("aiutante acceso in {:.0} s", t.elapsed().as_secs_f32());
+        fs::write(da.join("preso.txt"), "dal puntatore").unwrap();
+        assert_eq!(crate::trascina::trascinati(&qga).unwrap(), []);
+        let t = Instant::now();
+        let r = crate::trascina::invia(&qga, &[da.join("preso.txt")], &av).unwrap();
+        println!("rilasciato in {:.1} s: {r:?}", t.elapsed().as_secs_f32());
+        std::thread::sleep(Duration::from_secs(2));
+        println!("{:?}", nomi(&scrivania));
+        assert!(r.is_none() && nomi(&scrivania).iter().any(|x| x.0 == "preso.txt"));
+        println!("TRASCINAMENTO OK");
+
+        // Risorse
+        let mut l = crate::risorse::Lettore::nuovo(&vm.uuid, vm.sistema.cpu).unwrap();
+        let t = Instant::now();
+        let p = loop {
+            let p = l.leggi();
+            if p.ram.is_some() && p.cpu.is_some() {
+                break p;
+            }
+            assert!(t.elapsed() < Duration::from_secs(30), "RAM: {p:?}");
+            std::thread::sleep(Duration::from_secs(1));
+        };
+        println!("RISORSE dopo {:.0} s: {p:?}\nvista da Windows: {}", t.elapsed().as_secs_f32(), ps("$o=Get-CimInstance Win32_OperatingSystem; \"$($o.TotalVisibleMemorySize*1KB) $($o.FreePhysicalMemory*1KB)\""));
+
+        // registrazione, con una finestra che si apre
+        let mut v = config::carica_vm(&percorso).unwrap();
+        v.schermo.registrazione = true;
+        v.schermo.modalita_registrazione = "Video/Audio".into();
+        let run = cartella_run(&vm.uuid);
+        registrazione::avvia_per(&v, &percorso, &run).unwrap();
+        std::thread::sleep(Duration::from_secs(12));
+        registrazione::ferma(&run);
+        let f = dir.join("filmati/film.webm");
+        println!("FILMATO {} byte", f.metadata().unwrap().len());
+        if let Ok(d) = std::env::var("BISARCA_FUORI") {
+            fs::copy(&f, Path::new(&d).join("windows.webm")).unwrap();
+        }
+
+        // istantanee a macchina accesa
+        let avvio = || ps("(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.Ticks");
+        let segna = |x: &str| assert_eq!(ps(&format!("Set-Content C:\\segno.txt {x}; Write-VolumeCache C")), "");
+        let segno = || ps("Get-Content C:\\segno.txt");
+        let prima = avvio();
+        segna("uno");
+        let t = Instant::now();
+        let uno = istantanee::crea(&percorso, "Uno", "", &nessuna, &|_| ()).unwrap();
+        println!("istantanea in {:.1} s", t.elapsed().as_secs_f32());
+        segna("due");
+        let due = istantanee::crea(&percorso, "Due", "", &nessuna, &|_| ()).unwrap();
+        segna("tre");
+        istantanee::elimina(&percorso, &due, &nessuna, &|_| ()).unwrap();
+        assert_eq!((segno().as_str(), avvio()), ("tre", prima.clone()));
+        println!("disco occupato: {}", String::from_utf8_lossy(&std::process::Command::new("du").arg("-sh").arg(&dir).output().unwrap().stdout));
+        let mut s = s;
+        let _ = comando(&s.qmp, "quit", serde_json::json!({}));
+        while s.viva() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        s.chiudi();
+        config::salva_vm(&Vm { stato: StatoVm::Spenta, ..config::carica_vm(&percorso).unwrap() }, &percorso).unwrap();
+        istantanee::ripristina(&percorso, &uno, &nessuna).unwrap();
+        let mut s = accendi();
+        assert_eq!((segno().as_str(), avvio()), ("uno", prima));
+        println!("ISTANTANEE OK");
+        let _ = agente(&qga, "guest-shutdown");
+        let t = Instant::now();
+        while s.viva() && t.elapsed() < Duration::from_secs(120) {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert!(!s.viva(), "non si è spento");
+        s.chiudi();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     #[ignore]
     #[cfg(unix)]

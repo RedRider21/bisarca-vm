@@ -226,18 +226,23 @@ pub fn verso_ospite(o: &Ospite, file: &[PathBuf], dest: &Path, av: &Avanzamento)
     r.map(|_| ())
 }
 
-/// Dalla macchina al computer.
-pub fn verso_computer(o: &Ospite, file: &[PathBuf], dest: &Path, av: &Avanzamento) -> Result<(), String> {
-    let testo = if o.windows {
-        let v: Vec<String> = file.iter().map(|p| ps(p)).collect();
-        o.windows(&format!(
+/// Script che elenca file e cartelle, nel formato di `trascina::leggi_elenco`.
+pub(crate) fn albero_windows(file: &[PathBuf]) -> String {
+    let v: Vec<String> = file.iter().map(|p| ps(p)).collect();
+    format!(
             "function e($s){{ ($s -split '\\\\' | % {{ [uri]::EscapeDataString($_) }}) -join '/' }} \
              function g($f,$r){{ $u='file://'+(e $r); $x='file://'+[uri]::EscapeDataString($f.FullName); \
              if($f.PSIsContainer){{ \"D`t0`t$u`t$x\"; Get-ChildItem -Force -LiteralPath $f.FullName | ? {{ -not($_.PSIsContainer -and ($_.Attributes -band 1024)) }} | % {{ g $_ ($r+'\\'+$_.Name) }} }} \
              else {{ \"F`t$($f.Length)`t$u`t$x\" }} }} \
              foreach($p in @({})){{ $f=Get-Item -Force -LiteralPath $p; g $f $f.Name }}",
             v.join(",")
-        ))?
+    )
+}
+
+/// Dalla macchina al computer.
+pub fn verso_computer(o: &Ospite, file: &[PathBuf], dest: &Path, av: &Avanzamento) -> Result<(), String> {
+    let testo = if o.windows {
+        o.windows(&albero_windows(file))?
     } else {
         o.linux("albero", &file.iter().map(PathBuf::as_path).collect::<Vec<_>>())?
     };

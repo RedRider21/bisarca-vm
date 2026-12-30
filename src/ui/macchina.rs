@@ -274,6 +274,7 @@ impl Finestra {
         }
         let g = f.clone();
         Appunti::avvia(f.qmp.with_file_name("appunti.sock"), &f.finestra.clipboard(), &f.vm.borrow().appunti_condivisi);
+        f.aiutante_windows();
         glib::spawn_future_local(async move { g.collega().await });
         let g = f.clone();
         // per misurare la fluidità
@@ -1287,6 +1288,26 @@ impl Finestra {
     fn direzione(&self, verso: &str) -> bool {
         let t = &self.vm.borrow().trascinamento;
         t == verso || t == "Bidirezionale"
+    }
+
+    /// In Windows il trascinamento passa da un aiutante nella sessione dell'utente:
+    /// lo si tiene acceso, così è pronto quando serve.
+    fn aiutante_windows(self: &Rc<Self>) {
+        if self.vm.borrow().tipo().famiglia != "Microsoft Windows" {
+            return;
+        }
+        let (g, qga) = (Rc::downgrade(self), self.qmp.with_file_name("qga.sock"));
+        glib::spawn_future_local(async move {
+            loop {
+                glib::timeout_future_seconds(10).await;
+                let Some(vivo) = g.upgrade().map(|g| g.direzione("Da host a guest") || g.direzione("Da guest a host")) else { return };
+                if vivo {
+                    let q = qga.clone();
+                    // senza agente o senza un utente collegato si riprova più avanti
+                    let _ = gio::spawn_blocking(move || trascina::prepara_windows(&q)).await;
+                }
+            }
+        });
     }
 
     fn trascinamento(self: &Rc<Self>, vista: &Rc<Vista>) {

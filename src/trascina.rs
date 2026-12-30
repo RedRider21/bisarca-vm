@@ -3,7 +3,8 @@
 //! Trascinamento di file fra il computer e la macchina, nei due sensi. I dati
 //! passano dall'agente QEMU (qemu-guest-agent) installato nel sistema ospite;
 //! negli ospiti Linux un aiutante (ospite/bisarca-ospite.rs, incorporato qui)
-//! fa il trascinamento vero e proprio sullo schermo. Tutto bloccante: va
+//! fa il trascinamento vero e proprio sullo schermo; in Windows lo fa uno script
+//! (ospite/trascina.ps1) nella sessione dell'utente. Tutto bloccante: va
 //! chiamato fuori dal thread grafico.
 
 use std::fs;
@@ -20,6 +21,7 @@ use serde_json::{json, Value};
 const AIUTANTE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bisarca-ospite"));
 /// Cartella di lavoro negli ospiti Linux, scrivibile solo da root.
 const LAVORO: &str = "/var/lib/bisarca";
+const AIUTANTE_WINDOWS: &str = include_str!("../ospite/trascina.ps1");
 const PEZZO: usize = 1 << 20;
 
 /// Quanto è stato trasferito, e la richiesta di fermarsi.
@@ -291,6 +293,11 @@ pub fn invia(qga: &Path, file: &[PathBuf], av: &Avanzamento) -> Result<Option<St
     let windows = a.windows();
     let lavoro = deposita(&mut a, windows, file, av)?;
     if windows {
+        // sul programma sotto il puntatore, se accetta file; la cartella di lavoro
+        // resta perché chi li riceve può copiarli con calma (la toglie `prepara_windows`)
+        if windows::ordina(&mut a, "posa", &lavoro, Duration::from_secs(8)).is_some_and(|r| ["Copy", "Move", "Link"].iter().any(|e| r.contains(e))) {
+            return Ok(None);
+        }
         return a.programma("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &sulla_scrivania_windows(&lavoro)]).map(Some);
     }
     let aiutante = a.aiutante()?;
@@ -342,11 +349,85 @@ pub(crate) fn leggi_elenco(testo: &str) -> Vec<Voce> {
         .collect()
 }
 
-/// I file che l'utente sta trascinando nella macchina (ospiti Linux con X11).
+/// L'aiutante degli ospiti Windows. L'agente è un servizio e non vede lo schermo:
+/// lo script gira nella sessione dell'utente e si parlano con dei file.
+mod windows {
+    use super::*;
+
+    fn cartella() -> String {
+        // il nome cambia col contenuto: mai una versione vecchia
+        format!("C:\\ProgramData\\Bisarca\\t-{}", &glib::compute_checksum_for_data(glib::ChecksumType::Sha256, AIUTANTE_WINDOWS.as_bytes()).unwrap_or_default().as_str()[..12])
+    }
+
+    fn testo(a: &mut Agente, file: &str) -> Option<String> {
+        let mut v = Vec::new();
+        a.leggi(file, &mut v, &Avanzamento::default()).ok()?;
+        String::from_utf8(v).ok()
+    }
+
+    /// Dà un ordine e aspetta la risposta; None se l'aiutante non è acceso.
+    pub(super) fn ordina(a: &mut Agente, comando: &str, percorso: &str, entro: Duration) -> Option<String> {
+        let d = cartella();
+        testo(a, &format!("{d}\\vivo"))?;
+        let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+        a.scrivi(&format!("{d}\\ordine"), &mut format!("{id}\n{comando}\n{percorso}\n.").as_bytes(), &Avanzamento::default()).ok()?;
+        let inizio = Instant::now();
+        while inizio.elapsed() < entro {
+            if let Some(r) = testo(a, &format!("{d}\\risposta-{id}")) {
+                return Some(r);
+            }
+            std::thread::sleep(Duration::from_millis(30));
+            a.cedi().ok()?;
+        }
+        None
+    }
+
+    /// Accende l'aiutante nella sessione dell'utente, se non lo è già.
+    pub fn prepara(qga: &Path) -> Result<(), String> {
+        let d = cartella();
+        let battito = || Agente::collega(qga).map(|mut a| testo(&mut a, &format!("{d}\\vivo")));
+        if let Some(prima) = battito()? {
+            std::thread::sleep(Duration::from_millis(1500)); // l'agente intanto è libero
+            if battito()?.is_some_and(|b| b != prima) {
+                return Ok(());
+            }
+        }
+        let mut a = Agente::collega(qga)?;
+        if !a.windows() {
+            return Ok(());
+        }
+        a.programma("powershell.exe", &["-NoProfile", "-Command", &format!("New-Item -ItemType Directory -Force '{d}' | Out-Null")])?;
+        a.scrivi(&format!("{d}\\trascina.ps1"), &mut AIUTANTE_WINDOWS.as_bytes(), &Avanzamento::default())?;
+        // «conhost --headless» (da Windows 10 1809) evita il lampo di una finestra nera
+        crate::gestore_file::powershell(
+            &mut a,
+            &format!(
+                "$u=(Get-CimInstance Win32_ComputerSystem).UserName; if(-not $u){{throw 'nessun utente collegato'}}; \
+                 Get-ChildItem C:\\ProgramData\\Bisarca -Directory | ? {{ ($_.Name -match '^\\d+$' -and $_.LastWriteTime -lt (Get-Date).AddHours(-1)) -or ($_.Name -like 't-*' -and $_.FullName -ne '{d}') }} | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; \
+                 $p='powershell.exe'; $g='-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{d}\\trascina.ps1\"'; \
+                 if([Environment]::OSVersion.Version.Build -ge 17763){{ $g='--headless '+$p+' '+$g; $p='conhost.exe' }}; \
+                 $z=New-ScheduledTaskAction -Execute $p -Argument $g; \
+                 $c=New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive; \
+                 $s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0; \
+                 [void](Register-ScheduledTask -TaskName BisarcaTrascina -Action $z -Principal $c -Settings $s -Force); \
+                 Start-ScheduledTask -TaskName BisarcaTrascina"
+            ),
+        )
+        .map(|_| ())
+    }
+}
+pub use windows::prepara as prepara_windows;
+
+/// I file che l'utente sta trascinando nella macchina (Windows, o Linux con X11).
 pub fn trascinati(qga: &Path) -> Result<Vec<Voce>, String> {
     let mut a = Agente::collega(qga)?;
     if a.windows() {
-        return Ok(Vec::new());
+        let r = windows::ordina(&mut a, "lista", "", Duration::from_secs(2)).unwrap_or_default();
+        let file: Vec<PathBuf> = r.lines().filter(|r| !r.is_empty()).map(PathBuf::from).collect();
+        if file.is_empty() {
+            return Ok(Vec::new());
+        }
+        return Ok(leggi_elenco(&crate::gestore_file::powershell(&mut a, &crate::gestore_file::albero_windows(&file))?));
     }
     let aiutante = a.aiutante()?;
     Ok(leggi_elenco(&a.programma(&aiutante, &["lista"])?))
