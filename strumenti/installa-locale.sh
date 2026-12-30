@@ -15,11 +15,13 @@
 set -e
 cd "$(dirname "$0")/.."
 RADICE=$(pwd)
-APP="$HOME/.local/share/applications/bisarca-vm.desktop"
+APP="$HOME/.local/share/applications/io.github.redrider21.BisarcaVM.desktop"
+# nome usato fino alla 0.7.0
+VECCHIA="$HOME/.local/share/applications/bisarca-vm.desktop"
 ICONA="$HOME/.local/share/icons/hicolor/scalable/apps/bisarca-vm.svg"
 
 if [ "$1" = "--rimuovi" ]; then
-    rm -f "$APP" "$ICONA"
+    rm -f "$APP" "$VECCHIA" "$ICONA"
     command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
     echo "Voce «Bisarca VM» tolta dal menu. Le macchine e la configurazione restano dove sono."
     exit 0
@@ -60,6 +62,7 @@ BIN="$RADICE/target/release/bisarca"
 
 echo "== Voce nel menu delle applicazioni"
 mkdir -p "$(dirname "$APP")" "$(dirname "$ICONA")"
+rm -f "$VECCHIA"
 cp "$RADICE/data/icons/bisarca.svg" "$ICONA"
 cat > "$APP" <<EOF
 [Desktop Entry]
@@ -72,7 +75,7 @@ Icon=bisarca-vm
 Terminal=false
 Categories=System;Emulator;
 MimeType=application/x-virtualbox-ova;application/x-virtualbox-ovf;application/ovf;
-StartupWMClass=bisarca
+StartupWMClass=io.github.redrider21.BisarcaVM
 EOF
 command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 

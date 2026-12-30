@@ -10,7 +10,7 @@
 # Uso: ./installa.sh                  controlla, chiede quale QEMU usare, voce nel menu
 #      ./installa.sh --qemu=incluso   usa QEMU della cartella motore/ (niente da installare)
 #      ./installa.sh --qemu=sistema   usa QEMU del sistema; se non c'è lo scarica e lo installa
-#      ./installa.sh --componenti=finestra,swtpm,ovmf,virtiofsd,glib-networking   con QEMU del sistema: quali
+#      ./installa.sh --componenti=finestra,audio,swtpm,ovmf,virtiofsd,glib-networking   con QEMU del sistema: quali
 #                                     aggiunte installare («nessuno» per non averne)
 #      ./installa.sh --si             accetta tutte le proposte senza chiedere
 #      ./installa.sh --prova          mostra che cosa farebbe, senza cambiare niente
@@ -20,7 +20,9 @@
 set -e
 cd "$(dirname "$0")"
 QUI=$(pwd)
-APP="$HOME/.local/share/applications/bisarca-vm.desktop"
+APP="$HOME/.local/share/applications/io.github.redrider21.BisarcaVM.desktop"
+# nome usato fino alla 0.7.0
+VECCHIA="$HOME/.local/share/applications/bisarca-vm.desktop"
 ICONA="$HOME/.local/share/icons/hicolor/scalable/apps/bisarca-vm.svg"
 SEGNO="$QUI/usa-qemu-del-sistema"
 SCELTA=; COMPONENTI=; SI=0; PROVA=0
@@ -28,7 +30,7 @@ SCELTA=; COMPONENTI=; SI=0; PROVA=0
 for a in "$@"; do
     case "$a" in
         --rimuovi)
-            rm -f "$APP" "$ICONA"
+            rm -f "$APP" "$VECCHIA" "$ICONA"
             command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
             echo "Voce «Bisarca VM» tolta dal menu. Le macchine e la configurazione restano dove sono."
             if [ -e /usr/local/lib/bisarca/bisarca-rete ]; then
@@ -95,7 +97,7 @@ pacchetti_librerie() {
             done | sort -u ;;
         # Fedora e openSUSE trovano da soli il pacchetto dal nome della libreria
         dnf|zypper) for l in $1; do echo "$l()(64bit)"; done ;;
-        pacman) echo gtk4 gtk3 alsa-lib libpulse pam ncurses libxss mesa ;;
+        pacman) echo gtk4 gtk3 alsa-lib libpulse pam mesa ;;
     esac
 }
 
@@ -110,7 +112,9 @@ pacchetti_di() {
         *:finestra) ;;
         dnf:swtpm) echo swtpm swtpm-tools ;;
         pacman:qemu) echo qemu-desktop qemu-ui-dbus ;;
-        zypper:qemu) echo qemu-x86 qemu-tools qemu-ui-dbus ;;
+        zypper:qemu) echo qemu-x86 qemu-tools qemu-ui-dbus qemu-audio-pa qemu-audio-alsa ;;
+        dnf:audio|pacman:audio|zypper:audio) echo qemu-audio-pa qemu-audio-alsa ;;
+        *:audio) ;;
         zypper:ovmf) echo qemu-ovmf-x86_64 ;;
         dnf:ovmf|pacman:ovmf) echo edk2-ovmf ;;
         *) echo "$1" ;;
@@ -122,6 +126,7 @@ descrizione() {
         swtpm) echo "TPM 2.0: serve a Windows 11" ;;
         ovmf) echo "firmware UEFI e Secure Boot: serve a Windows 11 e alle macchine con UEFI" ;;
         virtiofsd) echo "cartelle condivise con gli ospiti Windows" ;;
+        audio) echo "suono delle macchine" ;;
         finestra) echo "finestra delle macchine come VirtualBox, con menu, trascinamento e appunti" ;;
         glib-networking) echo "collegamenti sicuri: serve a controllare gli aggiornamenti di Bisarca" ;;
     esac
@@ -132,12 +137,15 @@ presente() {
     case $1 in
         qemu) command -v qemu-system-x86_64 >/dev/null && command -v qemu-img >/dev/null ;;
         swtpm) command -v swtpm >/dev/null ;;
+        audio) case $G in dnf|pacman|zypper) ;; *) return 0 ;; esac
+            ! presente qemu || qemu-system-x86_64 -audiodev help 2>/dev/null | grep -qx pa ;;
         # Fedora, Arch e openSUSE mettono questa parte di QEMU in un pacchetto a sé; altrove
         # (Debian, Ubuntu) se manca non si può aggiungere: lo dice la nota alla fine
         finestra) case $G in dnf|pacman|zypper) ;; *) return 0 ;; esac
             ! presente qemu || [ "$(versione_qemu)" -lt 9 ] || finestra_ok ;;
         glib-networking) ls /usr/lib/*/gio/modules/libgio*tls.so /usr/lib/*/gio/modules/libgioopenssl.so /usr/lib64/gio/modules/libgio*tls.so /usr/lib64/gio/modules/libgioopenssl.so /usr/lib/gio/modules/libgio*tls.so /usr/lib/gio/modules/libgioopenssl.so 2>/dev/null | grep -q . ;;
-        ovmf) ls /usr/share/OVMF/OVMF_CODE*.fd /usr/share/edk2/ovmf/OVMF_CODE*.fd /usr/share/edk2/x64/OVMF_CODE*.fd /usr/share/qemu/ovmf-x86_64*code.bin 2>/dev/null | grep -q . ;;
+        # il firmware incluso va bene con qualsiasi QEMU e ha le chiavi di Secure Boot
+        ovmf) [ -d "$QUI/motore/share/OVMF" ] || ls /usr/share/OVMF/OVMF_CODE*.fd /usr/share/edk2/ovmf/OVMF_CODE*.fd /usr/share/edk2/x64/OVMF_CODE*.fd /usr/share/qemu/ovmf-x86_64*code.bin 2>/dev/null | grep -q . ;;
         virtiofsd) for f in /usr/libexec/virtiofsd /usr/lib/qemu/virtiofsd /usr/lib/virtiofsd; do [ -x $f ] && return 0; done; command -v virtiofsd >/dev/null ;;
     esac
 }
@@ -147,7 +155,13 @@ installa() {
         # se l'elenco dei pacchetti è vecchio alcuni non si scaricano: si aggiorna e si riprova
         apt-get) admin apt-get install -y "$@" || { admin apt-get update && admin apt-get install -y "$@"; } ;;
         dnf) admin dnf install -y "$@" ;;
-        pacman) admin pacman -S --needed --noconfirm "$@" ;;
+        pacman)
+            # elenco mai scaricato: si prende; se invece è vecchio Arch vuole tutto il sistema aggiornato
+            if ! ls /var/lib/pacman/sync/*.db >/dev/null 2>&1; then admin pacman -Sy; fi
+            admin pacman -S --needed --noconfirm "$@" || {
+                echo "  I pacchetti in elenco non si scaricano: forse il sistema è da aggiornare."
+                chiedi "Aggiorno tutto il sistema con pacman -Syu e riprovo?" && admin pacman -Syu --needed --noconfirm "$@"
+            } ;;
         zypper) admin zypper --non-interactive install "$@" ;;
     esac
 }
@@ -206,7 +220,9 @@ if [ $SCELTA = incluso ]; then
     echo "  ok      QEMU incluso: $(versione_inclusa)"
 else
     if presente qemu; then echo "  ok      QEMU del sistema"; else echo "  MANCA   QEMU"; VOGLIO=qemu; fi
-    for c in finestra swtpm ovmf virtiofsd; do
+    for c in finestra audio swtpm ovmf virtiofsd; do
+        # con QEMU ancora da installare finestra e audio arrivano insieme
+        case $c in finestra|audio) presente qemu || continue ;; esac
         if presente $c; then echo "  ok      $c"; continue; fi
         if [ -n "$COMPONENTI" ]; then
             case " $COMPONENTI " in *" $c "*) VOGLIO="$VOGLIO $c" ;; *) echo "  senza   $c ($(descrizione $c))" ;; esac
@@ -307,6 +323,7 @@ fi
 
 echo "== Voce nel menu delle applicazioni"
 mkdir -p "$(dirname "$APP")" "$(dirname "$ICONA")"
+rm -f "$VECCHIA"
 cp "$QUI/bisarca.svg" "$ICONA"
 cat > "$APP" <<FINE
 [Desktop Entry]
@@ -319,7 +336,7 @@ Icon=bisarca-vm
 Terminal=false
 Categories=System;Emulator;
 MimeType=application/x-virtualbox-ova;application/x-virtualbox-ovf;application/ovf;
-StartupWMClass=bisarca
+StartupWMClass=io.github.redrider21.BisarcaVM
 FINE
 command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 

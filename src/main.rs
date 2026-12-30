@@ -70,6 +70,12 @@ use gtk::prelude::*;
 
 const ID_APP: &str = "io.github.redrider21.BisarcaVM";
 
+/// Con questo nome (lo stesso del file .desktop) i desktop riconoscono le
+/// finestre di Bisarca e danno loro l'icona giusta.
+fn identita() {
+    gtk::glib::set_prgname(Some(ID_APP));
+}
+
 fn main() -> glib::ExitCode {
     // opzioni che rispondono e basta, senza aprire finestre
     for a in std::env::args().skip(1) {
@@ -137,6 +143,7 @@ fn main() -> glib::ExitCode {
     if arg.get(1).map(String::as_str) == Some("--finestra") {
         return ui::macchina::esegui(arg.get(2).map(String::as_str).unwrap_or_default());
     }
+    identita();
     let app = gtk::Application::builder().application_id(ID_APP).flags(gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
     app.connect_startup(|app| {
         ui::carica_stile();

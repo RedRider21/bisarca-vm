@@ -61,9 +61,12 @@ pub fn programma(nome: &'static str) -> &'static str {
     })
 }
 
-/// Cartella del firmware UEFI del motore.
+/// Cartella del firmware UEFI del motore. Vale anche quando si è scelto il QEMU
+/// del sistema: quello di Arch, per esempio, non ha le chiavi di Secure Boot.
 pub fn cartella_ovmf() -> Option<PathBuf> {
-    cartella().map(|m| m.join("share").join("OVMF")).filter(|p| p.is_dir())
+    let accanto = || std::env::current_exe().ok()?.parent().map(|d| d.join("motore"));
+    let escluso = std::env::var_os("BISARCA_MOTORE").is_some_and(|m| m == "sistema");
+    cartella().or_else(|| accanto().filter(|_| !escluso)).map(|m| m.join("share").join("OVMF")).filter(|p| p.is_dir())
 }
 
 /// Il motore incluso ha le modifiche di Bisarca a QEMU con questo nome

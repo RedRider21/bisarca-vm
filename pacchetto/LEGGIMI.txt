@@ -19,10 +19,11 @@ INSTALLAZIONE E SCELTA DI QEMU (./installa.sh)
   Se mancano librerie (GTK 4 e altre) propone di scaricarle e installarle con
   apt, dnf, pacman o zypper. Chiede sempre prima; per cambiare scelta basta
   rilanciarlo. Senza domande: --qemu=incluso oppure --qemu=sistema, --si,
-  --componenti=finestra,swtpm,ovmf,virtiofsd; --prova mostra soltanto che cosa farebbe.
+  --componenti=finestra,audio,swtpm,ovmf,virtiofsd; --prova mostra soltanto che cosa farebbe.
   La finestra di Bisarca (menu, trascinamento, appunti) richiede QEMU 9 o
   successivo con lo schermo D-Bus: con uno più vecchio si apre quella di QEMU.
-  Fedora, Arch e openSUSE lo danno a parte (qemu-ui-dbus): lo propone lui.
+  Fedora, Arch e openSUSE danno a parte questo pezzo e l'audio: li propone lui.
+  Il firmware UEFI è sempre quello incluso, con le chiavi di Secure Boot.
 
 COSA C'È DENTRO (motore/, elenco esatto in motore/VERSIONI.txt)
   - QEMU 11.2.0 (qemu-system-x86_64, qemu-img, qemu-io), compilato per x86_64

@@ -124,6 +124,7 @@ pub fn esegui(percorso: &str) -> glib::ExitCode {
     };
     // una sola finestra per macchina: chiederla di nuovo la porta davanti
     let id = format!("{}.m{}", crate::ID_APP, vm.uuid.replace('-', ""));
+    crate::identita();
     let app = gtk::Application::builder().application_id(id).build();
     // il mouse relativo si trattiene solo con X11 (o XWayland)
     gdk::set_allowed_backends("x11,*");

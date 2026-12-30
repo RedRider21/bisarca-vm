@@ -785,3 +785,13 @@ prima di mostrare qualcosa: `-nx` si passa solo a 32 bit con BIOS. Prova: `vbox_
 - Anteprima dal vivo (`src/ui/anteprima.rs`): `screendump` rimpicciolito; con il 3D QEMU risponde «no surface» e la dà la finestra della macchina.
   Con lo stato salvato resta `<nome>.stato.png`, mai per le macchine cifrate.
 - La casella dell'installazione non presidiata si attiva solo se la ISO è riconosciuta.
+
+## Installatore su Fedora, Arch e openSUSE (30/12/2026)
+- Il QEMU di queste distribuzioni è diviso in pacchetti: `installa.sh` propone `qemu-ui-dbus` (finestra di Bisarca) e, dove manca, l'audio
+  (`qemu-audio-pa`, `qemu-audio-alsa`; openSUSE non li installa da sé).
+- Il firmware UEFI è sempre quello di `motore/share/OVMF`, anche col QEMU del sistema: Arch non ha le variabili con le chiavi di Secure Boot
+  e Bisarca lo spegneva con un avviso. Provato: una ISO non firmata viene rifiutata.
+- pacman: se manca l'elenco si scarica (`-Sy`); se i pacchetti non si trovano più si propone `-Syu`.
+- La voce del menu si chiama `io.github.redrider21.BisarcaVM.desktop`, come l'identificativo del programma: senza, su Wayland le finestre hanno
+  l'icona generica. L'installatore toglie la vecchia `bisarca-vm.desktop`.
+- Con GTK 4.24 su Xephyr collegato via rete qualche finestra resta nera all'apertura: succede anche a un programma GTK minimo, non è di Bisarca.

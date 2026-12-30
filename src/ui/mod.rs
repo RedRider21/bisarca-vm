@@ -43,6 +43,7 @@ use gtk::gdk;
 
 /// Carica il foglio di stile che riproduce l'aspetto di VirtualBox.
 pub fn carica_stile() {
+    gtk::Window::set_default_icon_name("bisarca-vm");
     let css = gtk::CssProvider::new();
     css.load_from_data(include_str!("../../data/style.css"));
     if let Some(display) = gdk::Display::default() {
