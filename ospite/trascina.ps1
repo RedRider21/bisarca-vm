@@ -44,15 +44,33 @@ $f.add_DragEnter({
 # l'aiutante (il mouse vero, sul computer, e' gia' stato lasciato).
 function tasto($f) { [Bisarca.Mouse]::mouse_event($f, 0, 0, 0, [UIntPtr]::Zero) }
 $f.add_MouseDown({
-    if (-not $stato.posa) { return }
     $o = $stato.posa
-    $stato.effetto = 'None'
+    if (-not $o -or $stato.trascina) { return }
+    $stato.effetto = 'None'; $stato.trascina = $true
+    $f.Location = $via
+    # il ciclo di OLE puo' non far scattare i timer: muove e rilascia un altro filo
+    $filo = [powershell]::Create().AddScript({
+        param($stato, $qui, $id)
+        $n = 0
+        foreach ($i in 1..10) {
+            Start-Sleep -Milliseconds 40
+            $n = 1 - $n
+            [Bisarca.Mouse]::mouse_event(1, [uint32]$(if ($n) { 1 } else { [uint32]::MaxValue }), 0, 0, [UIntPtr]::Zero)
+        }
+        # si risponde prima: chi riceve puo' fermarsi a chiedere se sostituire un file
+        [IO.File]::WriteAllText("$qui\scrivo-$id", $stato.effetto)
+        [IO.File]::Move("$qui\scrivo-$id", "$qui\risposta-$id")
+        [Bisarca.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    }).AddArgument($stato).AddArgument($qui).AddArgument($o.id)
+    $attesa = $filo.BeginInvoke()
     try {
         $d = New-Object Windows.Forms.DataObject
         $d.SetData('FileDrop', [string[]]@([IO.Directory]::GetFileSystemEntries($o.cartella)))
-        $stato.trascina = $true
         [void]$f.DoDragDrop($d, 'Copy')
-    } finally { $stato.trascina = $false; $stato.posa = $null; $f.Location = $via }
+    } finally {
+        $stato.trascina = $false; $stato.posa = $null
+        [void]$filo.EndInvoke($attesa); $filo.Dispose()
+    }
 })
 # che cosa farebbe la finestra sotto il puntatore se si rilasciasse adesso
 $f.add_GiveFeedback({ param($chi, $e) $stato.effetto = "$($e.Effect)" })
@@ -75,15 +93,9 @@ $t.Interval = 60
 $t.add_Tick({
     try {
         if ($stato.posa) {
-            # un passo per giro: via la finestra, qualche movimento, e si rilascia
+            # il clic non e' arrivato alla finestra: si rinuncia
             $stato.giri++
-            if ($stato.trascina) { $f.Location = $via; if ($stato.giri -lt 9) { muovi; return } }
-            if ($stato.giri -eq 9) {
-                # si risponde prima: chi riceve puo' fermarsi a chiedere se sostituire un file
-                if ($stato.trascina) { rispondi $stato.posa.id $stato.effetto }
-                tasto 4
-            }
-            if ($stato.giri -gt 9 -and -not $stato.trascina) { $o = $stato.posa; $stato.posa = $null; $f.Location = $via; rispondi $o.id 'None' }
+            if ($stato.giri -gt 12 -and -not $stato.trascina) { $o = $stato.posa; $stato.posa = $null; $f.Location = $via; tasto 4; rispondi $o.id 'None' }
             return
         }
         if ($stato.id) {
@@ -91,7 +103,9 @@ $t.add_Tick({
             return
         }
         if (-not [IO.File]::Exists("$qui\ordine")) { return }
-        $o = [IO.File]::ReadAllText("$qui\ordine", $utf8)
+        # aperto senza bloccarlo: l'agente deve poterci scrivere in ogni momento
+        $l = New-Object IO.StreamReader ([IO.File]::Open("$qui\ordine", 'Open', 'Read', 'ReadWrite, Delete')), $utf8
+        try { $o = $l.ReadToEnd() } finally { $l.Dispose() }
         # l'ultima riga e' un punto: se manca, il file non e' ancora completo
         $r = $o -split "`n"
         if ($o -eq $stato.ultimo -or $r.Count -lt 4 -or $r[3] -ne '.') { return }

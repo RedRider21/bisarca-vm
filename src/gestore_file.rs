@@ -111,9 +111,20 @@ impl Ospite {
     }
 }
 
+const IN_FILE: &str = "bisarca-in-file:";
+
 pub(crate) fn powershell(a: &mut Agente, script: &str) -> Result<String, String> {
-    let s = format!("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=New-Object Text.UTF8Encoding $false; {script}");
-    a.programma_entro("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &s], 3600)
+    // le risposte lunghe non passano dal canale di Windows: si leggono da un file
+    let s = format!(
+        "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=New-Object Text.UTF8Encoding $false; $uscita=(& {{ {script} }}) -join \"`n\"; \
+         if($uscita.Length -gt 100000){{ $f=[IO.Path]::GetTempFileName(); [IO.File]::WriteAllText($f,$uscita); \"{IN_FILE}$f\" }} else {{ $uscita }}"
+    );
+    let r = a.programma_entro("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &s], 3600)?;
+    let Some(f) = r.strip_prefix(IN_FILE) else { return Ok(r) };
+    let mut v = Vec::new();
+    let letto = a.leggi(f, &mut v, &Avanzamento::default());
+    let _ = a.programma("cmd.exe", &["/c", "del", "/q", f]);
+    letto.map(|_| String::from_utf8_lossy(&v).into_owned())
 }
 
 impl Lato {

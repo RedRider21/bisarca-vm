@@ -1298,6 +1298,8 @@ pub mod test {
         assert!(fs::read(r.join("sotto è/grande.bin")).unwrap() == dati && r.join("sotto è/vuota").is_dir());
         assert_eq!(fs::read_to_string(r.join("l'uno & due $x `y.txt")).unwrap(), "ciao è €");
         assert_eq!(fs::read(r.join("vuoto.txt")).unwrap(), b"");
+        // una risposta di oltre un milione di caratteri
+        assert_eq!(ps("1..40000 | % { \"riga numero $_ è lunga\" }").lines().count(), 40000);
         println!("dischi: {:?}", lato.elenca(Path::new("")).map(|v| v.into_iter().map(|v| v.nome).collect::<Vec<_>>()));
         println!("C:\\ {} voci", lato.elenca(Path::new("C:\\")).unwrap().len());
         println!("proprietario dei file: {}", ps("(Get-Acl -LiteralPath (Get-ChildItem C:\\Users\\prova -Filter 'Prova*').FullName).Owner"));

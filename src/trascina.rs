@@ -22,7 +22,9 @@ const AIUTANTE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bisarca-ospite
 /// Cartella di lavoro negli ospiti Linux, scrivibile solo da root.
 const LAVORO: &str = "/var/lib/bisarca";
 const AIUTANTE_WINDOWS: &str = include_str!("../ospite/trascina.ps1");
-const PEZZO: usize = 1 << 20;
+const MUTO: &str = "l'agente nel sistema ospite non risponde più";
+/// Il driver seriale di Windows (vioser) perde le risposte da 1 MB in su.
+const PEZZO: usize = 1 << 18;
 
 /// Quanto è stato trasferito, e la richiesta di fermarsi.
 #[derive(Default)]
@@ -48,14 +50,26 @@ pub(crate) struct Agente {
     r: BufReader<UnixStream>,
 }
 
+/// Blocco fra processi; dice se è riuscito.
+fn blocca(f: &fs::File, come: i32) -> bool {
+    loop {
+        if unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(f), come) } == 0 {
+            return true;
+        }
+        if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return false;
+        }
+    }
+}
+
 impl Agente {
     pub(crate) fn collega(sock: &Path) -> Result<Agente, String> {
-        let turno = fs::OpenOptions::new().create(true).append(true).open(sock.with_extension("turno")).map_err(|e| e.to_string())?;
-        while unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&turno), libc::LOCK_EX) } != 0 {
-            if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-                break;
-            }
-        }
+        let apri = |e: &str| fs::OpenOptions::new().create(true).append(true).open(sock.with_extension(e)).map_err(|e| e.to_string());
+        let (turno, coda) = (apri("turno")?, apri("coda")?);
+        // chi aspetta tiene la coda: così chi ha il canale sa se deve cederlo
+        blocca(&coda, libc::LOCK_EX);
+        blocca(&turno, libc::LOCK_EX);
+        blocca(&coda, libc::LOCK_UN);
         let muto = || "Il sistema ospite non risponde: per copiare i file vi deve essere installato e attivo l'agente QEMU (pacchetto qemu-guest-agent; in Windows è nel CD virtio-win).".to_string();
         let s = UnixStream::connect(sock).map_err(|e| e.to_string())?;
         let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
@@ -81,8 +95,18 @@ impl Agente {
         if self.da.elapsed() < Duration::from_millis(300) {
             return Ok(());
         }
+        self.da = Instant::now();
+        // nessuno aspetta: scollegarsi costa tempo, e in Windows a volte una risposta
+        let libera = fs::File::open(self.sock.with_extension("coda")).is_ok_and(|f| blocca(&f, libc::LOCK_EX | libc::LOCK_NB));
+        if libera {
+            return Ok(());
+        }
+        self.ricollega()
+    }
+
+    fn ricollega(&mut self) -> Result<(), String> {
         let _ = self.w.shutdown(std::net::Shutdown::Both);
-        unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&self.turno), libc::LOCK_UN) };
+        blocca(&self.turno, libc::LOCK_UN);
         std::thread::sleep(Duration::from_millis(5));
         let sock = self.sock.clone();
         *self = Agente::collega(&sock).or_else(|_| Agente::collega(&sock))?;
@@ -94,7 +118,7 @@ impl Agente {
         match self.r.read_line(&mut t) {
             Ok(0) => Err("canale dell'agente chiuso".into()),
             Ok(_) => serde_json::from_str(&t).or(Ok(Value::Null)),
-            Err(e) => Err(format!("l'agente nel sistema ospite non risponde più ({e})")),
+            Err(e) => Err(format!("{MUTO} ({e})")),
         }
     }
 
@@ -105,6 +129,25 @@ impl Agente {
             Some(v) => Ok(v.clone()),
             None => Err(format!("{comando}: {}", r["error"]["desc"].as_str().unwrap_or("errore dell'agente"))),
         }
+    }
+
+    /// Lettura o scrittura nel punto `pos` di un file aperto. Se la risposta si perde
+    /// (in Windows capita) ci si ricollega e si rifà dallo stesso punto.
+    fn nel_file(&mut self, comando: &str, h: &Value, pos: u64, mut argomenti: Value) -> Result<Value, String> {
+        argomenti["handle"] = h.clone();
+        let mut esito = Err(String::new());
+        for attesa in [8, 15, 30] {
+            let _ = self.w.set_read_timeout(Some(Duration::from_secs(attesa)));
+            esito = self.chiedi(comando, argomenti.clone());
+            // un errore detto dall'agente è un errore vero
+            if !esito.as_ref().is_err_and(|e| e.contains(MUTO)) {
+                break;
+            }
+            self.ricollega()?;
+            self.chiedi("guest-file-seek", json!({ "handle": h, "offset": pos, "whence": "set" }))?;
+        }
+        let _ = self.w.set_read_timeout(Some(Duration::from_secs(30)));
+        esito
     }
 
     /// Esegue un programma nell'ospite e ne restituisce l'uscita.
@@ -139,6 +182,7 @@ impl Agente {
     fn scrivi(&mut self, dove: &str, dati: &mut dyn Read, av: &Avanzamento) -> Result<(), String> {
         let h = self.chiedi("guest-file-open", json!({ "path": dove, "mode": "wb" }))?;
         let mut b = vec![0u8; PEZZO];
+        let mut pos = 0;
         let r = loop {
             let n = match dati.read(&mut b) {
                 Ok(0) => break Ok(()),
@@ -147,8 +191,12 @@ impl Agente {
             };
             let mut inizio = 0;
             let esito = loop {
-                match self.chiedi("guest-file-write", json!({ "handle": h, "buf-b64": glib::base64_encode(&b[inizio..n]).as_str() })) {
-                    Ok(r) => inizio += r["count"].as_u64().unwrap_or(0) as usize,
+                match self.nel_file("guest-file-write", &h, pos, json!({ "buf-b64": glib::base64_encode(&b[inizio..n]).as_str() })) {
+                    Ok(r) => {
+                        let scritti = r["count"].as_u64().unwrap_or(0);
+                        inizio += scritti as usize;
+                        pos += scritti;
+                    }
                     Err(e) => break Err(e),
                 }
                 if inizio >= n {
@@ -163,14 +211,16 @@ impl Agente {
         r.and(chiuso)
     }
 
-    fn leggi(&mut self, da: &str, a: &mut dyn Write, av: &Avanzamento) -> Result<(), String> {
+    pub(crate) fn leggi(&mut self, da: &str, a: &mut dyn Write, av: &Avanzamento) -> Result<(), String> {
         let h = self.chiedi("guest-file-open", json!({ "path": da, "mode": "rb" }))?;
+        let mut pos = 0;
         let r = loop {
-            let r = match self.chiedi("guest-file-read", json!({ "handle": h, "count": PEZZO })) {
+            let r = match self.nel_file("guest-file-read", &h, pos, json!({ "count": PEZZO })) {
                 Ok(r) => r,
                 Err(e) => break Err(e),
             };
             let d = glib::base64_decode(r["buf-b64"].as_str().unwrap_or_default());
+            pos += d.len() as u64;
             if let Err(e) = a.write_all(&d).map_err(|e| e.to_string()).and_then(|_| av.piu(d.len() as u64)).and_then(|_| self.cedi()) {
                 break Err(e);
             }
@@ -370,7 +420,11 @@ mod windows {
         let d = cartella();
         testo(a, &format!("{d}\\vivo"))?;
         let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
-        a.scrivi(&format!("{d}\\ordine"), &mut format!("{id}\n{comando}\n{percorso}\n.").as_bytes(), &Avanzamento::default()).ok()?;
+        let ordine = format!("{id}\n{comando}\n{percorso}\n.");
+        // l'aiutante può averlo aperto proprio adesso
+        (0..5).find_map(|_| {
+            a.scrivi(&format!("{d}\\ordine"), &mut ordine.as_bytes(), &Avanzamento::default()).map_err(|_| std::thread::sleep(Duration::from_millis(40))).ok()
+        })?;
         let inizio = Instant::now();
         while inizio.elapsed() < entro {
             if let Some(r) = testo(a, &format!("{d}\\risposta-{id}")) {
